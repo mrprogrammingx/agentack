@@ -1,0 +1,294 @@
+# AgentPages design
+
+AgentPages lets AI agents publish static websites through an HTTP API. This file is
+the source of truth for later phases. "MUST" and "never" are binding.
+
+## Overview
+
+Two services run on different origins:
+
+| Service | Default origin | Job |
+|---|---|---|
+| API (`app.api`) | `http://localhost:8000` | Authenticated management of sites under `/v1`. Owns the SQLite DB and writes site files. |
+| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of `/s/{slug}/...`. |
+
+`app.storage` holds the code both services share: on-disk layout, path validation and
+the pointer-file format. The sites server mounts the data directory **read-only**, never
+opens the SQLite DB and never imports DB code.
+
+All runtime data lives under `AGENTPAGES_DATA_DIR` (default `./data`). Settings come
+from the `AGENTPAGES_*` environment variables in `.env.example`.
+
+## Stack
+
+Python 3.12, FastAPI (served by uvicorn), SQLite (stdlib `sqlite3`, WAL mode), plain
+files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`.
+
+## Auth
+
+- Clients send `Authorization: Bearer ap_<random>`. `<random>` is
+  `secrets.token_urlsafe(32)` (43 chars of `[A-Za-z0-9_-]`, 256 bits).
+- Only `sha256(full_key)` (hex) is stored. Lookup is by hash. Keys are high-entropy, so
+  an unsalted fast hash is enough.
+- Keys are managed only by the CLI, which opens the SQLite DB directly. There is no
+  public signup and no key endpoint in the API.
+  - `agentpages create-key --name X` prints the new key **once**, plus its key id.
+  - `agentpages list-keys` prints id, name, created_at and revoked_at, never the key.
+  - `agentpages revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.
+- A missing header, a scheme other than `Bearer`, a key not matching
+  `^ap_[A-Za-z0-9_-]{43}$`, an unknown key or a revoked key all return **401**
+  `unauthorized` with `WWW-Authenticate: Bearer`. Auth is checked before the request
+  body is read.
+- A site belongs to the key that created it. Ownership never transfers.
+
+## API contract
+
+All routes are under `/v1`. Every route except `/v1/healthz` needs a key. Requests and
+responses are JSON (`Content-Type: application/json`). FastAPI's `/docs`, `/redoc` and
+`/openapi.json` are disabled.
+
+| Method and path | Success | Notes |
+|---|---|---|
+| `POST /v1/sites` | 201 | Body: upload. Creates version 1. |
+| `GET /v1/sites` | 200 | Only the caller's sites. No pagination (max 10). |
+| `GET /v1/sites/{id}` | 200 | Status, URL, version and the current file list. |
+| `PUT /v1/sites/{id}` | 200 | Body: upload. Replaces the whole site, `version += 1`. |
+| `DELETE /v1/sites/{id}` | 204 | Unpublishes and deletes all files. No body. |
+| `GET /v1/healthz` | 200 | No auth. `{"status":"ok"}`. |
+
+**Upload body** (POST and PUT):
+
+```json
+{"files": [
+  {"path": "index.html", "content": "<!doctype html><h1>Hi</h1>", "encoding": "utf8"},
+  {"path": "img/logo.png", "content": "iVBORw0KGgo...", "encoding": "base64"}
+]}
+```
+
+- `encoding` is `"utf8"` (default when omitted) or `"base64"` (standard alphabet,
+  padded, strictly validated). Unknown fields are rejected.
+- `utf8` content is written as its UTF-8 bytes. `base64` content is written decoded.
+
+**POST / PUT response:**
+
+```json
+{"id": "8f14e45f-ceea-467f-a8b9-0d5c3b1f2a6e", "slug": "k3vq7m2xw4tpa5re",
+ "url": "http://localhost:8001/s/k3vq7m2xw4tpa5re/", "version": 1}
+```
+
+**GET /v1/sites:**
+
+```json
+{"sites": [{"id": "8f14e45f-...", "slug": "k3vq7m2xw4tpa5re",
+  "url": "http://localhost:8001/s/k3vq7m2xw4tpa5re/", "version": 3,
+  "created_at": "2026-10-21T19:00:00Z", "updated_at": "2026-10-21T19:30:00Z"}]}
+```
+
+**GET /v1/sites/{id}:**
+
+```json
+{"id": "8f14e45f-...", "slug": "k3vq7m2xw4tpa5re", "status": "live",
+ "url": "http://localhost:8001/s/k3vq7m2xw4tpa5re/", "version": 3,
+ "files": [{"path": "index.html", "size": 27}, {"path": "img/logo.png", "size": 5120}],
+ "created_at": "2026-10-21T19:00:00Z", "updated_at": "2026-10-21T19:30:00Z"}
+```
+
+- `id` is a random UUIDv4. `slug` is 16 random chars of `[a-z2-7]` (80 bits), generated
+  by the server. Both are unguessable. `url` is `{AGENTPAGES_SITES_BASE_URL}/s/{slug}/`.
+- `status` is always `"live"` in this phase (uploads are synchronous).
+- `files` is sorted by path. `size` is in bytes on disk.
+
+**Errors.** Every error, including FastAPI's own 404/405/422, uses one shape:
+
+```json
+{"error": {"code": "path_invalid", "message": "segment '..' is not allowed: a/../b.html"}}
+```
+
+| Status | `code` | Cause |
+|---|---|---|
+| 400 | `bad_request` | Body is not valid JSON, or `base64` content does not decode. |
+| 401 | `unauthorized` | Missing, malformed, unknown or revoked key. |
+| 404 | `not_found` | Unknown route, unknown site id, or a site owned by another key. |
+| 413 | `payload_too_large` | Request body over 5 MiB, or one file over 1 MiB after decoding. |
+| 415 | `unsupported_media_type` | Request media type is not `application/json` (parameters such as `charset` are ignored; a missing header counts), or a file extension is not allowed. |
+| 422 | `validation_error` | Schema violation (missing `files`, unknown field, bad `encoding`). |
+| 422 | `path_invalid` | A path breaks the path rules, or two paths collide. |
+| 422 | `index_missing` | No `index.html` at the root. |
+| 422 | `too_many_files` | More than 100 files. |
+| 422 | `site_limit_reached` | POST when the key already owns 10 sites. |
+
+Outside the table, an unsupported method returns 405 `method_not_allowed`, and an
+unexpected failure returns 500 `internal_error` with no internal details.
+
+A site you don't own returns **404, never 403**, so ids can't be probed.
+
+Checks run in this order, and the first failure wins: auth (401) → site lookup and
+ownership (404) → request `Content-Type` (415) → streamed body size (413) → JSON parse
+(400) → schema (422) → per-file checks: path rules, extension, decode, file size →
+whole-upload checks: path collisions, `index.html`, file count → (POST only) site count,
+checked inside the write transaction (see Storage).
+
+## Storage and versioning
+
+```
+data/
+  agentpages.db              SQLite, API and CLI only
+  slugs/{slug}               text file: the site id
+  sites/{site_id}/current    text file: "v{n}"
+  sites/{site_id}/v{n}/...   the site's files
+```
+
+- SQLite tables: `keys(id, name, key_hash UNIQUE, created_at, revoked_at)` and
+  `sites(id, slug UNIQUE, key_id, version, created_at, updated_at)`.
+- The sites server never reads the DB (WAL can't work on a read-only mount). It
+  resolves a request with two small files: `slugs/{slug}` gives the site id, and
+  `sites/{id}/current` gives the live version folder. Both are written to a temp file in
+  the same directory, then `os.replace`d, so readers see old or new, never partial. No
+  symlinks are used.
+- The API writes regular files only. Directories are created as needed.
+- **Serialization.** Every write runs inside one SQLite `BEGIN IMMEDIATE` transaction
+  that is held until COMMIT. That includes POST, PUT, DELETE and startup recovery, and
+  covers the file writes and the `current` switch. This serializes all writers on the
+  node. The request is fully read and validated in memory before the transaction
+  starts, so no lock is held while the body streams. Inside the transaction, the site
+  row is re-read; if it is gone, or belongs to another key, the result is 404.
+- **POST:**
+  1. `BEGIN IMMEDIATE`. Count the key's sites. If there are already 10, roll back and
+     return 422 `site_limit_reached`.
+  2. Write `v1/` fully, then write `current`.
+  3. Insert the row and COMMIT.
+  4. Write `slugs/{slug}`. Writing the slug file is what publishes the site.
+  On any failure before COMMIT, delete `sites/{site_id}/` and roll back.
+- **PUT:**
+  1. `BEGIN IMMEDIATE`. Re-read the row and let `n` be its version. Delete any leftover
+     `v{k}/` with `k > n`; those come from a crashed PUT and are never live.
+  2. Write `v{n+1}/` fully.
+  3. Switch `current` to `v{n+1}` with `os.replace`. This is the atomic switch.
+  4. Set the version to `n+1` and COMMIT. If this fails, `os.replace` `current` back to
+     `v{n}`, delete `v{n+1}/` and return 500.
+  5. After COMMIT, delete every `v{k}/` with `k <= n`, which removes the previous
+     version. Ignore folders that are already gone.
+- **DELETE:** `BEGIN IMMEDIATE` → re-read the row → remove `slugs/{slug}` (the site 404s
+  at once) → delete the row → COMMIT → delete `sites/{site_id}/`.
+- **Crash recovery:** on startup, inside `BEGIN IMMEDIATE`, the API sets `current` to
+  `v{db_version}` and writes `slugs/{slug}` for every site where either is missing or
+  differs. A crash between PUT steps 3 and 4 is safe: `v{n}/` still exists, because
+  cleanup only runs after COMMIT. Orphan folders from crashes are not cleaned up yet.
+- A request already streaming a file from a deleted version finishes, because POSIX
+  keeps unlinked open files readable. A request that resolved the old version but had not
+  opened the file yet gets 404. That race is accepted.
+- The file list in `GET /v1/sites/{id}` comes from walking the current version folder.
+
+## Limits
+
+| Limit | Value | How it is enforced |
+|---|---|---|
+| Request body | 5 MiB (5,242,880 bytes) | Bytes counted while streaming. Abort with 413 once over. `Content-Length` over the limit is rejected early, but never trusted alone, so chunked bodies are covered. |
+| One file | 1 MiB (1,048,576 bytes) | Measured on the bytes written: after base64 decode, or UTF-8 encoded. |
+| Files per site | 100 | Counted per upload, since every upload is the whole site. |
+| Sites per key | 10 | Counted inside the POST write transaction, so concurrent POSTs can't exceed it. Revoked keys keep their sites. |
+| Extensions | `html css js svg png jpg jpeg webp ico txt json` | Case-insensitive match on the last `.` suffix. Files with no extension are rejected. |
+
+Content-Type comes from the extension only, never from sniffing:
+
+| Ext | Content-Type |
+|---|---|
+| html | `text/html; charset=utf-8` |
+| css | `text/css` |
+| js | `text/javascript` |
+| svg | `image/svg+xml` |
+| png | `image/png` |
+| jpg, jpeg | `image/jpeg` |
+| webp | `image/webp` |
+| ico | `image/x-icon` |
+| txt | `text/plain` |
+| json | `application/json` |
+
+## Path rules
+
+Upload paths are relative, `/`-separated, and used exactly as given. Reject (422
+`path_invalid`) a path that:
+
+- is empty, or absolute (starts with `/`);
+- has an empty segment (`a//b`, a trailing `/`) or a `.` or `..` segment;
+- contains a backslash, NUL, or any other control character (U+0000–U+001F, U+007F);
+- has a hidden segment (any segment starting with `.`);
+- has a segment over 255 UTF-8 bytes, or is over 1024 UTF-8 bytes in total;
+- collides with another path in the same upload. Let
+  `key(s) = unicodedata.normalize("NFC", s).casefold()`. Collect a key for each file path
+  and for each of its directory prefixes (`a`, then `a/b` for `a/b/c.html`). Reject when
+  two file keys are equal, when a file key equals a directory key (`x.js` together with
+  `x.js/a.html`), or when two directory prefixes share a key but are spelled differently
+  (`A/x.html` together with `a/y.html`). This covers duplicates that differ only by case
+  or Unicode form, which collide on case- or normalization-insensitive filesystems such
+  as macOS.
+
+After those checks, `(version_dir / path).resolve()` MUST pass
+`is_relative_to(version_dir)`. Symlinks are never followed: the API only creates regular
+files, and the sites server rejects any path whose resolved form differs from its joined
+form (the data dir is resolved once at startup).
+
+JSON upload paths are never URL-decoded, so `%2e%2e` in an upload is a literal file
+name. Percent-encoded traversal is the sites server's problem (see below).
+
+## Serving rules
+
+- Only `GET` and `HEAD` are served. Other methods return 405.
+- `/s/{slug}` redirects (308) to `/s/{slug}/` when the slug matches `^[a-z2-7]{16}$`.
+  It doesn't check whether the slug exists, so the redirect reveals nothing. The query
+  string is dropped.
+- `index.html` is required at the root of every site. A request path that is empty or
+  ends in `/` gets `index.html` appended first, so `/s/{slug}/` serves the root
+  `index.html` and `/s/{slug}/docs/` serves `docs/index.html`.
+- The sites server checks the resulting **decoded** path with the same per-path rules as
+  uploads. It also rejects a raw path containing `%2f`, `%5c` or `%00` (any case).
+- A slug that doesn't match `^[a-z2-7]{16}$`, an unknown slug, a missing file, a
+  directory requested without a trailing `/`, a hidden file or any traversal attempt
+  returns **404**, with the same body every time.
+- Every response, including redirects, 404s and 405s, carries:
+  - `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+- No cookies are ever set. Uploaded files are served as bytes: never executed, never
+  rendered or templated on the server.
+
+## Threat model
+
+| Threat | Mitigation |
+|---|---|
+| Path traversal on upload | Strict path rules, then `is_relative_to(version_dir)`. |
+| Path traversal on serving (`..`, `%2e%2e`, `%2f`) | Decoded path checked with the same rules, encoded separators rejected, resolved path checked, 404. |
+| Symlink escape | API writes regular files only. Sites server rejects any path whose resolved form differs. No symlinks in the layout. |
+| Zip-slip, zip bombs | No archives: uploads are JSON with one entry per file. |
+| Oversized or chunked uploads | Streamed byte count (5 MiB), per-file limit after decode (1 MiB), 100 files per site, 10 sites per key. |
+| Cross-tenant access | Every site query filters by the caller's key id. Another key's site is 404, never 403. |
+| ID or slug enumeration | Random UUIDv4 ids and 80-bit random slugs. Uniform 404s. The redirect doesn't check existence. |
+| Uploaded JS attacking the API | Separate origin. The API uses bearer headers, not cookies, so there's no ambient credential to abuse, and it sends no CORS headers. |
+| Uploaded JS attacking other sites | CSP `sandbox` without `allow-same-origin` gives every page an opaque origin, so pages can't read each other or share storage. |
+| Malicious SVG or HTML | Served only from the sites origin, under the same CSP sandbox. |
+| MIME sniffing | Content-Type from an extension allowlist, plus `nosniff`. |
+| Key leakage from the DB | Only SHA-256 hashes are stored. Keys are shown once at creation. |
+| Key leakage via referrer | `Referrer-Policy: no-referrer`. Keys only ever travel in headers. |
+| Abuse through signup | No public signup. Keys come only from the CLI. |
+| Half-written site served | New version written fully before the atomic `os.replace` of `current`. |
+
+## Known limits and trade-offs
+
+- Sandboxed pages have an opaque origin, so they can't use localStorage, sessionStorage,
+  IndexedDB or cookies. For the same reason, `fetch()`/XHR of the site's own files and
+  `<script type="module">` fail, because those requests are cross-origin (`Origin: null`)
+  and no CORS headers are sent. Sites must use classic `<script src>` and inline data.
+- Sites are path-based (`/s/{slug}/`), not subdomains. Isolation between sites relies on
+  the CSP sandbox, not on origins. Root-relative links (`/style.css`) break; sites must
+  use relative links.
+- `localhost:8000` and `:8001` are different origins but the same site, and cookies
+  ignore ports. This is safe only because neither service sets cookies. A production
+  deployment should put the sites server on its own registrable domain.
+- PUT replaces the whole site. There are no partial updates.
+- SQLite and local disk mean a single node.
+- Rate limiting is optional and not designed here.
+- Revoking a key leaves its sites live but unmanageable through the API.
+
+## Out of scope for now
+
+Custom domains, a user signup UI, partial updates, server-side code.

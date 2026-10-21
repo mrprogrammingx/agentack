@@ -322,9 +322,11 @@ class SiteService:
     # Startup recovery
 
     def recover(self) -> None:
-        """Make the pointer files match the DB, then sweep orphans (unless the DB is new)."""
+        """Make the pointer files match the DB, then log (never delete) any orphans.
+
+        Startup is never destructive: nothing on disk can tell a lost DB from a crash.
+        """
         self.layout.ensure_dirs()
-        fresh_db = not self.layout.db_path.exists()
         with self._connect() as conn:
             db.init_schema(conn)
             db.begin(conn)
@@ -332,13 +334,16 @@ class SiteService:
                 rows = db.all_sites(conn)
                 for row in rows:
                     self._repair_pointers(row["id"], row["slug"], row["version"])
-                if fresh_db:
-                    logger.info("new database: skipping the orphan sweep")
-                else:
-                    slugs = {row["slug"] for row in rows}
-                    site_ids = {row["id"] for row in rows}
-                    self._sweep(self.layout.slugs_dir, slugs)
-                    self._sweep(self.layout.sites_dir, site_ids)
+                orphan_slugs = self._count_orphans(self.layout.slugs_dir, {r["slug"] for r in rows})
+                orphan_sites = self._count_orphans(self.layout.sites_dir, {r["id"] for r in rows})
+                if orphan_slugs or orphan_sites:
+                    logger.warning(
+                        "%d orphan entries in %s and %d in %s have no DB row; not deleting them",
+                        orphan_slugs,
+                        self.layout.slugs_dir,
+                        orphan_sites,
+                        self.layout.sites_dir,
+                    )
                 db.commit(conn)
             except BaseException:
                 db.rollback(conn)
@@ -355,8 +360,6 @@ class SiteService:
             self.layout.write_slug(slug, site_id)
             logger.info("site %s: slug file rewritten", site_id)
 
-    def _sweep(self, directory: Path, keep: set[str]) -> None:
-        for entry in os.scandir(directory):
-            if entry.name not in keep:
-                remove_entry(Path(entry.path))
-                logger.info("removed orphan %s", entry.path)
+    @staticmethod
+    def _count_orphans(directory: Path, known: set[str]) -> int:
+        return sum(1 for entry in os.scandir(directory) if entry.name not in known)

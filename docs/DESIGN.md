@@ -32,8 +32,9 @@ files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`
   `secrets.token_urlsafe(32)` (43 chars of `[A-Za-z0-9_-]`, 256 bits).
 - Only `sha256(full_key)` (hex) is stored. Lookup is by hash. Keys are high-entropy, so
   an unsalted fast hash is enough.
-- Keys are managed only by the CLI, which opens the SQLite DB directly. There is no
-  public signup and no key endpoint in the API.
+- Keys are managed only by the CLI, which opens the SQLite DB directly and creates it
+  with the schema if it doesn't exist yet. There is no public signup and no key
+  endpoint in the API.
   - `agentpages create-key --name X` prints the new key **once**, plus its key id.
   - `agentpages list-keys` prints id, name, created_at and revoked_at, never the key.
   - `agentpages revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.

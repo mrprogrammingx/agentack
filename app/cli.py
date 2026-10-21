@@ -1,8 +1,7 @@
 """agentpages CLI: create, list and revoke API keys.
 
 It opens the SQLite DB directly, so it must run in the same OS and kernel as the API
-(see "Auth" in DESIGN.md). It never creates the DB: the API does that on its first
-startup, which is what lets startup recovery tell a fresh DB from an existing one.
+(see "Auth" in DESIGN.md). If the DB doesn't exist yet, it creates it with the schema.
 """
 
 from __future__ import annotations
@@ -101,13 +100,7 @@ def _revoke_key(conn, key_id: int) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     layout = Layout(get_settings().data_dir)
-    if not layout.db_path.is_file():
-        print(
-            f"error: no database at {layout.db_path}. Start the API once to create it,"
-            " and check AGENTPAGES_DATA_DIR.",
-            file=sys.stderr,
-        )
-        return 1
+    layout.ensure_dirs()
 
     with closing(db.connect(layout.db_path)) as conn:
         db.init_schema(conn)

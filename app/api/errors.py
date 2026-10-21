@@ -49,8 +49,9 @@ def error_response(
 
 
 def site_not_found() -> ApiError:
-    """The one 404 for both a missing site and another key's site."""
-    return ApiError(404, "not_found", "site not found")
+    """The one 404 for a missing site, another key's site, and any id the router can't
+    match (e.g. one containing '/'): byte-identical to the routing 404."""
+    return ApiError(404, "not_found", _phrase(404))
 
 
 def unauthorized(message: str) -> ApiError:

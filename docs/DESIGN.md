@@ -189,14 +189,14 @@ data/
 - **Crash recovery:** on startup, inside one `BEGIN IMMEDIATE`, the API:
   1. sets `current` to `v{db_version}` and writes `slugs/{slug}` for every site where
      either is missing or differs;
-  2. deletes every `slugs/*` file (including leftover temp files) whose name is not the
-     slug of a DB row;
-  3. deletes every `sites/*` entry whose name is not the id of a DB row.
-  Entries that are already gone are ignored. If the DB file did not exist before this
-  startup (a fresh DB), steps 2 and 3 are skipped, so a lost DB can't wipe every site.
-  A crash between PUT steps 3 and 4 is safe: `v{n}/` still exists, because cleanup only
-  runs after COMMIT. Orphans left by a crashed POST or DELETE are removed at the next
-  startup.
+  2. counts the orphans (the `slugs/*` entries whose name is not the slug of a DB row,
+     and the `sites/*` entries whose name is not the id of a DB row) and logs one
+     warning with both counts. It never deletes them.
+  Startup is never destructive: a lost or replaced DB must not wipe the sites on disk,
+  and nothing on disk can tell a lost DB from a crash. A crash between PUT steps 3 and 4
+  is safe: `v{n}/` still exists, because cleanup only runs after COMMIT. Orphans left by
+  a crashed POST or DELETE stay on disk, are reported at every startup, and are removed
+  by an operator.
 - A request already streaming a file from a deleted version finishes, because POSIX
   keeps unlinked open files readable. A request that resolved the old version but had not
   opened the file yet gets 404. That race is accepted.
@@ -309,6 +309,7 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 | Key leakage via referrer | `Referrer-Policy: no-referrer`. Keys only ever travel in headers. |
 | Abuse through signup | No public signup. Keys come only from the CLI. |
 | Half-written site served | New version written fully before the atomic `os.replace` of `current`. |
+| Lost or replaced DB wipes the sites on disk | Startup recovery never deletes anything. It only repairs pointers for sites in the DB and logs a count of orphans. |
 
 ## Known limits and trade-offs
 
@@ -326,6 +327,9 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 - SQLite and local disk mean a single node.
 - Rate limiting is optional and not designed here.
 - Revoking a key leaves its sites live but unmanageable through the API.
+- If the DB is lost, the sites on disk stay live (their slug and `current` files are
+  intact) but can't be managed through the API. Orphans are never cleaned up
+  automatically; an operator restores the DB or removes them by hand.
 
 ## Out of scope for now
 

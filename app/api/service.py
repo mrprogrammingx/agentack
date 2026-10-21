@@ -48,8 +48,8 @@ def new_slug() -> str:
 
 
 # Upload validation, in the DESIGN.md check order after the body is read:
-# JSON parse (400) → schema (422) → per file: path rules (422), extension (415),
-# decode (400), size (413) → whole upload: collisions, index.html, file count (422).
+# JSON parse (400) → file count (422) → schema (422) → per file: path rules (422),
+# extension (415), decode (400), size (413) → whole upload: collisions, index.html (422).
 
 
 def _reject_constant(name: str) -> None:
@@ -62,6 +62,10 @@ def parse_upload(raw: bytes) -> list[UploadFile]:
         payload = json.loads(raw, parse_constant=_reject_constant)
     except (ValueError, RecursionError):
         raise ApiError(400, "bad_request", "request body is not valid JSON") from None
+    # Count first: it bounds everything below to MAX_FILES entries.
+    raw_files = payload.get("files") if isinstance(payload, dict) else None
+    if isinstance(raw_files, list) and len(raw_files) > MAX_FILES:
+        raise ApiError(422, "too_many_files", f"{len(raw_files)} files; the limit is {MAX_FILES}")
     try:
         upload = UploadIn.model_validate(payload)
     except ValidationError as exc:
@@ -92,8 +96,6 @@ def parse_upload(raw: bytes) -> list[UploadFile]:
         raise ApiError(422, "path_invalid", str(exc)) from None
     if not any(f.path == "index.html" for f in files):
         raise ApiError(422, "index_missing", "index.html is required at the root")
-    if len(files) > MAX_FILES:
-        raise ApiError(422, "too_many_files", f"{len(files)} files; the limit is {MAX_FILES}")
     return files
 
 

@@ -23,7 +23,7 @@ htmlcov/
 !.env.example
 
 # Runtime data
-data/
+/data/
 *.db
 *.db-*
 

@@ -10,11 +10,13 @@ Two services run on different origins:
 | Service | Default origin | Job |
 |---|---|---|
 | API (`app.api`) | `http://localhost:8000` | Authenticated management of sites under `/v1`. Owns the SQLite DB and writes site files. |
-| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of `/s/{slug}/...`. |
+| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of `/s/{slug}/...`, plus `/healthz`. |
 
 `app.storage` holds the code both services share: on-disk layout, path validation and
-the pointer-file format. The sites server mounts the data directory **read-only**, never
-opens the SQLite DB and never imports DB code.
+the pointer-file format. The sites server mounts only `data/sites` and `data/slugs`,
+both **read-only**. `data/agentpages.db` (which holds the key hashes) and its
+`-wal`/`-shm` files are never mounted into it. It never opens the SQLite DB and never
+imports DB code.
 
 All runtime data lives under `AGENTPAGES_DATA_DIR` (default `./data`). Settings come
 from the `AGENTPAGES_*` environment variables in `.env.example`.
@@ -32,6 +34,10 @@ files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`
   an unsalted fast hash is enough.
 - Keys are managed only by the CLI, which opens the SQLite DB directly. There is no
   public signup and no key endpoint in the API.
+- Because the CLI opens the DB directly, it MUST run in the same OS and kernel as the API
+  process: SQLite WAL needs shared memory between the processes. Under Docker, use
+  `docker compose exec api agentpages <command>`. Never run the CLI on the host against a
+  bind-mounted DB.
   - `agentpages create-key --name X` prints the new key **once**, plus its key id.
   - `agentpages list-keys` prints id, name, created_at and revoked_at, never the key.
   - `agentpages revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.
@@ -132,11 +138,14 @@ checked inside the write transaction (see Storage).
 
 ```
 data/
-  agentpages.db              SQLite, API and CLI only
-  slugs/{slug}               text file: the site id
-  sites/{site_id}/current    text file: "v{n}"
-  sites/{site_id}/v{n}/...   the site's files
+  agentpages.db              SQLite, API and CLI only. Never mounted into the sites server.
+  slugs/{slug}               text file: the site id        (sites server: read-only)
+  sites/{site_id}/current    text file: "v{n}"             (sites server: read-only)
+  sites/{site_id}/v{n}/...   the site's files              (sites server: read-only)
 ```
+
+- The API container mounts all of `data/` read-write. The sites container mounts only
+  `data/sites` and `data/slugs`, read-only.
 
 - SQLite tables: `keys(id, name, key_hash UNIQUE, created_at, revoked_at)` and
   `sites(id, slug UNIQUE, key_id, version, created_at, updated_at)`.
@@ -145,6 +154,13 @@ data/
   `sites/{id}/current` gives the live version folder. Both are written to a temp file in
   the same directory, then `os.replace`d, so readers see old or new, never partial. No
   symlinks are used.
+- **Pointer-file format.** Each pointer file holds exactly its value, with no whitespace
+  or trailing newline. The sites server accepts `slugs/{slug}` only if its contents fully
+  match the UUIDv4 pattern
+  `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`, and `current`
+  only if its contents fully match `^v[1-9][0-9]*$`, using `re.fullmatch` with no
+  stripping. Anything else, or an unreadable file, returns 404. Unvalidated file contents
+  are never joined into a path.
 - The API writes regular files only. Directories are created as needed.
 - **Serialization.** Every write runs inside one SQLite `BEGIN IMMEDIATE` transaction
   that is held until COMMIT. That includes POST, PUT, DELETE and startup recovery, and
@@ -170,10 +186,17 @@ data/
      version. Ignore folders that are already gone.
 - **DELETE:** `BEGIN IMMEDIATE` → re-read the row → remove `slugs/{slug}` (the site 404s
   at once) → delete the row → COMMIT → delete `sites/{site_id}/`.
-- **Crash recovery:** on startup, inside `BEGIN IMMEDIATE`, the API sets `current` to
-  `v{db_version}` and writes `slugs/{slug}` for every site where either is missing or
-  differs. A crash between PUT steps 3 and 4 is safe: `v{n}/` still exists, because
-  cleanup only runs after COMMIT. Orphan folders from crashes are not cleaned up yet.
+- **Crash recovery:** on startup, inside one `BEGIN IMMEDIATE`, the API:
+  1. sets `current` to `v{db_version}` and writes `slugs/{slug}` for every site where
+     either is missing or differs;
+  2. deletes every `slugs/*` file (including leftover temp files) whose name is not the
+     slug of a DB row;
+  3. deletes every `sites/*` entry whose name is not the id of a DB row.
+  Entries that are already gone are ignored. If the DB file did not exist before this
+  startup (a fresh DB), steps 2 and 3 are skipped, so a lost DB can't wipe every site.
+  A crash between PUT steps 3 and 4 is safe: `v{n}/` still exists, because cleanup only
+  runs after COMMIT. Orphans left by a crashed POST or DELETE are removed at the next
+  startup.
 - A request already streaming a file from a deleted version finishes, because POSIX
   keeps unlinked open files readable. A request that resolved the old version but had not
   opened the file yet gets 404. That race is accepted.
@@ -189,19 +212,21 @@ data/
 | Sites per key | 10 | Counted inside the POST write transaction, so concurrent POSTs can't exceed it. Revoked keys keep their sites. |
 | Extensions | `html css js svg png jpg jpeg webp ico txt json` | Case-insensitive match on the last `.` suffix. Files with no extension are rejected. |
 
-Content-Type comes from the extension only, never from sniffing:
+Content-Type comes from the extension only, never from sniffing. The text types (html,
+css, js, txt) are declared `charset=utf-8`, so uploads of those types should be UTF-8.
+The API does not check this. json, svg and the image types carry no charset parameter:
 
 | Ext | Content-Type |
 |---|---|
 | html | `text/html; charset=utf-8` |
-| css | `text/css` |
-| js | `text/javascript` |
+| css | `text/css; charset=utf-8` |
+| js | `text/javascript; charset=utf-8` |
 | svg | `image/svg+xml` |
 | png | `image/png` |
 | jpg, jpeg | `image/jpeg` |
 | webp | `image/webp` |
 | ico | `image/x-icon` |
-| txt | `text/plain` |
+| txt | `text/plain; charset=utf-8` |
 | json | `application/json` |
 
 ## Path rules
@@ -234,6 +259,9 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 ## Serving rules
 
 - Only `GET` and `HEAD` are served. Other methods return 405.
+- `GET /healthz` returns 200 `{"status":"ok"}`. It exists for container health checks.
+  It touches no data, does no slug regex check and carries the same security headers.
+  Any other path outside `/s/` returns 404.
 - `/s/{slug}` redirects (308) to `/s/{slug}/` when the slug matches `^[a-z2-7]{16}$`.
   It doesn't check whether the slug exists, so the redirect reveals nothing. The query
   string is dropped.
@@ -242,13 +270,21 @@ name. Percent-encoded traversal is the sites server's problem (see below).
   `index.html` and `/s/{slug}/docs/` serves `docs/index.html`.
 - The sites server checks the resulting **decoded** path with the same per-path rules as
   uploads. It also rejects a raw path containing `%2f`, `%5c` or `%00` (any case).
+- Lookup order for `/s/{slug}/{path}`: check the slug format → read and validate
+  `slugs/{slug}` (UUIDv4) → read and validate `sites/{id}/current` (`^v[1-9][0-9]*$`) →
+  check the path rules → resolve the path and confirm it stays inside the version folder.
+  A failure at any step returns 404 (see Pointer-file format).
 - A slug that doesn't match `^[a-z2-7]{16}$`, an unknown slug, a missing file, a
   directory requested without a trailing `/`, a hidden file or any traversal attempt
   returns **404**, with the same body every time.
-- Every response, including redirects, 404s and 405s, carries:
+- Every response, including `/healthz`, redirects, 404s and 405s, carries:
   - `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
+  - `Cache-Control: no-cache`. The browser revalidates on every load, so a PUT shows up
+    immediately; `ETag`/`Last-Modified` keep revalidation cheap.
+- Files are served with `ETag` and `Last-Modified`. A matching `If-None-Match` or
+  `If-Modified-Since` gets 304 with no body.
 - No cookies are ever set. Uploaded files are served as bytes: never executed, never
   rendered or templated on the server.
 
@@ -268,6 +304,8 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 | Malicious SVG or HTML | Served only from the sites origin, under the same CSP sandbox. |
 | MIME sniffing | Content-Type from an extension allowlist, plus `nosniff`. |
 | Key leakage from the DB | Only SHA-256 hashes are stored. Keys are shown once at creation. |
+| Compromised sites server reads key hashes | The DB is not mounted there: the sites container gets only `data/sites` and `data/slugs`, read-only. |
+| Tampered or corrupt pointer files | `slugs/*` must be a UUIDv4 and `current` must match `^v[1-9][0-9]*$`, or the result is 404. Unvalidated contents are never joined into a path. |
 | Key leakage via referrer | `Referrer-Policy: no-referrer`. Keys only ever travel in headers. |
 | Abuse through signup | No public signup. Keys come only from the CLI. |
 | Half-written site served | New version written fully before the atomic `os.replace` of `current`. |

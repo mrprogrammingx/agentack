@@ -51,9 +51,14 @@ def new_slug() -> str:
 # decode (400), size (413) → whole upload: collisions, index.html, file count (422).
 
 
+def _reject_constant(name: str) -> None:
+    # json.loads accepts NaN, Infinity and -Infinity, which are not valid JSON.
+    raise ValueError(f"invalid JSON constant {name}")
+
+
 def parse_upload(raw: bytes) -> list[UploadFile]:
     try:
-        payload = json.loads(raw)
+        payload = json.loads(raw, parse_constant=_reject_constant)
     except (ValueError, RecursionError):
         raise ApiError(400, "bad_request", "request body is not valid JSON") from None
     try:

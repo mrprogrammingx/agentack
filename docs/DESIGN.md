@@ -34,13 +34,13 @@ files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`
   an unsalted fast hash is enough.
 - Keys are managed only by the CLI, which opens the SQLite DB directly. There is no
   public signup and no key endpoint in the API.
+  - `agentpages create-key --name X` prints the new key **once**, plus its key id.
+  - `agentpages list-keys` prints id, name, created_at and revoked_at, never the key.
+  - `agentpages revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.
 - Because the CLI opens the DB directly, it MUST run in the same OS and kernel as the API
   process: SQLite WAL needs shared memory between the processes. Under Docker, use
   `docker compose exec api agentpages <command>`. Never run the CLI on the host against a
   bind-mounted DB.
-  - `agentpages create-key --name X` prints the new key **once**, plus its key id.
-  - `agentpages list-keys` prints id, name, created_at and revoked_at, never the key.
-  - `agentpages revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.
 - A missing header, a scheme other than `Bearer`, a key not matching
   `^ap_[A-Za-z0-9_-]{43}$`, an unknown key or a revoked key all return **401**
   `unauthorized` with `WWW-Authenticate: Bearer`. Auth is checked before the request

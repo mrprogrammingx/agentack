@@ -131,9 +131,12 @@ A site you don't own returns **404, never 403**, so ids can't be probed.
 
 Checks run in this order, and the first failure wins: auth (401) → site lookup and
 ownership (404) → request `Content-Type` (415) → streamed body size (413) → JSON parse
-(400) → schema (422) → per-file checks: path rules, extension, decode, file size →
-whole-upload checks: path collisions, `index.html`, file count → (POST only) site count,
-checked inside the write transaction (see Storage).
+(400) → file count (422 `too_many_files`, on the raw `files` list) → schema (422) →
+per-file checks: path rules, extension, decode, file size → whole-upload checks: path
+collisions, `index.html` → (POST only) site count, checked inside the write transaction
+(see Storage). The file count comes first because it bounds all later work to 100
+entries: a 5 MiB body can hold about 150,000 entries, and validating them all costs
+seconds of CPU and up to about 1 GiB of memory.
 
 ## Storage and versioning
 
@@ -209,7 +212,7 @@ data/
 |---|---|---|
 | Request body | 5 MiB (5,242,880 bytes) | Bytes counted while streaming. Abort with 413 once over. `Content-Length` over the limit is rejected early, but never trusted alone, so chunked bodies are covered. |
 | One file | 1 MiB (1,048,576 bytes) | Measured on the bytes written: after base64 decode, or UTF-8 encoded. |
-| Files per site | 100 | Counted per upload, since every upload is the whole site. |
+| Files per site | 100 | Counted per upload, since every upload is the whole site. Checked right after JSON parsing, before any per-file work. |
 | Sites per key | 10 | Counted inside the POST write transaction, so concurrent POSTs can't exceed it. Revoked keys keep their sites. |
 | Extensions | `html css js svg png jpg jpeg webp ico txt json` | Case-insensitive match on the last `.` suffix. Files with no extension are rejected. |
 
@@ -248,6 +251,10 @@ Upload paths are relative, `/`-separated, and used exactly as given. Reject (422
   (`A/x.html` together with `a/y.html`). This covers duplicates that differ only by case
   or Unicode form, which collide on case- or normalization-insensitive filesystems such
   as macOS.
+
+A path that passes these rules but is still too long for the server's filesystem (for
+example over macOS's 1024-byte absolute-path limit once the data dir is prefixed) is
+rejected with the same 422 `path_invalid`, never a 500.
 
 After those checks, `(version_dir / path).resolve()` MUST pass
 `is_relative_to(version_dir)`. Symlinks are never followed: the API only creates regular

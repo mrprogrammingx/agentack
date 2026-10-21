@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import errno
 import json
 import logging
 import os
@@ -299,10 +300,17 @@ class SiteService:
         version_dir.mkdir(parents=True)
         for f in files:
             target = paths.resolve_inside(version_dir, f.path)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            # "x" never overwrites and never follows an existing symlink.
-            with open(target, "xb") as out:
-                out.write(f.data)
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                # "x" never overwrites and never follows an existing symlink.
+                with open(target, "xb") as out:
+                    out.write(f.data)
+            except OSError as exc:
+                # A legal 1024-byte path can still exceed the OS limit on the absolute
+                # path (1024 bytes on macOS). That is the client's path, not a 500.
+                if exc.errno != errno.ENAMETOOLONG:
+                    raise
+                raise ApiError(422, "path_invalid", "path is too long for this server's filesystem") from None
 
     def _cleanup(self, path: Path) -> None:
         try:

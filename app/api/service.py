@@ -1,0 +1,362 @@
+"""Blocking site logic: upload validation, writes and reads. Routes call it through
+run_in_threadpool.
+
+Writes follow the step order in DESIGN.md ("Storage and versioning") literally: each one
+holds a single BEGIN IMMEDIATE transaction across its file writes and pointer switch.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import logging
+import os
+import secrets
+import sqlite3
+import stat
+import uuid
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from app.api.errors import ApiError, site_not_found, unauthorized
+from app.api.schemas import UploadFileIn, UploadIn, describe
+from app.storage import db, paths
+from app.storage.layout import SITE_ID_RE, Layout, remove_entry
+
+logger = logging.getLogger("agentpages.api")
+
+MAX_FILE_BYTES = 1024 * 1024
+MAX_FILES = 100
+MAX_SITES_PER_KEY = 10
+
+
+@dataclass(frozen=True)
+class UploadFile:
+    path: str
+    data: bytes
+
+
+def new_slug() -> str:
+    """16 random chars of [a-z2-7] (80 bits)."""
+    return base64.b32encode(secrets.token_bytes(10)).decode().lower()
+
+
+# Upload validation, in the DESIGN.md check order after the body is read:
+# JSON parse (400) → schema (422) → per file: path rules (422), extension (415),
+# decode (400), size (413) → whole upload: collisions, index.html, file count (422).
+
+
+def parse_upload(raw: bytes) -> list[UploadFile]:
+    try:
+        payload = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ApiError(400, "bad_request", "request body is not valid JSON") from None
+    try:
+        upload = UploadIn.model_validate(payload)
+    except ValidationError as exc:
+        raise ApiError(422, "validation_error", describe(exc)) from None
+
+    files: list[UploadFile] = []
+    for item in upload.files:
+        try:
+            paths.validate_path(item.path)
+        except paths.PathError as exc:
+            raise ApiError(422, "path_invalid", str(exc)) from None
+        try:
+            paths.check_extension(item.path)
+        except paths.ExtensionError as exc:
+            raise ApiError(415, "unsupported_media_type", str(exc)) from None
+        data = _decode(item)
+        if len(data) > MAX_FILE_BYTES:
+            raise ApiError(
+                413,
+                "payload_too_large",
+                f"{item.path!r} is {len(data)} bytes; the limit is {MAX_FILE_BYTES} per file",
+            )
+        files.append(UploadFile(item.path, data))
+
+    try:
+        paths.check_collisions(f.path for f in files)
+    except paths.PathError as exc:
+        raise ApiError(422, "path_invalid", str(exc)) from None
+    if not any(f.path == "index.html" for f in files):
+        raise ApiError(422, "index_missing", "index.html is required at the root")
+    if len(files) > MAX_FILES:
+        raise ApiError(422, "too_many_files", f"{len(files)} files; the limit is {MAX_FILES}")
+    return files
+
+
+def _decode(item: UploadFileIn) -> bytes:
+    if item.encoding == "base64":
+        try:
+            return base64.b64decode(item.content, validate=True)
+        except (binascii.Error, ValueError):
+            raise ApiError(400, "bad_request", f"content of {item.path!r} is not valid base64") from None
+    try:
+        return item.content.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ApiError(400, "bad_request", f"content of {item.path!r} is not valid Unicode") from None
+
+
+class SiteService:
+    def __init__(self, layout: Layout, sites_base_url: str) -> None:
+        self.layout = layout
+        self.sites_base_url = sites_base_url.rstrip("/")
+
+    def _connect(self) -> closing[sqlite3.Connection]:
+        return closing(db.connect(self.layout.db_path))
+
+    def _url(self, slug: str) -> str:
+        return f"{self.sites_base_url}/s/{slug}/"
+
+    def _summary(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "slug": row["slug"],
+            "url": self._url(row["slug"]),
+            "version": row["version"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    @staticmethod
+    def _owned_site(conn: sqlite3.Connection, key_id: int, site_id: str) -> sqlite3.Row | None:
+        if not SITE_ID_RE.fullmatch(site_id):
+            return None
+        return db.get_site(conn, site_id, key_id)
+
+    @staticmethod
+    def _require_active_key(conn: sqlite3.Connection, key_id: int) -> None:
+        # Auth ran before the body streamed; re-check under the lock so a key revoked
+        # mid-upload can't finish the write.
+        if not db.key_is_active(conn, key_id):
+            raise unauthorized("invalid API key")
+
+    # Auth and reads
+
+    def active_key_id(self, key: str) -> int | None:
+        with self._connect() as conn:
+            return db.find_active_key_id(conn, db.hash_key(key))
+
+    def require_site(self, key_id: int, site_id: str) -> None:
+        """404 unless the site exists and belongs to key_id. Used before reading a body."""
+        with self._connect() as conn:
+            if self._owned_site(conn, key_id, site_id) is None:
+                raise site_not_found()
+
+    def list_sites(self, key_id: int) -> dict[str, Any]:
+        with self._connect() as conn:
+            rows = db.list_sites(conn, key_id)
+        return {"sites": [self._summary(row) for row in rows]}
+
+    def get_site(self, key_id: int, site_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = self._owned_site(conn, key_id, site_id)
+        if row is None:
+            raise site_not_found()
+        summary = self._summary(row)
+        return {
+            "id": summary["id"],
+            "slug": summary["slug"],
+            "status": "live",
+            "url": summary["url"],
+            "version": summary["version"],
+            "files": self._list_files(row["id"], row["version"]),
+            "created_at": summary["created_at"],
+            "updated_at": summary["updated_at"],
+        }
+
+    def _list_files(self, site_id: str, version: int) -> list[dict[str, Any]]:
+        version_dir = self.layout.version_dir(site_id, version)
+        files = []
+        for dirpath, _dirnames, filenames in os.walk(version_dir):
+            for name in filenames:
+                full = Path(dirpath, name)
+                try:
+                    st = full.lstat()
+                except FileNotFoundError:
+                    continue
+                if stat.S_ISREG(st.st_mode):
+                    files.append({"path": full.relative_to(version_dir).as_posix(), "size": st.st_size})
+        files.sort(key=lambda f: f["path"])
+        return files
+
+    # Writes
+
+    def create_site(self, key_id: int, files: list[UploadFile]) -> dict[str, Any]:
+        site_id = str(uuid.uuid4())
+        slug = new_slug()
+        with self._connect() as conn:
+            # 1. Lock, then count inside the transaction so concurrent POSTs can't pass 10.
+            db.begin(conn)
+            try:
+                self._require_active_key(conn, key_id)
+                if db.count_sites(conn, key_id) >= MAX_SITES_PER_KEY:
+                    raise ApiError(
+                        422,
+                        "site_limit_reached",
+                        f"this key already owns {MAX_SITES_PER_KEY} sites",
+                    )
+                # 2. Write v1/ fully, then current.
+                self._write_version(site_id, 1, files)
+                self.layout.write_current(site_id, 1)
+                # 3. Insert the row and commit.
+                db.insert_site(conn, site_id, slug, key_id, 1, db.utc_now())
+                db.commit(conn)
+            except BaseException:
+                # Clean up while the lock is still held, then roll back.
+                try:
+                    self._cleanup(self.layout.site_dir(site_id))
+                finally:
+                    db.rollback(conn)
+                raise
+        # 4. Writing the slug file publishes the site.
+        self.layout.write_slug(slug, site_id)
+        return {"id": site_id, "slug": slug, "url": self._url(slug), "version": 1}
+
+    def replace_site(self, key_id: int, site_id: str, files: list[UploadFile]) -> dict[str, Any]:
+        with self._connect() as conn:
+            db.begin(conn)
+            new_dir: Path | None = None
+            try:
+                # 1. Re-read the row under the lock; drop leftovers from a crashed PUT.
+                self._require_active_key(conn, key_id)
+                row = self._owned_site(conn, key_id, site_id)
+                if row is None:
+                    raise site_not_found()
+                slug, n = row["slug"], row["version"]
+                for k in self.layout.list_versions(site_id):
+                    if k > n:
+                        remove_entry(self.layout.version_dir(site_id, k))
+                # 2. Write v{n+1}/ fully.
+                new_dir = self.layout.version_dir(site_id, n + 1)
+                self._write_version(site_id, n + 1, files)
+                # 3. The atomic switch.
+                self.layout.write_current(site_id, n + 1)
+            except BaseException:
+                # Clean up while the lock is still held, so the next PUT can't reuse v{n+1}
+                # while it is being deleted. Then roll back.
+                try:
+                    if new_dir is not None:
+                        self._cleanup(new_dir)
+                finally:
+                    db.rollback(conn)
+                raise
+            # 4. Record the new version and commit; on failure, switch back, then delete v{n+1}.
+            try:
+                db.set_site_version(conn, site_id, n + 1, db.utc_now())
+                db.commit(conn)
+            except BaseException:
+                try:
+                    # If the switch back failed, v{n+1} is still live: keep it.
+                    if self._restore_current(site_id, n):
+                        self._cleanup(new_dir)
+                finally:
+                    db.rollback(conn)
+                raise
+        # 5. After COMMIT, remove the previous version(s).
+        for k in self.layout.list_versions(site_id):
+            if k <= n:
+                self._cleanup(self.layout.version_dir(site_id, k))
+        return {"id": site_id, "slug": slug, "url": self._url(slug), "version": n + 1}
+
+    def delete_site(self, key_id: int, site_id: str) -> None:
+        with self._connect() as conn:
+            db.begin(conn)
+            slug: str | None = None
+            try:
+                self._require_active_key(conn, key_id)
+                row = self._owned_site(conn, key_id, site_id)
+                if row is None:
+                    raise site_not_found()
+                # Removing the slug file unpublishes the site at once.
+                self.layout.remove_slug(row["slug"])
+                slug = row["slug"]
+                db.delete_site(conn, site_id)
+                db.commit(conn)
+            except BaseException:
+                # Republish while the lock is still held, then roll back.
+                try:
+                    if slug is not None:
+                        self._restore_slug(slug, site_id)
+                finally:
+                    db.rollback(conn)
+                raise
+        self._cleanup(self.layout.site_dir(site_id))
+
+    def _write_version(self, site_id: str, version: int, files: list[UploadFile]) -> None:
+        version_dir = self.layout.version_dir(site_id, version)
+        version_dir.mkdir(parents=True)
+        for f in files:
+            target = paths.resolve_inside(version_dir, f.path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # "x" never overwrites and never follows an existing symlink.
+            with open(target, "xb") as out:
+                out.write(f.data)
+
+    def _cleanup(self, path: Path) -> None:
+        try:
+            remove_entry(path)
+        except OSError:
+            logger.exception("could not remove %s", path)
+
+    def _restore_current(self, site_id: str, version: int) -> bool:
+        try:
+            self.layout.write_current(site_id, version)
+        except OSError:
+            logger.exception("could not switch site %s back to v%d", site_id, version)
+            return False
+        return True
+
+    def _restore_slug(self, slug: str, site_id: str) -> None:
+        try:
+            self.layout.write_slug(slug, site_id)
+        except OSError:
+            logger.exception("could not restore slug file for site %s", site_id)
+
+    # Startup recovery
+
+    def recover(self) -> None:
+        """Make the pointer files match the DB, then sweep orphans (unless the DB is new)."""
+        self.layout.ensure_dirs()
+        fresh_db = not self.layout.db_path.exists()
+        with self._connect() as conn:
+            db.init_schema(conn)
+            db.begin(conn)
+            try:
+                rows = db.all_sites(conn)
+                for row in rows:
+                    self._repair_pointers(row["id"], row["slug"], row["version"])
+                if fresh_db:
+                    logger.info("new database: skipping the orphan sweep")
+                else:
+                    slugs = {row["slug"] for row in rows}
+                    site_ids = {row["id"] for row in rows}
+                    self._sweep(self.layout.slugs_dir, slugs)
+                    self._sweep(self.layout.sites_dir, site_ids)
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+
+    def _repair_pointers(self, site_id: str, slug: str, version: int) -> None:
+        if self.layout.read_current(site_id) != version:
+            if not self.layout.version_dir(site_id, version).is_dir():
+                logger.warning("site %s: folder v%d is missing", site_id, version)
+            self.layout.site_dir(site_id).mkdir(parents=True, exist_ok=True)
+            self.layout.write_current(site_id, version)
+            logger.info("site %s: current set to v%d", site_id, version)
+        if self.layout.read_slug(slug) != site_id:
+            self.layout.write_slug(slug, site_id)
+            logger.info("site %s: slug file rewritten", site_id)
+
+    def _sweep(self, directory: Path, keep: set[str]) -> None:
+        for entry in os.scandir(directory):
+            if entry.name not in keep:
+                remove_entry(Path(entry.path))
+                logger.info("removed orphan %s", entry.path)

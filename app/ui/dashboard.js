@@ -494,9 +494,10 @@
   }
 
   async function choosePublish() {
+    // Read the files first: clearing the input's value empties its file list.
+    const chosen = Array.from(els.publishFolder.files || []);
     resetPublish();
     els.publishResult.replaceChildren();
-    const chosen = Array.from(els.publishFolder.files || []);
     if (chosen.length === 0) {
       return;
     }

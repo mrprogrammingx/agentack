@@ -1,0 +1,146 @@
+"""The API server's fixed HTML routes: exact headers, HEAD, JSON errors, and no change to /v1."""
+
+import pathlib
+
+import pytest
+from helpers import asgi_get, auth, offsite_references, parse_page
+
+from app.ui import UI_CSS_BYTES
+
+# Literal copies on purpose: a changed header value in the app must fail here.
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+PAGE_HEADERS = {
+    "content-security-policy": CSP,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "x-frame-options": "DENY",
+    "cache-control": "no-store",
+}
+ROUTES = {
+    "/": "text/html; charset=utf-8",
+    "/ui.css": "text/css; charset=utf-8",
+}
+NOT_FOUND = b'{"error":{"code":"not_found","message":"not found"}}'
+
+
+def _headers(r) -> dict[str, str]:
+    return {k.lower(): v for k, v in r.headers.items()}
+
+
+@pytest.mark.parametrize(("path", "content_type"), ROUTES.items())
+def test_exact_headers(api, path, content_type):
+    r = api.get(path)
+    assert r.status_code == 200
+    assert _headers(r) == {**PAGE_HEADERS, "content-type": content_type, "content-length": str(len(r.content))}
+    assert r.content
+
+
+@pytest.mark.parametrize("path", ROUTES)
+def test_head_has_the_same_headers_and_no_body(api, path):
+    get, head = api.get(path), api.head(path)
+    assert head.status_code == 200
+    assert head.content == b""
+    assert _headers(head) == _headers(get)
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH"])
+@pytest.mark.parametrize("path", ROUTES)
+def test_other_methods_get_the_json_405(api, path, method):
+    r = api.request(method, path)
+    assert r.status_code == 405
+    assert r.content == b'{"error":{"code":"method_not_allowed","message":"method not allowed"}}'
+    assert r.headers["content-type"] == "application/json"
+    assert set(r.headers["allow"].replace(" ", "").split(",")) == {"GET", "HEAD"}
+    assert "content-security-policy" not in r.headers
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/dashboard/", "/docs", "/redoc", "/openapi.json", "/favicon.ico", "/v1/nope", "/ui.css/", "/index.html"],
+)
+def test_everything_else_is_still_the_json_404(api, path):
+    r = api.get(path)
+    assert r.status_code == 404
+    assert r.content == NOT_FOUND
+    assert _headers(r) == {"content-type": "application/json", "content-length": str(len(NOT_FOUND))}
+
+
+@pytest.mark.parametrize("raw", ["//", "//ui.css", "/ui.css%00", "/./ui.css"])
+def test_raw_path_variants_are_the_json_404(api, raw):
+    # httpx would normalize these; send them exactly as written.
+    r = asgi_get(api.app, raw)
+    assert (r.status, r.body) == (404, NOT_FOUND)
+
+
+def test_v1_responses_are_unchanged(api, make_key):
+    r = api.get("/v1/healthz")
+    assert (r.content, _headers(r)) == (b'{"status":"ok"}', {"content-type": "application/json", "content-length": "15"})
+    key = make_key()
+    r = api.get("/v1/sites", headers=auth(key))
+    assert (r.content, _headers(r)) == (b'{"sites":[]}', {"content-type": "application/json", "content-length": "12"})
+    r = api.get("/v1/sites")
+    body = b'{"error":{"code":"unauthorized","message":"missing API key"}}'
+    assert (r.content, _headers(r)) == (
+        body,
+        {"content-type": "application/json", "content-length": str(len(body)), "www-authenticate": "Bearer"},
+    )
+
+
+def test_no_cors_headers_anywhere(api, make_key):
+    key = make_key()
+    origin = {"Origin": "https://evil.example"}
+    responses = [api.get(path, headers=origin) for path in (*ROUTES, "/v1/healthz", "/nope")]
+    responses.append(api.get("/v1/sites", headers={**origin, **auth(key)}))
+    responses.append(
+        api.options("/v1/sites", headers={**origin, "Access-Control-Request-Method": "DELETE",
+                                          "Access-Control-Request-Headers": "authorization"})
+    )
+    for r in responses:
+        assert not [h for h in r.headers if h.lower().startswith("access-control-")], r.request.url
+        assert "set-cookie" not in r.headers
+
+
+@pytest.mark.parametrize("path", [p for p, t in ROUTES.items() if t.startswith("text/html")])
+def test_html_pages_have_no_inline_code_and_load_nothing_off_origin(api, path):
+    text = api.get(path).text
+    parts = parse_page(text)
+    assert parts.styles == []
+    assert all(attrs.get("src") and inline.strip() == "" for attrs, inline in parts.scripts)
+    for tag, attrs in parts.tags:
+        assert not [a for a in attrs if a.lower().startswith("on")], tag
+        assert "style" not in attrs, tag
+    assert offsite_references(text) == []
+    assert '<link rel="stylesheet" href="/ui.css">' in text
+
+
+def test_stylesheet_body(api):
+    assert api.get("/ui.css").content == UI_CSS_BYTES
+
+
+def test_home_page_content(api):
+    text = api.get("/").text
+    assert "<code>http://localhost:8000</code>" in text
+    assert "Authorization: Bearer ap_…" in text
+    for method, path in [("POST", "/v1/sites"), ("GET", "/v1/sites"), ("GET", "/v1/sites/{id}"),
+                         ("PUT", "/v1/sites/{id}"), ("DELETE", "/v1/sites/{id}")]:
+        assert f"<tr><td><code>{method}</code></td><td><code>{path}</code></td>" in text
+    for limit in ("5 MiB per request body", "1 MiB per file", "100 files per site", "10 sites per key"):
+        assert limit in text
+    for ext in ("html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"):
+        assert f"<code>{ext}</code>" in text
+    assert 'href="/dashboard"' in text
+    assert 'href="http://localhost:8001/"' in text
+    assert "<script" not in text
+
+
+def test_pages_need_no_disk_reads_per_request(api, monkeypatch):
+    def no_disk(*args, **kwargs):
+        raise AssertionError("a page read a file during a request")
+
+    monkeypatch.setattr(pathlib.Path, "read_text", no_disk)
+    monkeypatch.setattr(pathlib.Path, "read_bytes", no_disk)
+    for path in ROUTES:
+        assert api.get(path).status_code == 200

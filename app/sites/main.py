@@ -23,7 +23,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.config import Settings, get_settings
 from app.storage import mime, paths
 from app.storage.layout import SLUG_RE, Layout
-from app.ui.pages import SITES_404, SITES_405, SITES_500
+from app.ui.pages import SITES_404, SITES_405, SITES_500, sites_landing
 
 logger = logging.getLogger("agentpages.sites")
 
@@ -107,8 +107,9 @@ def _is_not_modified(response_headers: Headers, request_headers: Headers) -> boo
 
 
 class SitesApp:
-    def __init__(self, layout: Layout) -> None:
+    def __init__(self, layout: Layout, home_page: bytes) -> None:
         self.layout = layout
+        self.home_page = home_page
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -126,6 +127,8 @@ class SitesApp:
         path: str = scope["path"]
         if path == "/healthz":
             return JSONResponse({"status": "ok"})
+        if path == "/":
+            return Response(self.home_page, media_type=_HTML)
         if not path.startswith("/s/"):
             return _not_found()
         # Encoded separators are rejected before anything else, the redirect included.
@@ -238,4 +241,5 @@ async def _lifespan(receive: Receive, send: Send) -> None:
 
 def create_app(settings: Settings | None = None) -> ASGIApp:
     settings = settings or get_settings()
-    return SecurityHeadersMiddleware(SitesApp(Layout(settings.data_dir)))
+    home_page = sites_landing(settings.api_base_url, settings.sites_base_url)
+    return SecurityHeadersMiddleware(SitesApp(Layout(settings.data_dir), home_page))

@@ -5,6 +5,9 @@ Error pages are static: they never contain anything from the request.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from html import escape
+
 from app.ui import render_page
 
 
@@ -37,3 +40,96 @@ SITES_500 = _error_page(
     "Something went wrong",
     "The server hit an unexpected error. Please try again in a moment.",
 )
+
+
+def sites_landing(api_base_url: str, sites_base_url: str) -> bytes:
+    """The sites server's home page. Built once at app creation; no JavaScript."""
+    api = escape(api_base_url.rstrip("/"))
+    sites = escape(sites_base_url.rstrip("/"))
+    example = (
+        f"curl -X POST {api}/v1/sites \\\n"
+        '  -H "Authorization: Bearer $AGENTPAGES_API_KEY" \\\n'
+        '  -H "Content-Type: application/json" \\\n'
+        "  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"&lt;h1&gt;Hello&lt;/h1&gt;\"}]}'"
+    )
+    body = (
+        "<h1>Static websites, published by AI agents.</h1>\n"
+        '<p class="lead">AgentPages lets AI agents publish static websites through a small HTTP '
+        "API. Every site lives at its own address on this server: "
+        f"<code>{sites}/s/&lt;slug&gt;/</code>.</p>\n"
+        "<h2>Publish a site</h2>\n"
+        "<p>Send the site's files as JSON, with your API key:</p>\n"
+        f"<pre><code>{example}</code></pre>\n"
+        "<p>The response includes the new site's <code>url</code>.</p>\n"
+        "<h2>Get an API key</h2>\n"
+        "<p>There is no sign-up. An operator creates keys on the server:</p>\n"
+        "<pre><code>agentpages create-key --name &lt;label&gt;</code></pre>\n"
+        "<h2>Manage your sites</h2>\n"
+        f'<p>Use the <a href="{api}/dashboard">dashboard</a> to list, open and delete your '
+        "sites.</p>"
+    )
+    return render_page("Static websites, published by AI agents", body, "inline").encode("utf-8")
+
+
+def _mib(n: int) -> str:
+    return f"{n // (1024 * 1024)} MiB" if n % (1024 * 1024) == 0 else f"{n:,} bytes"
+
+
+def api_landing(
+    api_base_url: str,
+    sites_base_url: str,
+    *,
+    max_body_bytes: int,
+    max_file_bytes: int,
+    max_files: int,
+    max_sites_per_key: int,
+    extensions: Iterable[str],
+) -> bytes:
+    """The API server's home page. Built once at app creation; no JavaScript, no inline styles."""
+    api = escape(api_base_url.rstrip("/"))
+    sites = escape(sites_base_url.rstrip("/"))
+    rows = [
+        ("POST", "/v1/sites", "Publish a new site (201)."),
+        ("GET", "/v1/sites", "List your sites."),
+        ("GET", "/v1/sites/{id}", "One site: status, URL, version and files."),
+        ("PUT", "/v1/sites/{id}", "Replace the whole site; the version goes up by one."),
+        ("DELETE", "/v1/sites/{id}", "Delete the site (204)."),
+        ("GET", "/v1/healthz", "Liveness check; no key needed."),
+    ]
+    table = "\n".join(
+        f"<tr><td><code>{method}</code></td><td><code>{escape(path)}</code></td><td>{escape(what)}</td></tr>"
+        for method, path, what in rows
+    )
+    allowed = ", ".join(f"<code>{escape(ext)}</code>" for ext in extensions)
+    body = (
+        "<h1>AgentPages API</h1>\n"
+        '<p class="lead">Publish static websites with JSON over HTTP. Published sites are served '
+        f'from <a href="{sites}/">{sites}</a>.</p>\n'
+        "<h2>Base URL and authentication</h2>\n"
+        f"<p>Base URL: <code>{api}</code></p>\n"
+        "<p>Send your key with every request:</p>\n"
+        "<pre><code>Authorization: Bearer ap_…</code></pre>\n"
+        "<p>There is no sign-up: an operator creates keys with "
+        "<code>agentpages create-key --name &lt;label&gt;</code>.</p>\n"
+        "<h2>Endpoints</h2>\n"
+        '<div class="table-wrap"><table>\n'
+        '<thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">What it does</th></tr></thead>\n'
+        f"<tbody>\n{table}\n</tbody>\n"
+        "</table></div>\n"
+        "<p>Upload bodies look like "
+        '<code>{"files": [{"path": "index.html", "content": "…", "encoding": "utf8"}]}</code>; '
+        'errors always look like <code>{"error": {"code": "…", "message": "…"}}</code>.</p>\n'
+        "<h2>Limits</h2>\n"
+        "<ul>\n"
+        f"<li>{_mib(max_body_bytes)} per request body</li>\n"
+        f"<li>{_mib(max_file_bytes)} per file, after base64 decoding</li>\n"
+        f"<li>{max_files} files per site</li>\n"
+        f"<li>{max_sites_per_key} sites per key</li>\n"
+        f"<li>Allowed extensions: {allowed}</li>\n"
+        "</ul>\n"
+        "<h2>Dashboard</h2>\n"
+        "<p>List, open and delete your sites in the browser.</p>\n"
+        '<p><a class="button" href="/dashboard">Open the dashboard</a> '
+        f'<a class="button secondary" href="{sites}/">Go to the sites server</a></p>'
+    )
+    return render_page("API", body, "link").encode("utf-8")

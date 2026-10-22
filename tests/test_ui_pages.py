@@ -10,7 +10,7 @@ from helpers import SECURITY_HEADERS, asgi_get, create_site, offsite_references,
 
 from app.storage.layout import Layout
 from app.ui import FAVICON_HREF, LOGO_SVG, UI_CSS, render_page
-from app.ui.pages import SITES_404, SITES_405, SITES_500
+from app.ui.pages import SITES_404, SITES_405, SITES_500, api_landing, sites_landing
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HTML = "text/html; charset=utf-8"
@@ -240,3 +240,52 @@ def test_colour_tokens_meet_wcag_aa(mode):
         assert _contrast(tokens[a], tokens[b]) >= 4.5, (mode, a, b)
     for a, b in UI_PAIRS:
         assert _contrast(tokens[a], tokens[b]) >= 3.0, (mode, a, b)
+
+
+# Landing pages.
+
+
+def test_sites_home_page(sites):
+    r = asgi_get(sites.app, "/")
+    assert r.status == 200
+    assert r.headers["content-type"] == HTML
+    assert_sites_headers(r.headers)
+    text = r.body.decode()
+    assert "<h1>Static websites, published by AI agents.</h1>" in text
+    assert "<code>http://localhost:8001/s/&lt;slug&gt;/</code>" in text
+    assert "curl -X POST http://localhost:8000/v1/sites" in text
+    assert "Authorization: Bearer $AGENTPAGES_API_KEY" in text
+    assert "agentpages create-key --name &lt;label&gt;" in text
+    assert '<a href="http://localhost:8000/dashboard">dashboard</a>' in text
+    assert "<script" not in text
+    assert offsite_references(text) == []
+    head = asgi_get(sites.app, "/", method="HEAD")
+    assert (head.status, head.body, head.headers) == (200, b"", r.headers)
+
+
+def test_sites_home_page_uses_the_configured_urls(settings):
+    from dataclasses import replace
+
+    from app.sites.main import create_app
+
+    custom = replace(settings, api_base_url="https://api.example.test/", sites_base_url="https://pages.example.test")
+    text = asgi_get(create_app(custom), "/").body.decode()
+    assert "curl -X POST https://api.example.test/v1/sites" in text
+    assert '<a href="https://api.example.test/dashboard">' in text
+    assert "https://pages.example.test/s/&lt;slug&gt;/" in text
+
+
+HOSTILE = 'http://x/"><script>alert(1)</script><img src=x onerror=alert(2)>'
+
+
+def test_landing_pages_escape_every_interpolated_value():
+    pages = [
+        sites_landing(HOSTILE, HOSTILE),
+        api_landing(HOSTILE, HOSTILE, max_body_bytes=1, max_file_bytes=1, max_files=1, max_sites_per_key=1,
+                    extensions=["<b>"]),
+    ]
+    for page in pages:
+        text = page.decode()
+        assert "<script>alert" not in text and "<img src=x" not in text and "<b>" not in text
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in text
+        assert not [tag for tag, attrs in parse_page(text).tags if any(a.startswith("on") for a in attrs)]

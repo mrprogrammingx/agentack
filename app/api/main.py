@@ -8,11 +8,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
+from app.api import pages
 from app.api.errors import install_error_handlers
-from app.api.routes import router
-from app.api.service import SiteService
+from app.api.routes import MAX_BODY_BYTES, router
+from app.api.service import MAX_FILE_BYTES, MAX_FILES, MAX_SITES_PER_KEY, SiteService
 from app.config import Settings, get_settings
+from app.storage import mime
 from app.storage.layout import Layout
+from app.ui.pages import api_landing
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -33,6 +36,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.service = service
+    # HTML pages are built once here, from settings and the real limits.
+    app.state.home_page = api_landing(
+        settings.api_base_url,
+        settings.sites_base_url,
+        max_body_bytes=MAX_BODY_BYTES,
+        max_file_bytes=MAX_FILE_BYTES,
+        max_files=MAX_FILES,
+        max_sites_per_key=MAX_SITES_PER_KEY,
+        extensions=mime.CONTENT_TYPES,
+    )
     install_error_handlers(app)
     app.include_router(router)
+    app.include_router(pages.router)
     return app

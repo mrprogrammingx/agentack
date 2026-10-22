@@ -139,7 +139,7 @@ def dashboard_page() -> bytes:
     """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline."""
     body = (
         "<h1>Dashboard</h1>\n"
-        '<p class="lead">List, open and delete the sites your API key owns.</p>\n'
+        '<p class="lead">Publish, update, open and delete the sites your API key owns.</p>\n'
         '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
         'directly; see the <a href="/">API home page</a>.</p></noscript>\n'
         '<section id="signin" aria-labelledby="signin-title">\n'
@@ -161,7 +161,17 @@ def dashboard_page() -> bytes:
         '<button type="button" id="refresh" class="secondary">Refresh</button>\n'
         '<button type="button" id="sign-out" class="secondary">Sign out</button>\n'
         "</div>\n"
-        '<p id="empty" class="muted" hidden>No sites yet. Publish one with '
+        '<div id="publish" class="card">\n'
+        "<h3>Publish a new site</h3>\n"
+        '<label for="publish-folder">Choose a folder</label>\n'
+        '<input id="publish-folder" type="file" webkitdirectory multiple>\n'
+        '<p class="hint">The folder needs an <code>index.html</code> at its top level. Hidden '
+        "files and files with other extensions are skipped.</p>\n"
+        '<div id="publish-summary"></div>\n'
+        '<button type="button" id="publish-button" disabled>Publish</button>\n'
+        '<p id="publish-result" class="status"></p>\n'
+        "</div>\n"
+        '<p id="empty" class="muted" hidden>No sites yet. Publish one above, or with '
         '<code>POST /v1/sites</code>; the <a href="/">API home page</a> shows how.</p>\n'
         '<ul id="site-list" class="site-list" aria-labelledby="sites-title"></ul>\n'
         "</section>"

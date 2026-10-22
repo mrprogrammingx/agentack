@@ -122,7 +122,7 @@ dark setting. Nothing loads from another origin: no CDN, no web fonts.
 | `http://localhost:8001/` | Sites home: what AgentPages is, a curl example for publishing, how to get a key, and a link to the dashboard. |
 | `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
 | `http://localhost:8000/` | API home: base URL, auth header, endpoints and limits. |
-| `http://localhost:8000/dashboard` | The owner dashboard: sign in with your key, then list, open, copy the URL of, and delete your sites. |
+| `http://localhost:8000/dashboard` | The owner dashboard: sign in with your key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
 
 The API server serves exactly four HTML routes (`/`, `/dashboard`, `/ui.css`,
 `/dashboard.js`); everything else on it, `/v1` included, stays JSON as before.
@@ -141,6 +141,9 @@ the threat that matters is XSS, so:
   only, with no CORS;
 - tests read the served script and fail if it ever contains `innerHTML`, `eval`, storage
   APIs or absolute URLs.
+
+Publishing from a folder skips hidden files and files with other extensions (and lists them),
+checks the limits in the browser for fast feedback, and lets the server decide.
 
 Plain http is fine on localhost only. Anywhere else, serve the API over https: the key
 travels in a header, and the clipboard API and password managers behave better there.
@@ -184,8 +187,8 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-569 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
-API pages and headers 43, auth 39, ownership 35, dashboard assets 20, CLI 17, boundaries
+571 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
+API pages and headers 43, auth 39, ownership 35, dashboard assets 22, CLI 17, boundaries
 12, recovery 11, leaks 7, flow 5, concurrency 5. Every test gets its own temporary data
 dir; nothing binds a port, uses the network, or sleeps.
 

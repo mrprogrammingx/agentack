@@ -294,6 +294,30 @@ input[type="text"] {
   font: inherit;
 }
 
+input[type="file"] {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 0.5rem;
+  font: inherit;
+}
+
+details {
+  margin: 0 0 0.75rem;
+}
+
+summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+details ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.25rem;
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;

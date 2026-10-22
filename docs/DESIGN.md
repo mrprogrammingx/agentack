@@ -315,7 +315,7 @@ CDN, no web fonts, and the favicon is a `data:` URI.
 | Sites | `GET/HEAD /` | What AgentPages is, where sites live, a curl example built from the configured API base URL, how to get a key, a link to the dashboard. No JavaScript; stylesheet inlined. |
 | Sites | any miss, 405, 500 | Static HTML error pages (see Serving rules). |
 | API | `GET/HEAD /` | Base URL, the auth header, the endpoint table, the limits, links to the dashboard and the sites server. No JavaScript. |
-| API | `GET/HEAD /dashboard` | The owner dashboard shell; all behaviour is in `/dashboard.js`. |
+| API | `GET/HEAD /dashboard` | The owner dashboard shell (sign in, list, open, copy, delete, publish or update from a folder); all behaviour is in `/dashboard.js`. |
 | API | `GET/HEAD /ui.css` | The shared stylesheet. |
 | API | `GET/HEAD /dashboard.js` | The dashboard script. |
 
@@ -346,7 +346,14 @@ threat that matters, so the dashboard is built to leave no opening:
   only for `http:`/`https:` URLs, and calls `fetch` only with relative `/v1/` URLs.
   Tests read the served script and fail on `innerHTML`, `eval`, storage APIs, absolute
   URLs and the like.
-- Delete is a two-step confirmation inside the page; nothing uses browser dialogs.
+- Delete, and update from a folder, are two-step confirmations inside the page; nothing
+  uses browser dialogs.
+- Publish and update from a folder (`<input type="file" webkitdirectory>`): the folder's
+  own name is stripped from paths; hidden files and other extensions are skipped and
+  listed; text files (html, css, js, svg, txt, json) go as utf8 when they decode cleanly,
+  everything else as base64. The limits (100 files, 1 MiB per file, 5 MiB body,
+  `index.html` at the root) are checked in the browser only for fast feedback; the server
+  stays authoritative.
 
 ## Threat model
 

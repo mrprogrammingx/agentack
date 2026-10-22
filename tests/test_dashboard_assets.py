@@ -87,7 +87,7 @@ def test_page_loads_only_the_dashboard_script(page):
 
 def test_key_input_is_labelled_and_not_remembered(page):
     parts = parse_page(page)
-    inputs = [attrs for tag, attrs in parts.tags if tag == "input"]
+    inputs = [attrs for tag, attrs in parts.tags if tag == "input" and attrs.get("type") == "password"]
     assert inputs == [
         {
             "id": "api-key",
@@ -113,3 +113,26 @@ def test_page_has_live_regions_and_real_buttons(page):
     assert ("h2", {"id": "sites-title", "tabindex": "-1"}) in tags
     assert any(tag == "noscript" for tag, _ in tags)
     assert ('meta', {'name': 'robots', 'content': 'noindex'}) in tags
+
+
+def test_page_inputs_are_the_key_and_a_labelled_folder_picker(page):
+    tags = parse_page(page).tags
+    inputs = [attrs for tag, attrs in tags if tag == "input"]
+    assert [i.get("type") for i in inputs] == ["password", "file"]
+    assert inputs[1] == {"id": "publish-folder", "type": "file", "webkitdirectory": None, "multiple": None}
+    assert ("label", {"for": "publish-folder"}) in tags
+    assert ("button", {"type": "button", "id": "publish-button", "disabled": None}) in tags
+
+
+def test_script_mirrors_the_upload_limits(served_js):
+    for snippet in (
+        "const MAX_FILES = 100;",
+        "const MAX_FILE_BYTES = 1024 * 1024;",
+        "const MAX_BODY_BYTES = 5 * 1024 * 1024;",
+        'new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })',
+        'entry.path === "index.html"',
+    ):
+        assert snippet in served_js
+    # Base64 in bounded chunks: never a spread or apply over the whole file.
+    assert "String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000))" in served_js
+    assert "...bytes" not in served_js

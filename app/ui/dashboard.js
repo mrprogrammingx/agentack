@@ -9,7 +9,16 @@
   const INVALID_KEY = "That key is invalid or was revoked.";
   const UNREACHABLE = "Could not reach the API.";
 
+  // Upload limits, mirrored from the server for fast feedback only; the server decides.
+  const ALLOWED_EXTENSIONS = ["html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"];
+  const TEXT_EXTENSIONS = ["html", "css", "js", "svg", "txt", "json"];
+  const MAX_FILES = 100;
+  const MAX_FILE_BYTES = 1024 * 1024;
+  const MAX_BODY_BYTES = 5 * 1024 * 1024;
+  const SKIPPED_SHOWN = 50;
+
   let apiKey = null;
+  let pendingPublish = null;
 
   const els = {
     signin: document.getElementById("signin"),
@@ -23,6 +32,10 @@
     signOut: document.getElementById("sign-out"),
     empty: document.getElementById("empty"),
     list: document.getElementById("site-list"),
+    publishFolder: document.getElementById("publish-folder"),
+    publishSummary: document.getElementById("publish-summary"),
+    publishButton: document.getElementById("publish-button"),
+    publishResult: document.getElementById("publish-result"),
   };
 
   // Messages
@@ -51,6 +64,13 @@
       redirect: "error",
       referrerPolicy: "no-referrer",
     };
+  }
+
+  function uploadOptions(method, body) {
+    const options = requestOptions(method);
+    options.headers["Content-Type"] = "application/json";
+    options.body = body;
+    return options;
   }
 
   // Resolves to { status, body }; status 0 means the request never got an answer.
@@ -84,6 +104,7 @@
 
   function showSignedOut(errorText) {
     apiKey = null;
+    resetPublish();
     els.list.replaceChildren();
     els.sites.hidden = true;
     els.signin.hidden = false;
@@ -233,6 +254,17 @@
       });
       actions.append(copy);
     }
+    const update = button("Update from folder", "secondary update");
+    update.setAttribute("aria-label", "Update " + slug + " from a folder");
+    const picker = folderInput();
+    picker.addEventListener("change", function () {
+      chooseUpdate(item, actions, update, picker, site);
+    });
+    update.addEventListener("click", function () {
+      picker.click();
+    });
+    actions.append(update, picker);
+
     const remove = button("Delete", "danger");
     remove.setAttribute("aria-label", "Delete " + slug);
     remove.addEventListener("click", function () {
@@ -241,6 +273,15 @@
     actions.append(remove);
     item.append(actions);
     return item;
+  }
+
+  function folderInput() {
+    const input = document.createElement("input");
+    input.setAttribute("type", "file");
+    input.setAttribute("webkitdirectory", "");
+    input.setAttribute("multiple", "");
+    input.hidden = true;
+    return input;
   }
 
   // Actions
@@ -258,29 +299,41 @@
     }
   }
 
-  // Two-step delete: the row's buttons are swapped for a question with two buttons.
-  function askToDelete(item, actions, deleteButton, site) {
-    const slug = String(site.slug);
+  // Two-step confirmation inside the row: its buttons are swapped for a question with
+  // two buttons. Cancel puts them back and returns focus to the button that asked.
+  function askInline(actions, focusBack, text, yesLabel, skipped, onYes) {
     clearMessages();
     const question = document.createElement("div");
     question.className = "actions";
-    const text = document.createElement("p");
-    text.className = "meta";
-    text.textContent = "Delete " + slug + "? This can't be undone.";
-    const yes = button("Yes, delete it", "danger");
+    const questionText = document.createElement("p");
+    questionText.className = "meta";
+    questionText.textContent = text;
+    question.append(questionText);
+    const details = skippedDetails(skipped);
+    if (details) {
+      question.append(details);
+    }
+    const yes = button(yesLabel, "danger");
     const no = button("Cancel", "secondary");
     no.addEventListener("click", function () {
       question.replaceWith(actions);
-      deleteButton.focus();
+      focusBack.focus();
     });
     yes.addEventListener("click", function () {
       yes.disabled = true;
       no.disabled = true;
-      deleteSite(item, site);
+      onYes();
     });
-    question.append(text, yes, no);
+    question.append(yes, no);
     actions.replaceWith(question);
     no.focus();
+  }
+
+  function askToDelete(item, actions, deleteButton, site) {
+    const text = "Delete " + String(site.slug) + "? This can't be undone.";
+    askInline(actions, deleteButton, text, "Yes, delete it", [], function () {
+      deleteSite(item, site);
+    });
   }
 
   async function deleteSite(item, site) {
@@ -322,7 +375,263 @@
     }
   }
 
+  // Folder uploads: the chosen folder's own name is dropped from each path; hidden files
+  // and files with other extensions are skipped and listed.
+
+  function relativePath(file) {
+    const full = file.webkitRelativePath || "";
+    if (!full) {
+      return String(file.name);
+    }
+    const slash = full.indexOf("/");
+    return slash === -1 ? full : full.slice(slash + 1);
+  }
+
+  function extensionOf(path) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const dot = name.lastIndexOf(".");
+    return dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
+  }
+
+  function toBase64(bytes) {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  async function encodeFile(path, file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (TEXT_EXTENSIONS.includes(extensionOf(path))) {
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+        return { path: path, content: text, encoding: "utf8" };
+      } catch (err) {
+        // not valid UTF-8: send the bytes as base64
+      }
+    }
+    return { path: path, content: toBase64(bytes), encoding: "base64" };
+  }
+
+  // Resolves to { ok: true, body, count, skipped } or { ok: false, error, skipped }.
+  async function prepareUpload(fileList) {
+    const picked = [];
+    const skipped = [];
+    for (const file of Array.from(fileList || [])) {
+      const path = relativePath(file);
+      const hidden = path.split("/").some(function (segment) {
+        return segment.startsWith(".");
+      });
+      if (hidden || !ALLOWED_EXTENSIONS.includes(extensionOf(path))) {
+        skipped.push(path);
+      } else {
+        picked.push({ path: path, file: file });
+      }
+    }
+    function refuse(error) {
+      return { ok: false, error: error, skipped: skipped };
+    }
+    if (picked.length === 0) {
+      return refuse("That folder has no files with an allowed extension.");
+    }
+    if (picked.length > MAX_FILES) {
+      return refuse(picked.length + " files to upload; the limit is " + MAX_FILES + " per site.");
+    }
+    if (!picked.some(function (entry) { return entry.path === "index.html"; })) {
+      return refuse("The folder needs an index.html at its top level.");
+    }
+    for (const entry of picked) {
+      if (entry.file.size > MAX_FILE_BYTES) {
+        return refuse(entry.path + " is larger than 1 MiB.");
+      }
+    }
+    const files = [];
+    for (const entry of picked) {
+      files.push(await encodeFile(entry.path, entry.file));
+    }
+    const body = JSON.stringify({ files: files });
+    const size = new TextEncoder().encode(body).length;
+    if (size > MAX_BODY_BYTES) {
+      return refuse("The upload would be " + (size / (1024 * 1024)).toFixed(1) + " MiB; the limit is 5 MiB.");
+    }
+    return { ok: true, body: body, count: files.length, skipped: skipped };
+  }
+
+  function skippedDetails(skipped) {
+    if (!skipped || skipped.length === 0) {
+      return null;
+    }
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = skipped.length === 1 ? "1 file skipped" : skipped.length + " files skipped";
+    const list = document.createElement("ul");
+    for (const path of skipped.slice(0, SKIPPED_SHOWN)) {
+      const entry = document.createElement("li");
+      entry.textContent = path;
+      list.append(entry);
+    }
+    if (skipped.length > SKIPPED_SHOWN) {
+      const more = document.createElement("li");
+      more.textContent = "…and " + (skipped.length - SKIPPED_SHOWN) + " more";
+      list.append(more);
+    }
+    details.append(summary, list);
+    return details;
+  }
+
+  function filesWord(count) {
+    return count === 1 ? "1 file" : count + " files";
+  }
+
+  // Publishing a new site
+
+  function resetPublish() {
+    pendingPublish = null;
+    els.publishFolder.value = "";
+    els.publishSummary.replaceChildren();
+    els.publishButton.disabled = true;
+  }
+
+  async function choosePublish() {
+    resetPublish();
+    els.publishResult.replaceChildren();
+    const chosen = Array.from(els.publishFolder.files || []);
+    if (chosen.length === 0) {
+      return;
+    }
+    clearMessages();
+    say("Reading the folder…");
+    const prepared = await prepareUpload(chosen);
+    say("");
+    const line = document.createElement("p");
+    line.className = "meta";
+    if (!prepared.ok) {
+      fail(prepared.error);
+      line.textContent = "Nothing to publish yet.";
+    } else {
+      pendingPublish = prepared.body;
+      line.textContent = filesWord(prepared.count) + " ready to publish.";
+      els.publishButton.disabled = false;
+    }
+    els.publishSummary.append(line);
+    const details = skippedDetails(prepared.skipped);
+    if (details) {
+      els.publishSummary.append(details);
+    }
+    if (!els.publishButton.disabled) {
+      els.publishButton.focus();
+    }
+  }
+
+  function showPublished(url) {
+    els.publishResult.replaceChildren();
+    const safe = safeUrl(url);
+    els.publishResult.append("Published: ");
+    if (safe === null) {
+      els.publishResult.append(String(url));
+      return;
+    }
+    const link = document.createElement("a");
+    link.textContent = safe;
+    link.setAttribute("href", safe);
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    els.publishResult.append(link);
+  }
+
+  async function publish() {
+    if (pendingPublish === null || apiKey === null) {
+      return;
+    }
+    const body = pendingPublish;
+    els.publishButton.disabled = true;
+    clearMessages();
+    say("Publishing…");
+    const result = await settle(fetch("/v1/sites", uploadOptions("POST", body)));
+    if (result.status === 401) {
+      showSignedOut(INVALID_KEY);
+      return;
+    }
+    if (result.status !== 201 || !result.body) {
+      say("");
+      fail(result.status === 0 ? UNREACHABLE : serverMessage(result, "Could not publish (HTTP " + result.status + ")."));
+      els.publishButton.disabled = false;
+      return;
+    }
+    resetPublish();
+    await loadSites();
+    if (apiKey !== null) {
+      showPublished(result.body.url);
+      say("Published " + String(result.body.slug) + ".");
+    }
+  }
+
+  // Updating a site from a folder
+
+  async function chooseUpdate(item, actions, updateButton, picker, site) {
+    const chosen = Array.from(picker.files || []);
+    picker.value = "";
+    if (chosen.length === 0) {
+      return;
+    }
+    clearMessages();
+    say("Reading the folder…");
+    const prepared = await prepareUpload(chosen);
+    say("");
+    if (!prepared.ok) {
+      const skippedNote = prepared.skipped.length ? " (" + filesWord(prepared.skipped.length) + " skipped)" : "";
+      fail(prepared.error + skippedNote);
+      updateButton.focus();
+      return;
+    }
+    const slug = String(site.slug);
+    const text = "Replace " + slug + " with " + filesWord(prepared.count) + "? An update replaces the whole site.";
+    askInline(actions, updateButton, text, "Replace site", prepared.skipped, function () {
+      updateSite(item, site, prepared.body);
+    });
+  }
+
+  async function updateSite(item, site, body) {
+    const slug = String(site.slug);
+    say("Updating " + slug + "…");
+    fail("");
+    const result = await settle(
+      fetch(`/v1/sites/${encodeURIComponent(String(site.id))}`, uploadOptions("PUT", body)),
+    );
+    if (result.status === 200 && result.body) {
+      await loadSites();
+      if (apiKey !== null) {
+        say("Updated " + slug + " to version " + String(result.body.version) + ".");
+        els.heading.focus();
+      }
+      return;
+    }
+    if (result.status === 401) {
+      showSignedOut(INVALID_KEY);
+      return;
+    }
+    if (result.status === 404) {
+      await loadSites();
+      if (apiKey !== null) {
+        say(slug + " was already gone.");
+        els.heading.focus();
+      }
+      return;
+    }
+    const fresh = siteItem(site);
+    item.replaceWith(fresh);
+    say("");
+    fail(result.status === 0 ? UNREACHABLE : serverMessage(result, "Could not update " + slug + "."));
+    const again = fresh.querySelector("button.update");
+    if (again) {
+      again.focus();
+    }
+  }
+
   els.form.addEventListener("submit", signIn);
+  els.publishFolder.addEventListener("change", choosePublish);
+  els.publishButton.addEventListener("click", publish);
   els.refresh.addEventListener("click", function () {
     loadSites();
   });

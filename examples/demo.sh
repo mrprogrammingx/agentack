@@ -6,20 +6,31 @@
 #   ./examples/demo.sh                                                          # docker compose
 #   CREATE_KEY_CMD="uv run agentpages create-key --name demo" ./examples/demo.sh   # local
 #
-# Settings (environment):
+# The script first changes to the repo root, so it works from any directory. Relative paths
+# inside CREATE_KEY_CMD are relative to the repo root.
+#
+# Base URLs, each resolved as: the environment variable if set and non-empty, else the last
+# assignment in the repo root's .env, else the default. An empty value counts as unset.
 #   AGENTPAGES_API_BASE_URL    default http://localhost:8000
 #   AGENTPAGES_SITES_BASE_URL  default http://localhost:8001
+# Only these two keys are read from .env, as KEY=value at the very start of a line (no
+# `export`). A trailing CR, surrounding whitespace and one pair of matching quotes are
+# stripped; inline comments are not supported. The file is never sourced or evaluated, and
+# nothing from it is printed except the two URLs. Trailing slashes are removed.
+#
+# Other settings (environment only):
 #   CREATE_KEY_CMD             default "docker compose exec -T api agentpages create-key --name demo"
 #                              The revoke command is the same command with "create-key ..."
 #                              replaced by "revoke-key <id>".
 #   HEALTH_TIMEOUT             default 30: seconds to wait for each service's health check
 #                              to return HTTP 200 (retried every second)
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-API="${AGENTPAGES_API_BASE_URL:-http://localhost:8000}"
-SITES="${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}"
 CREATE_KEY_CMD="${CREATE_KEY_CMD:-docker compose exec -T api agentpages create-key --name demo}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-30}"
+API=""
+SITES=""
 
 WORK=""
 KEY=""
@@ -48,6 +59,49 @@ req() {
   local method=$1 url=$2
   shift 2
   curl -sS -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' -X "$method" "$@" "$url"
+}
+
+# env_file_value KEY: the value of the last KEY=... line in ./.env, cleaned up; prints
+# nothing if there is no .env or no such line. Reads only lines that start with "KEY=".
+env_file_value() {
+  local line value
+  [[ -f .env ]] || return 0
+  line=$(grep -E "^$1=" .env | tail -n 1) || true
+  [[ -n $line ]] || return 0
+  value=${line#*=}
+  value=${value%$'\r'}
+  while [[ $value == [[:space:]]* ]]; do value=${value#?}; done
+  while [[ $value == *[[:space:]] ]]; do value=${value%?}; done
+  if ((${#value} >= 2)); then
+    case $value in
+      \"*\")
+        value=${value#\"}
+        value=${value%\"}
+        ;;
+      \'*\')
+        value=${value#\'}
+        value=${value%\'}
+        ;;
+    esac
+  fi
+  printf '%s' "$value"
+}
+
+# resolve_url NAME DEFAULT: set RESOLVED (no trailing slash) and RESOLVED_FROM
+# (env, .env or default).
+resolve_url() {
+  local value=${!1:-}
+  RESOLVED_FROM=env
+  if [[ -z $value ]]; then
+    value=$(env_file_value "$1")
+    RESOLVED_FROM=.env
+  fi
+  if [[ -z $value ]]; then
+    value=$2
+    RESOLVED_FROM=default
+  fi
+  while [[ $value == */ ]]; do value=${value%/}; done
+  RESOLVED=$value
 }
 
 # wait_healthy URL LABEL: retry every second until URL returns HTTP 200, or FAIL after
@@ -149,6 +203,13 @@ main() {
   read -r -a create_cmd <<<"$CREATE_KEY_CMD"
   revoke_cmd_from "${create_cmd[@]}" || fail "CREATE_KEY_CMD must contain 'create-key': $CREATE_KEY_CMD"
   [[ $HEALTH_TIMEOUT =~ ^[0-9]+$ ]] || fail "HEALTH_TIMEOUT must be a whole number of seconds: $HEALTH_TIMEOUT"
+
+  local api_from sites_from
+  resolve_url AGENTPAGES_API_BASE_URL http://localhost:8000
+  API=$RESOLVED api_from=$RESOLVED_FROM
+  resolve_url AGENTPAGES_SITES_BASE_URL http://localhost:8001
+  SITES=$RESOLVED sites_from=$RESOLVED_FROM
+  echo "using API=$API ($api_from) SITES=$SITES ($sites_from)"
 
   echo "== 1. health"
   wait_healthy "$API/v1/healthz" "API /v1/healthz"

@@ -1,0 +1,115 @@
+"""The owner dashboard: the served script never uses dangerous APIs, and the page shell is
+strict (no inline code, labelled key input, live regions)."""
+
+import re
+
+import pytest
+from helpers import parse_page
+
+from app.ui import DASHBOARD_JS_BYTES
+
+FORBIDDEN = [
+    "innerHTML",
+    "outerHTML",
+    "insertAdjacentHTML",
+    "document.write",
+    "eval(",
+    "new Function",
+    "localStorage",
+    "sessionStorage",
+    "indexedDB",
+    "document.cookie",
+    "XMLHttpRequest",
+    "http://",
+    "https://",
+]
+
+
+@pytest.fixture
+def served_js(api) -> str:
+    r = api.get("/dashboard.js")
+    assert r.status_code == 200
+    assert r.content == DASHBOARD_JS_BYTES
+    return r.text
+
+
+@pytest.fixture
+def page(api) -> str:
+    r = api.get("/dashboard")
+    assert r.status_code == 200
+    return r.text
+
+
+@pytest.mark.parametrize("token", FORBIDDEN)
+def test_script_never_contains(served_js, token):
+    # Anywhere in the file, comments included.
+    assert token not in served_js
+
+
+def test_script_has_no_dialogs_string_timers_or_console(served_js):
+    assert re.search(r"\b(alert|confirm|prompt)\s*\(", served_js) is None
+    assert re.search(r"\bset(Timeout|Interval)\s*\(\s*['\"`]", served_js) is None
+    assert "console." not in served_js
+    assert "execCommand" not in served_js
+
+
+def test_every_fetch_goes_to_a_relative_v1_path(served_js):
+    calls = [m.end() for m in re.finditer(r"\bfetch\s*\(", served_js)]
+    assert len(calls) >= 2
+    for end in calls:
+        first_argument = served_js[end:].lstrip()
+        assert first_argument.startswith(('"/v1/', "'/v1/", "`/v1/")), first_argument[:40]
+
+
+def test_script_builds_links_only_from_http_urls(served_js):
+    assert 'url.protocol === "http:" || url.protocol === "https:"' in served_js
+    assert 'setAttribute("rel", "noopener noreferrer")' in served_js
+    assert 'setAttribute("target", "_blank")' in served_js
+    assert "encodeURIComponent(" in served_js
+
+
+def test_script_keeps_the_key_in_a_closure(served_js):
+    assert served_js.lstrip().startswith("//")
+    assert "(function () {" in served_js and served_js.rstrip().endswith("})();")
+    assert '"use strict";' in served_js
+    assert re.search(r"\bwindow\.\w*\s*=", served_js) is None
+    assert re.search(r"\bglobalThis\b", served_js) is None
+
+
+def test_page_loads_only_the_dashboard_script(page):
+    parts = parse_page(page)
+    assert parts.scripts == [({"src": "/dashboard.js", "defer": None}, "")]
+    assert parts.styles == []
+    for tag, attrs in parts.tags:
+        assert not [a for a in attrs if a.lower().startswith("on")], tag
+        assert "style" not in attrs, tag
+
+
+def test_key_input_is_labelled_and_not_remembered(page):
+    parts = parse_page(page)
+    inputs = [attrs for tag, attrs in parts.tags if tag == "input"]
+    assert inputs == [
+        {
+            "id": "api-key",
+            "type": "password",
+            "autocomplete": "off",
+            "autocapitalize": "off",
+            "spellcheck": "false",
+            "aria-describedby": "key-note",
+        }
+    ]
+    assert ("label", {"for": "api-key"}) in parts.tags
+    assert "kept in this tab’s memory only" in page
+    assert "gone when you reload" in page
+
+
+def test_page_has_live_regions_and_real_buttons(page):
+    tags = parse_page(page).tags
+    assert ("p", {"id": "status", "class": "status", "role": "status", "aria-live": "polite"}) in tags
+    assert ("p", {"id": "error", "class": "error", "role": "alert"}) in tags
+    buttons = [attrs for tag, attrs in tags if tag == "button"]
+    assert {b.get("id") for b in buttons} >= {"refresh", "sign-out"}
+    assert any(b.get("type") == "submit" for b in buttons)
+    assert ("h2", {"id": "sites-title", "tabindex": "-1"}) in tags
+    assert any(tag == "noscript" for tag, _ in tags)
+    assert ('meta', {'name': 'robots', 'content': 'noindex'}) in tags

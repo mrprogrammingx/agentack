@@ -10,7 +10,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from app.ui import UI_CSS_BYTES
+from app.ui import DASHBOARD_JS_BYTES, UI_CSS_BYTES
+from app.ui.pages import dashboard_page
 
 PAGE_CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -25,6 +26,8 @@ PAGE_HEADERS = {
 }
 HTML = "text/html; charset=utf-8"
 CSS = "text/css; charset=utf-8"
+JS = "text/javascript; charset=utf-8"
+DASHBOARD_HTML = dashboard_page()
 
 router = APIRouter()
 
@@ -43,3 +46,13 @@ async def home(request: Request) -> Response:
 @router.api_route("/ui.css", methods=["GET", "HEAD"], include_in_schema=False)
 async def stylesheet(request: Request) -> Response:
     return static_response(request, UI_CSS_BYTES, CSS)
+
+
+@router.api_route("/dashboard", methods=["GET", "HEAD"], include_in_schema=False)
+async def dashboard(request: Request) -> Response:
+    return static_response(request, DASHBOARD_HTML, HTML)
+
+
+@router.api_route("/dashboard.js", methods=["GET", "HEAD"], include_in_schema=False)
+async def dashboard_script(request: Request) -> Response:
+    return static_response(request, DASHBOARD_JS_BYTES, JS)

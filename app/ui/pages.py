@@ -133,3 +133,37 @@ def api_landing(
         f'<a class="button secondary" href="{sites}/">Go to the sites server</a></p>'
     )
     return render_page("API", body, "link").encode("utf-8")
+
+
+def dashboard_page() -> bytes:
+    """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline."""
+    body = (
+        "<h1>Dashboard</h1>\n"
+        '<p class="lead">List, open and delete the sites your API key owns.</p>\n'
+        '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
+        'directly; see the <a href="/">API home page</a>.</p></noscript>\n'
+        '<section id="signin" aria-labelledby="signin-title">\n'
+        '<h2 id="signin-title">Sign in</h2>\n'
+        '<form id="signin-form" class="card" novalidate>\n'
+        '<label for="api-key">API key</label>\n'
+        '<input id="api-key" type="password" autocomplete="off" autocapitalize="off" '
+        'spellcheck="false" aria-describedby="key-note">\n'
+        '<p class="hint" id="key-note">Your key is kept in this tab’s memory only. It is gone '
+        "when you reload or close the tab.</p>\n"
+        '<button type="submit">Sign in</button>\n'
+        "</form>\n"
+        "</section>\n"
+        '<p id="status" class="status" role="status" aria-live="polite"></p>\n'
+        '<p id="error" class="error" role="alert"></p>\n'
+        '<section id="sites" aria-labelledby="sites-title" hidden>\n'
+        '<div class="toolbar">\n'
+        '<h2 id="sites-title" tabindex="-1">Your sites</h2>\n'
+        '<button type="button" id="refresh" class="secondary">Refresh</button>\n'
+        '<button type="button" id="sign-out" class="secondary">Sign out</button>\n'
+        "</div>\n"
+        '<p id="empty" class="muted" hidden>No sites yet. Publish one with '
+        '<code>POST /v1/sites</code>; the <a href="/">API home page</a> shows how.</p>\n'
+        '<ul id="site-list" class="site-list" aria-labelledby="sites-title"></ul>\n'
+        "</section>"
+    )
+    return render_page("Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",)).encode("utf-8")

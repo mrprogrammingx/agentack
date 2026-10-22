@@ -22,6 +22,8 @@ PAGE_HEADERS = {
 ROUTES = {
     "/": "text/html; charset=utf-8",
     "/ui.css": "text/css; charset=utf-8",
+    "/dashboard": "text/html; charset=utf-8",
+    "/dashboard.js": "text/javascript; charset=utf-8",
 }
 NOT_FOUND = b'{"error":{"code":"not_found","message":"not found"}}'
 

@@ -5,7 +5,9 @@ Pure functions shared by the API and the sites server. No web framework imports 
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
@@ -148,4 +150,17 @@ def resolve_inside(base: Path, rel: str) -> Path:
         raise PathError("path escapes the site folder")
     if resolved != joined:
         raise PathError("path goes through a symlink")
+    # Python 3.13+ resolve() returns a looping symlink unchanged, so also lstat every
+    # existing component below base.
+    current = base
+    for part in rel.split("/"):
+        current = current / part
+        try:
+            mode = os.lstat(current).st_mode
+        except FileNotFoundError:
+            break  # nothing exists from here on, so there is nothing to follow
+        except OSError:
+            raise PathError("path goes through a symlink") from None
+        if stat.S_ISLNK(mode):
+            raise PathError("path goes through a symlink")
     return joined

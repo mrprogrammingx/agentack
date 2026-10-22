@@ -9,8 +9,8 @@ Two services run on different origins:
 
 | Service | Default origin | Job |
 |---|---|---|
-| API (`app.api`) | `http://localhost:8000` | Authenticated management of sites under `/v1`. Owns the SQLite DB and writes site files. |
-| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of `/s/{slug}/...`, plus `/healthz`. |
+| API (`app.api`) | `http://localhost:8000` | Authenticated management of sites under `/v1`, plus the owner dashboard and an API home page (see Web pages). Owns the SQLite DB and writes site files. |
+| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of `/s/{slug}/...`, plus a home page at `/` and `/healthz`. |
 
 `app.storage` holds the code both services share: on-disk layout, path validation and
 the pointer-file format. The sites server mounts only `data/sites` and `data/slugs`,
@@ -50,9 +50,10 @@ files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`
 
 ## API contract
 
-All routes are under `/v1`. Every route except `/v1/healthz` needs a key. Requests and
+All API routes are under `/v1`. Every route except `/v1/healthz` needs a key. Requests and
 responses are JSON (`Content-Type: application/json`). FastAPI's `/docs`, `/redoc` and
-`/openapi.json` are disabled.
+`/openapi.json` are disabled. Outside `/v1` the API server serves only the four fixed
+HTML routes in Web pages; every other path, and every error, stays JSON.
 
 | Method and path | Success | Notes |
 |---|---|---|
@@ -266,10 +267,12 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 
 ## Serving rules
 
-- Only `GET` and `HEAD` are served. Other methods return 405.
+- Only `GET` and `HEAD` are served. Other methods return 405 (an HTML page, with
+  `Allow: GET, HEAD`). HEAD responses carry the GET headers and no body.
 - `GET /healthz` returns 200 `{"status":"ok"}`. It exists for container health checks.
   It touches no data, does no slug regex check and carries the same security headers.
-  Any other path outside `/s/` returns 404.
+- `GET /` returns the sites home page (see Web pages). Any other path outside `/s/`
+  returns 404.
 - `/s/{slug}` redirects (308) to `/s/{slug}/` when the slug matches `^[a-z2-7]{16}$`.
   It doesn't check whether the slug exists, so the redirect reveals nothing. The query
   string is dropped.
@@ -283,8 +286,11 @@ name. Percent-encoded traversal is the sites server's problem (see below).
   check the path rules → resolve the path and confirm it stays inside the version folder.
   A failure at any step returns 404 (see Pointer-file format).
 - A slug that doesn't match `^[a-z2-7]{16}$`, an unknown slug, a missing file, a
-  directory requested without a trailing `/`, a hidden file or any traversal attempt
-  returns **404**, with the same body every time.
+  directory requested without a trailing `/`, a hidden file, any traversal attempt or
+  any other unknown path returns **404** with one static HTML page, byte-identical
+  whatever the cause. It never reflects any part of the request (path, query, headers
+  or slug) and carries `<meta name="robots" content="noindex">`. Unexpected errors get a
+  static HTML 500 page.
 - Every response, including `/healthz`, redirects, 404s and 405s, carries:
   - `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`
   - `X-Content-Type-Options: nosniff`
@@ -295,6 +301,52 @@ name. Percent-encoded traversal is the sites server's problem (see below).
   `If-Modified-Since` gets 304 with no body.
 - No cookies are ever set. Uploaded files are served as bytes: never executed, never
   rendered or templated on the server.
+
+## Web pages
+
+All pages share one stylesheet (`app/ui/ui.css`: light and dark via
+`prefers-color-scheme`, system fonts, WCAG AA contrast) and the same logo, rendered by
+`app/ui`, which uses only the standard library. Pages and assets are built once, when the
+app starts; nothing is read from disk per request. Nothing loads from another origin: no
+CDN, no web fonts, and the favicon is a `data:` URI.
+
+| Server | Route | Page |
+|---|---|---|
+| Sites | `GET/HEAD /` | What AgentPages is, where sites live, a curl example built from the configured API base URL, how to get a key, a link to the dashboard. No JavaScript; stylesheet inlined. |
+| Sites | any miss, 405, 500 | Static HTML error pages (see Serving rules). |
+| API | `GET/HEAD /` | Base URL, the auth header, the endpoint table, the limits, links to the dashboard and the sites server. No JavaScript. |
+| API | `GET/HEAD /dashboard` | The owner dashboard shell; all behaviour is in `/dashboard.js`. |
+| API | `GET/HEAD /ui.css` | The shared stylesheet. |
+| API | `GET/HEAD /dashboard.js` | The dashboard script. |
+
+The four API routes are fixed routes served from in-memory bytes: there is no static-files
+mount and no filesystem lookup by request path. Any other method on them gets the JSON
+405, and `/dashboard/`, `/docs`, `/openapi.json` and `/favicon.ico` stay JSON 404s. Every
+response from these four routes carries exactly:
+
+- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  `X-Frame-Options: DENY`, `Cache-Control: no-store`
+- `Content-Type` with `charset=utf-8` (`text/html`, `text/css` or `text/javascript`)
+
+No Set-Cookie, and no CORS headers anywhere: the dashboard is same-origin only. `/v1`
+responses get none of these headers; they are unchanged.
+
+**The dashboard is on the API origin on purpose.** The sites origin serves untrusted,
+agent-written content, so it must never see an API key. On the API origin, XSS is the
+threat that matters, so the dashboard is built to leave no opening:
+
+- The key is typed into a password input (`autocomplete="off"`, no `name`), kept in one
+  JavaScript variable for the tab only, and cleared on sign-out, on any 401 and on
+  reload. It is never written to storage, cookies, the URL, the DOM or the console. It is
+  checked with `GET /v1/sites`.
+- The page has no inline script, no inline style and no inline event handlers; the CSP
+  forbids them anyway. The script builds every node with `createElement`, `textContent`
+  and `setAttribute`, shows server text only through `textContent`, sets a link's `href`
+  only for `http:`/`https:` URLs, and calls `fetch` only with relative `/v1/` URLs.
+  Tests read the served script and fail on `innerHTML`, `eval`, storage APIs, absolute
+  URLs and the like.
+- Delete is a two-step confirmation inside the page; nothing uses browser dialogs.
 
 ## Threat model
 
@@ -318,6 +370,11 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 | Abuse through signup | No public signup. Keys come only from the CLI. |
 | Half-written site served | New version written fully before the atomic `os.replace` of `current`. |
 | Lost or replaced DB wipes the sites on disk | Startup recovery never deletes anything. It only repairs pointers for sites in the DB and logs a count of orphans. |
+| A key exposed to untrusted site content | The dashboard lives on the API origin only; the sites origin never receives a key. |
+| XSS on the API origin steals a key from the dashboard | Strict CSP (`script-src 'self'`, no inline script or style), DOM built with `textContent`, no HTML from strings, fetch only to `/v1/`; covered by tests that read the served script. |
+| Key persisted in the browser | Kept in a variable for the tab only; never in storage, cookies, the URL or the DOM. |
+| Clickjacking the dashboard | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
+| Error pages leaking request data | One static 404 body for every cause; nothing from the request is reflected. |
 
 ## Known limits and trade-offs
 
@@ -345,6 +402,9 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 - Restoring an older DB backup makes startup recovery point each site's `current` at
   the backup's version. If that version folder was already deleted, the site returns
   404 until its next PUT.
+- The dashboard needs JavaScript. Plain http is only for localhost: beyond it, serve the
+  API over https, which the key needs in transit and which the clipboard API and password
+  managers expect.
 
 ## Out of scope for now
 

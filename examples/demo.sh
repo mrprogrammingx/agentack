@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# AgentPages end-to-end demo: health, key, publish, serve, list, update, negative checks,
-# delete. Every check prints PASS or FAIL, and the script stops at the first FAIL. On exit,
-# success or not, it deletes the demo site and revokes the demo key.
+# AgentPages end-to-end demo: health, web pages, key, publish, serve, list, update,
+# negative checks, delete. Every check (27 in all) prints PASS or FAIL, and the script stops
+# at the first FAIL. On exit, success or not, it deletes the demo site and revokes the demo
+# key.
 #
 #   ./examples/demo.sh                                                          # docker compose
 #   CREATE_KEY_CMD="uv run agentpages create-key --name demo" ./examples/demo.sh   # local
@@ -215,13 +216,35 @@ main() {
   wait_healthy "$API/v1/healthz" "API /v1/healthz"
   wait_healthy "$SITES/healthz" "sites /healthz"
 
-  echo "== 2. create a key"
+  echo "== 2. web pages"
+  code=$(req GET "$SITES/")
+  if [[ $code == 200 ]] && header_has "content-type: text/html"; then
+    pass "sites / is an HTML page"
+  else
+    fail "sites / is an HTML page (HTTP $code)"
+  fi
+  code=$(req GET "$SITES/s/aaaaaaaaaaaaaaaa/missing.html")
+  if [[ $code == 404 ]] && header_has "content-type: text/html"; then
+    pass "a sites miss is an HTML 404"
+  else
+    fail "a sites miss is an HTML 404 (HTTP $code)"
+  fi
+  code=$(req GET "$API/dashboard")
+  if [[ $code == 200 ]] && header_has "content-security-policy: default-src 'none'"; then
+    pass "API /dashboard is served with its CSP"
+  else
+    fail "API /dashboard is served with its CSP (HTTP $code)"
+  fi
+  code=$(req GET "$API/docs")
+  expect "API /docs is still 404" 404 "$code"
+
+  echo "== 3. create a key"
   out=$("${create_cmd[@]}" 2>&1) || fail "create a key with: $CREATE_KEY_CMD"
   parse_key_output "$out" || fail "parse the key and its id from the create-key output"
   (umask 077 && printf 'Authorization: Bearer %s\n' "$KEY" >"$WORK/auth")
   pass "created key $KEY_ID (${KEY:0:6}...)"
 
-  echo "== 3. publish a 2-file site"
+  echo "== 4. publish a 2-file site"
   code=$(req POST "$API/v1/sites" -H "@$WORK/auth" -H 'Content-Type: application/json' --data-binary \
     '{"files":[{"path":"index.html","content":"<!doctype html><title>AgentPages demo</title><link rel=\"stylesheet\" href=\"style.css\"><h1>Hello from AgentPages v1</h1>"},{"path":"style.css","content":"h1 { color: teal; }"}]}')
   expect "POST /v1/sites" 201 "$code"
@@ -230,7 +253,7 @@ main() {
   url=$(json_str url) || fail "url in the response"
   pass "site $SITE_ID published at $url"
 
-  echo "== 4. fetch the served page"
+  echo "== 5. fetch the served page"
   code=$(req GET "$url")
   expect "GET the page" 200 "$code"
   if body_has "Hello from AgentPages v1"; then pass "page content"; else fail "page content"; fi
@@ -242,7 +265,7 @@ main() {
   code=$(req GET "${url}style.css")
   expect "GET style.css" 200 "$code"
 
-  echo "== 5. list and get"
+  echo "== 6. list and get"
   code=$(req GET "$API/v1/sites" -H "@$WORK/auth")
   expect "GET /v1/sites" 200 "$code"
   if body_has "\"id\":\"$SITE_ID\""; then pass "the site is listed"; else fail "the site is listed"; fi
@@ -254,7 +277,7 @@ main() {
     fail "version 1 with both files"
   fi
 
-  echo "== 6. update"
+  echo "== 7. update"
   code=$(req PUT "$API/v1/sites/$SITE_ID" -H "@$WORK/auth" -H 'Content-Type: application/json' --data-binary \
     '{"files":[{"path":"index.html","content":"<!doctype html><title>AgentPages demo</title><h1>Hello from AgentPages v2</h1>"}]}')
   expect "PUT /v1/sites/{id}" 200 "$code"
@@ -264,7 +287,7 @@ main() {
   code=$(req GET "${url}style.css")
   expect "removed style.css is gone" 404 "$code"
 
-  echo "== 7. negative checks"
+  echo "== 8. negative checks"
   code=$(req POST "$API/v1/sites" -H 'Content-Type: application/json' --data-binary \
     '{"files":[{"path":"index.html","content":"x"}]}')
   expect "no key -> 401" 401 "$code"
@@ -276,14 +299,14 @@ main() {
     '{"files":[{"path":"index.html","content":"x"},{"path":"tool.exe","content":"x"}]}')
   expect ".exe -> 415" 415 "$code"
 
-  echo "== 8. delete"
+  echo "== 9. delete"
   code=$(req DELETE "$API/v1/sites/$SITE_ID" -H "@$WORK/auth")
   expect "DELETE /v1/sites/{id}" 204 "$code"
   SITE_ID=""
   code=$(req GET "$url")
   expect "served URL is gone" 404 "$code"
 
-  echo "== 9. summary"
+  echo "== 10. summary"
   printf 'All %d checks passed: site %s was published, served, updated and deleted.\n' "$CHECKS" "$slug"
   echo "The demo key is revoked on exit."
 }

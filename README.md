@@ -56,7 +56,8 @@ docker compose exec api agentpages revoke-key 1            # immediate
 
 ## API reference
 
-Every route is under `/v1` and needs `Authorization: Bearer <key>`, except `/v1/healthz`.
+Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
+`/v1/healthz`. The HTML pages are listed under [Web pages](#web-pages).
 
 | Method and path | Success | What it does |
 |---|---|---|
@@ -111,6 +112,39 @@ Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
 | 422 | `site_limit_reached` | POST when the key already owns 10 sites. |
 | 500 | `internal_error` | Unexpected failure; details stay in the server log. |
 
+## Web pages
+
+Both servers have a few pages, in one shared style that follows the visitor's light or
+dark setting. Nothing loads from another origin: no CDN, no web fonts.
+
+| URL | What it is |
+|---|---|
+| `http://localhost:8001/` | Sites home: what AgentPages is, a curl example for publishing, how to get a key, and a link to the dashboard. |
+| `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
+| `http://localhost:8000/` | API home: base URL, auth header, endpoints and limits. |
+| `http://localhost:8000/dashboard` | The owner dashboard: sign in with your key, then list, open, copy the URL of, and delete your sites. |
+
+The API server serves exactly four HTML routes (`/`, `/dashboard`, `/ui.css`,
+`/dashboard.js`); everything else on it, `/v1` included, stays JSON as before.
+
+**Dashboard security model.** The dashboard lives on the API origin on purpose: the sites
+origin serves untrusted, agent-written pages and must never see a key. On the API origin
+the threat that matters is XSS, so:
+
+- your key is kept in this tab's memory only (one JavaScript variable), never in storage,
+  cookies, the URL or the page, and is gone on sign-out, on any 401 and on reload;
+- the page ships no inline script, inline style or inline event handler, under a strict
+  CSP (`default-src 'none'; script-src 'self'; …; frame-ancestors 'none'`), with
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`;
+- the script builds the page with `createElement`/`textContent` (never HTML strings),
+  calls only relative `/v1/` URLs, and uses no cookies; the dashboard is same-origin
+  only, with no CORS;
+- tests read the served script and fail if it ever contains `innerHTML`, `eval`, storage
+  APIs or absolute URLs.
+
+Plain http is fine on localhost only. Anywhere else, serve the API over https: the key
+travels in a header, and the clipboard API and password managers behave better there.
+
 ## Claude agent demo
 
 `examples/claude_agent.py` asks Claude to build a landing page and publish it through
@@ -141,6 +175,8 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 | Compromised sites server | It mounts only `sites/` and `slugs/`, read-only, and never the DB. |
 | Half-written or lost data | New version written fully, then an atomic pointer switch; startup recovery repairs pointers and never deletes. |
 | Container escape and abuse | Non-root user, read-only root filesystem, all capabilities dropped, no-new-privileges, memory and pid limits. |
+| XSS on the API origin stealing a key from the dashboard | Dashboard only on the API origin; strict CSP with no inline code; DOM built with `textContent`; key kept in tab memory only; enforced by tests. |
+| Error pages leaking request data | One static 404 page for every cause; nothing from the request is reflected. |
 
 ## Tests
 
@@ -148,9 +184,10 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-447 tests: upload validation 168, serving 75, path rules 73, auth 39, ownership 35,
-CLI 17, boundaries 12, recovery 11, leaks 7, flow 5, concurrency 5. Every test gets its
-own temporary data dir; nothing binds a port, uses the network, or sleeps.
+569 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
+API pages and headers 43, auth 39, ownership 35, dashboard assets 20, CLI 17, boundaries
+12, recovery 11, leaks 7, flow 5, concurrency 5. Every test gets its own temporary data
+dir; nothing binds a port, uses the network, or sleeps.
 
 ## Design trade-offs and known limits
 
@@ -172,6 +209,7 @@ own temporary data dir; nothing binds a port, uses the network, or sleeps.
   unmanageable; orphans are reported at startup and removed by hand.
 - Restoring an older DB backup can point a site at a deleted version, which 404s until
   its next PUT.
+- The dashboard needs JavaScript; without it, use the API directly.
 
 ## What I'd do next
 

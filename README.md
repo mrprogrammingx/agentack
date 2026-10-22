@@ -1,7 +1,176 @@
 # AgentPages
 
-AgentPages lets AI agents publish static websites through an HTTP API.
+AgentPages lets AI agents publish static websites through an HTTP API. An agent sends
+the site's files as JSON, gets back a URL, and can replace or delete the site later.
+Uploaded pages are served from a separate origin, inside a CSP sandbox, and never run on
+the server.
 
-**Status:** under construction.
+```
+ agent / curl ──Bearer key──▶  API   :8000  /v1/...      SQLite + writes site files
+                                      │                    (data/agentpages.db, data/sites, data/slugs)
+                                      ▼ writes
+ browser ────────────────────▶ sites :8001  /s/{slug}/   read-only: data/sites + data/slugs only,
+                                                         never the DB; CSP sandbox on every response
+```
 
-See [docs/DESIGN.md](docs/DESIGN.md) for the design.
+## Quickstart
+
+Requires Docker Engine 26+ and Compose 2.26+ (the sites container mounts volume subpaths).
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+./examples/demo.sh
+```
+
+`demo.sh` creates a key, publishes, serves, updates and deletes a site, and prints PASS
+or FAIL for each check. On exit it deletes the demo site and revokes the demo key.
+
+Without Docker (Python 3.12 and [uv](https://docs.astral.sh/uv/)), run `make api` and
+`make sites` in two terminals, then the demo:
+
+```bash
+uv sync
+make api      # terminal 1
+make sites    # terminal 2
+CREATE_KEY_CMD="uv run agentpages create-key --name demo" ./examples/demo.sh   # terminal 3
+```
+
+Keys are managed only with the CLI, inside the API container (or with `uv run agentpages`
+locally). There is no signup endpoint.
+
+```bash
+docker compose exec api agentpages create-key --name me    # prints the key once
+docker compose exec api agentpages list-keys               # never prints keys
+docker compose exec api agentpages revoke-key 1            # immediate
+```
+
+## API reference
+
+Every route is under `/v1` and needs `Authorization: Bearer <key>`, except `/v1/healthz`.
+
+| Method and path | Success | What it does |
+|---|---|---|
+| `POST /v1/sites` | 201 | Publish a new site (version 1). |
+| `GET /v1/sites` | 200 | List your sites. |
+| `GET /v1/sites/{id}` | 200 | One site: status, URL, version, file list. |
+| `PUT /v1/sites/{id}` | 200 | Replace the whole site (version + 1). |
+| `DELETE /v1/sites/{id}` | 204 | Delete the site; its URL 404s at once. |
+| `GET /v1/healthz` | 200 | Liveness, no key. The sites server has `GET /healthz`. |
+
+```bash
+KEY=$(docker compose exec -T api agentpages create-key --name me | tail -n 1)
+AUTH="Authorization: Bearer $KEY"
+
+# Publish. Text files use "utf8" (the default); binary files use "base64".
+curl -s -X POST http://localhost:8000/v1/sites -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"files":[{"path":"index.html","content":"<h1>Hello</h1>"}]}'
+# {"id":"8f14e45f-…","slug":"k3vq7m2xw4tpa5re","url":"http://localhost:8001/s/k3vq7m2xw4tpa5re/","version":1}
+# Set ID and SLUG from that response for the commands below.
+
+curl -s http://localhost:8000/v1/sites -H "$AUTH"
+curl -s http://localhost:8000/v1/sites/$ID -H "$AUTH"
+curl -s -X PUT http://localhost:8000/v1/sites/$ID -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"files":[{"path":"index.html","content":"<h1>Hello again</h1>"}]}'
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE http://localhost:8000/v1/sites/$ID -H "$AUTH"
+curl -s http://localhost:8000/v1/healthz
+
+# The published site:
+curl -i http://localhost:8001/s/$SLUG/
+```
+
+Upload limits: 5 MiB per request, 1 MiB per file after decoding, 100 files per site,
+10 sites per key. Allowed extensions: html, css, js, svg, png, jpg, jpeg, webp, ico, txt,
+json. Paths are relative and `/`-separated; `..`, `.` and empty segments, hidden files,
+backslashes and control characters are rejected, as are paths that collide by case or
+Unicode form.
+
+Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
+
+| Status | `code` | Cause |
+|---|---|---|
+| 400 | `bad_request` | Body is not valid JSON, or `base64` content does not decode. |
+| 401 | `unauthorized` | Missing, malformed, unknown or revoked key (`WWW-Authenticate: Bearer`). |
+| 404 | `not_found` | Unknown route or site, or a site owned by another key (never 403). |
+| 405 | `method_not_allowed` | Wrong method for the route. |
+| 413 | `payload_too_large` | Body over 5 MiB, or a file over 1 MiB after decoding. |
+| 415 | `unsupported_media_type` | Request is not `application/json`, or a file extension is not allowed. |
+| 422 | `too_many_files` | More than 100 files. |
+| 422 | `validation_error` | Schema violation (missing `files`, unknown field, wrong type). |
+| 422 | `path_invalid` | A path breaks the path rules, or two paths collide. |
+| 422 | `index_missing` | No `index.html` at the root. |
+| 422 | `site_limit_reached` | POST when the key already owns 10 sites. |
+| 500 | `internal_error` | Unexpected failure; details stay in the server log. |
+
+## Claude agent demo
+
+`examples/claude_agent.py` asks Claude to build a landing page and publish it through
+three tools (`publish_site`, `update_site`, `delete_site`). API errors go back to Claude
+so it can fix the files and retry; the final URL is taken from the API's response.
+
+```bash
+uv lock                       # once, after adding the "agent" dependency group
+export ANTHROPIC_API_KEY=...
+export AGENTPAGES_API_KEY=$(docker compose exec -T api agentpages create-key --name agent | tail -n 1)
+uv run --group agent python examples/claude_agent.py "a landing page for a tiny bakery"
+```
+
+It runs at most 10 turns with `max_tokens` 4096 on `claude-sonnet-5-5` (override with
+`ANTHROPIC_MODEL`). Expected cost: well under $1 per run.
+
+## Security model
+
+The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
+
+| Threat | Mitigation |
+|---|---|
+| Path traversal and symlinks | Strict path rules on upload and serving; resolved paths must stay in the site folder; symlinks are never followed. |
+| Uploaded JS attacking the API or other sites | Separate origin; `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups` gives every page an opaque origin; no cookies anywhere. |
+| MIME sniffing | Content-Type from an extension allowlist, plus `X-Content-Type-Options: nosniff`. |
+| Cross-tenant access, id enumeration | Every query filters by key; another key's site is a byte-identical 404; random UUIDv4 ids and 80-bit slugs. |
+| Oversized uploads, zip bombs | JSON uploads only; streamed byte count; per-file and per-site limits; file count checked first. |
+| Key theft | Keys stored as SHA-256 hashes, shown once; never logged. Revocation is immediate, even mid-upload. |
+| Compromised sites server | It mounts only `sites/` and `slugs/`, read-only, and never the DB. |
+| Half-written or lost data | New version written fully, then an atomic pointer switch; startup recovery repairs pointers and never deletes. |
+| Container escape and abuse | Non-root user, read-only root filesystem, all capabilities dropped, no-new-privileges, memory and pid limits. |
+
+## Tests
+
+```bash
+make test
+```
+
+447 tests: upload validation 168, serving 75, path rules 73, auth 39, ownership 35,
+CLI 17, boundaries 12, recovery 11, leaks 7, flow 5, concurrency 5. Every test gets its
+own temporary data dir; nothing binds a port, uses the network, or sleeps.
+
+## Design trade-offs and known limits
+
+- Sandboxed pages have an opaque origin: no localStorage, sessionStorage, IndexedDB or
+  cookies, and no `fetch()` of the site's own files or `<script type="module">`. Sites
+  must use classic `<script src>` and inline data.
+- Sites are path-based (`/s/{slug}/`), not subdomains; isolation between sites relies on
+  the CSP sandbox. Root-relative links (`/style.css`) break.
+- uvicorn has no header or body read timeout, so a slow client can hold a connection
+  open. Any public deploy needs a reverse proxy with read timeouts in front (Cloudflare
+  Tunnel, or nginx `client_header_timeout` / `client_body_timeout` of 10s). Locally both
+  services bind 127.0.0.1.
+- Validating a 5 MiB upload costs about 50 MiB of memory, so a burst of concurrent
+  maximum-size uploads can exceed the 256 MiB container limit. Docker then restarts the
+  container, and the atomic writes plus startup recovery keep the data consistent.
+- One node: SQLite and a local volume. PUT replaces the whole site; there are no partial
+  updates.
+- Revoking a key leaves its sites live but unmanageable. A lost DB leaves sites live but
+  unmanageable; orphans are reported at startup and removed by hand.
+- Restoring an older DB backup can point a site at a deleted version, which 404s until
+  its next PUT.
+
+## What I'd do next
+
+- Rate limiting and per-key storage quotas.
+- Per-site subdomains on a separate registrable domain.
+- Partial updates (upload or delete single files).
+- A key-management API with scopes, instead of CLI-only keys.
+- Shared storage or an object store, so the services can run on more than one node.
+- Audit logging of every write.
+- CDN caching in front of the sites server.

@@ -4,7 +4,6 @@ name: agentpages
 
 # Shared by both services. Each line says what the property protects and where it comes from.
 x-service: &service
-  build: .
   image: agentpages:local
   init: true # Docker: tini as PID 1 reaps zombies and forwards signals to uvicorn.
   restart: unless-stopped # README known limits: an OOM kill restarts; atomic writes + startup recovery keep data consistent.
@@ -25,6 +24,7 @@ x-service: &service
 services:
   api:
     <<: *service
+    build: . # Only api builds the shared image; building it twice in parallel races on the tag.
     command: ["uvicorn", "--factory", "app.api.main:create_app", "--host", "0.0.0.0", "--port", "8000"]
     environment: # DESIGN.md: explicit settings only, no env_file, so nothing else from .env reaches the container.
       AGENTPAGES_DATA_DIR: /data
@@ -42,6 +42,7 @@ services:
 
   sites:
     <<: *service
+    pull_policy: never # Uses the image api builds; never look for agentpages:local in a registry.
     command: ["uvicorn", "--factory", "app.sites.main:create_app", "--host", "0.0.0.0", "--port", "8001"]
     environment: # DESIGN.md: the sites server gets its data dir and nothing else (no keys, no ANTHROPIC_API_KEY).
       AGENTPAGES_DATA_DIR: /data

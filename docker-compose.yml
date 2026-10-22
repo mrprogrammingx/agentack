@@ -32,7 +32,7 @@ services:
     volumes:
       - agentpages_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
     ports:
-      - "127.0.0.1:8000:8000" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
+      - "127.0.0.1:${AGENTPAGES_API_PORT:-8000}:8000" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/healthz', timeout=3)"]
       interval: 10s
@@ -62,7 +62,7 @@ services:
           subpath: slugs
           nocopy: true
     ports:
-      - "127.0.0.1:8001:8001" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
+      - "127.0.0.1:${AGENTPAGES_SITES_PORT:-8001}:8001" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
     depends_on:
       api:
         condition: service_healthy # The API creates sites/ and slugs/ in the volume before the subpaths are mounted.

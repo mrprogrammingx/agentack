@@ -26,6 +26,11 @@ docker compose up -d --build
 `demo.sh` creates a key, publishes, serves, updates and deletes a site, and prints PASS
 or FAIL for each check. On exit it deletes the demo site and revokes the demo key.
 
+The services listen on 127.0.0.1:8000 (API) and 127.0.0.1:8001 (sites). If a port is
+taken, set `AGENTPAGES_API_PORT` / `AGENTPAGES_SITES_PORT` in `.env`, update the matching
+`AGENTPAGES_API_BASE_URL` / `AGENTPAGES_SITES_BASE_URL` there, and pass the same base
+URLs to the demo, for example `AGENTPAGES_API_BASE_URL=http://localhost:8010 ./examples/demo.sh`.
+
 Without Docker (Python 3.12 and [uv](https://docs.astral.sh/uv/)), run `make api` and
 `make sites` in two terminals, then the demo:
 

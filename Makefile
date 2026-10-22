@@ -16,4 +16,4 @@ sites:
 	uv run uvicorn --factory app.sites.main:create_app --host $(AGENTPAGES_SITES_HOST) --port $(AGENTPAGES_SITES_PORT)
 
 test:
-	uv run pytest
+	uv run pytest -q

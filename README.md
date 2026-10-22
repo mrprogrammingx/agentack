@@ -187,10 +187,16 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-571 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
+572 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
 API pages and headers 43, auth 39, ownership 35, dashboard assets 22, CLI 17, boundaries
-12, recovery 11, leaks 7, flow 5, concurrency 5. Every test gets its own temporary data
-dir; nothing binds a port, uses the network, or sleeps.
+12, recovery 11, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every test gets its own
+temporary data dir; nothing binds a port, uses the network, or sleeps.
+
+The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 68 checks of
+sign-in, listing, copy, delete, publish and update. It needs `node` on PATH (plain Node,
+no npm packages) and is skipped without it. To run it on its own:
+`node tests/js/dashboard_logic.mjs app/ui/dashboard.js`.
 
 ## Design trade-offs and known limits
 

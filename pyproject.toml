@@ -17,6 +17,10 @@ dev = [
     "pytest",
     "httpx",
 ]
+# Only for examples/claude_agent.py: uv run --group agent python examples/claude_agent.py "..."
+agent = [
+    "anthropic",
+]
 
 [build-system]
 requires = ["hatchling"]

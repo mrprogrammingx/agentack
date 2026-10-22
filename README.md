@@ -19,9 +19,11 @@ Requires Docker Engine 26+ and Compose 2.26+ (the sites container mounts volume 
 
 ```bash
 cp .env.example .env
-docker compose up -d --build
+docker compose up -d --build --wait
 ./examples/demo.sh
 ```
+
+`--wait` returns once both services pass their healthchecks.
 
 `demo.sh` creates a key, publishes, serves, updates and deletes a site, and prints PASS
 or FAIL for each check. On exit it deletes the demo site and revokes the demo key.
@@ -114,7 +116,6 @@ three tools (`publish_site`, `update_site`, `delete_site`). API errors go back t
 so it can fix the files and retry; the final URL is taken from the API's response.
 
 ```bash
-uv lock                       # once, after adding the "agent" dependency group
 export ANTHROPIC_API_KEY=...
 export AGENTPAGES_API_KEY=$(docker compose exec -T api agentpages create-key --name agent | tail -n 1)
 uv run --group agent python examples/claude_agent.py "a landing page for a tiny bakery"

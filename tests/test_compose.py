@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 import pytest
+from helpers import yaml_block, yaml_code, yaml_indent, yaml_keys
 
 from app.config import load_settings
 
@@ -17,49 +18,19 @@ ENV_LINE = re.compile(r"^([A-Z][A-Z0-9_]*): (\S.*)$")
 DEFAULT_FORM = re.compile(r"^\$\{([A-Z][A-Z0-9_]*):-(\S+)\}$")
 
 
-def _code(line: str) -> str:
-    """The line without a trailing comment or a whole-line comment."""
-    stripped = line.strip()
-    if stripped.startswith("#"):
-        return ""
-    return re.split(r"\s#", line, maxsplit=1)[0].rstrip()
-
-
-def _indent(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
-
-
-def _block(lines: list[str], key: str, indent: int) -> list[str]:
-    """The lines nested under `key:` at exactly `indent` spaces."""
-    for start, line in enumerate(lines):
-        code = _code(line)
-        if _indent(line) == indent and (code.strip() == f"{key}:" or code.strip().startswith(f"{key}: ")):
-            body = []
-            for nested in lines[start + 1 :]:
-                if _code(nested) and _indent(nested) <= indent:
-                    break
-                body.append(nested)
-            return body
-    raise AssertionError(f"no {key!r} at indent {indent} in docker-compose.yml")
-
-
-def _keys(lines: list[str], indent: int) -> set[str]:
-    return {_code(line).strip().split(":")[0] for line in lines if _code(line) and _indent(line) == indent}
-
-
 def _service(name: str) -> list[str]:
-    return _block(_block(LINES, "services", 0), name, 2)
+    return yaml_block(yaml_block(LINES, "services", 0), name, 2)
 
 
 def _environment(name: str) -> dict[str, str]:
     env = {}
-    for line in _block(_service(name), "environment", 4):
-        code = _code(line)
+    for line in yaml_block(_service(name), "environment", 4):
+        code = yaml_code(line)
         if not code:
             continue
         # Mapping form only: a "- KEY=value" list entry would slip past the checks below.
         match = ENV_LINE.match(code.strip())
-        assert match is not None and _indent(line) == 6, line
+        assert match is not None and yaml_indent(line) == 6, line
         env[match[1]] = match[2]
     return env
 
@@ -88,8 +59,8 @@ def test_sites_service_environment_is_only_the_data_dir_and_base_urls():
 
 def test_no_env_file_and_no_shared_environment():
     # The sites service merges the shared x-service block, so that block must add nothing.
-    assert "env_file" not in _keys(_service("sites"), 4)
-    assert "env_file" not in _keys(_service("api"), 4)
-    shared = _block(LINES, "x-service", 0)
-    assert not {"env_file", "environment"} & _keys(shared, 2)
-    assert [line for line in LINES if "env_file" in _code(line)] == []
+    assert "env_file" not in yaml_keys(_service("sites"), 4)
+    assert "env_file" not in yaml_keys(_service("api"), 4)
+    shared = yaml_block(LINES, "x-service", 0)
+    assert not {"env_file", "environment"} & yaml_keys(shared, 2)
+    assert [line for line in LINES if "env_file" in yaml_code(line)] == []

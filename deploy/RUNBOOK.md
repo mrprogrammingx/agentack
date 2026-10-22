@@ -1,0 +1,516 @@
+# AgentPages production runbook (Cloudflare Tunnel)
+
+This deploys AgentPages to a shared VPS behind a Cloudflare Tunnel. It is a plan: the steps
+below have been written and reviewed, not yet run against the server. No real hostname,
+domain or other app is named here: they live in the Mac shell variables below, the
+server's `.env` and the gitignored `deploy/local/`.
+
+| | |
+|---|---|
+| Server | Shared VPS that runs other apps. |
+| AgentPages | `/opt/agentpages`, Compose project `agentpages`, network `agentpages_net`, volume `agentpages_agentpages_data`, image `agentpages:local`, containers `agentpages-api-1`, `agentpages-sites-1`, `agentpages-cloudflared-1`. |
+| Host ports | None. `deploy/docker-compose.prod.yml` resets the base file's ports. |
+| Public URLs | `$AP_API` → `http://api:8000`, `$AP_SITES` → `http://sites:8001`, both inside `agentpages_net`. TLS ends at Cloudflare. |
+| Tunnel | Remotely managed, token-based, run by the `cloudflared` service. |
+
+## Never
+
+- Touch anything that isn't AgentPages'. Only these may be created, changed or removed:
+  the directory `/opt/agentpages`, the Compose project `agentpages`, the network
+  `agentpages_net`, the volume `agentpages_agentpages_data`, the containers
+  `agentpages-*`, the image `agentpages:local` and the pinned `cloudflare/cloudflared`
+  image. Everything else on the server is off limits: other directories, containers,
+  networks, volumes, env files, reverse proxies, ports 80/443, the firewall and TLS.
+- Run `docker system prune`, `docker network prune` or `docker volume prune` (or any other
+  prune).
+- Run `docker compose down -v`, except in `/opt/agentpages` during the AgentPages rollback
+  (step k), and only when the AgentPages data should go.
+- Use `latest` tags.
+- Print the tunnel token, or paste real `docker compose config` output anywhere: it prints
+  the token. Review the configuration only as `TUNNEL_TOKEN=dummy docker compose config`.
+- Commit `.env`, the token or a real hostname, or put the token in a chat, ticket or
+  screenshot.
+
+Docker adds its own iptables NAT rules when it creates `agentpages_net`, as it does for
+every Compose network. That is Docker's bookkeeping, not a firewall change, and no host
+port is opened: `ss -ltn` in the baseline must not change.
+
+## Conventions
+
+- **Mac** commands run in zsh, from the repo root. **VPS** commands run in the shell you
+  get with `ssh "$AP_HOST"`; the login is root. No command line has a trailing `#`
+  comment, so every block pastes as is.
+- If you log in as a non-root user instead, prefix the `install -d` of step d and the
+  `rm -rf` of step k with `sudo`.
+- Run every `docker compose` command on the VPS inside `/opt/agentpages`: that is where
+  `.env` sets `COMPOSE_FILE` to the base file plus the production override.
+- Set these once per Mac terminal, with the real values in place of the examples (full
+  `https://` URLs, no trailing slashes). `AP_ZONE` is the Cloudflare domain the two
+  hostnames belong to. `AP_WATCH` is the URL of another app on the server whose answer
+  must not change; it is optional, so set it to `''` to skip that check. To keep the real
+  values out of git, save these lines in `deploy/local/vars.zsh` (gitignored) and run
+  `source deploy/local/vars.zsh` in each new terminal. Baseline files go to
+  `~/agentpages-deploy`, outside the repo.
+
+  ```sh
+  AP_HOST='root@vps-address'
+  AP_ZONE='example.com'
+  AP_API='https://api-hostname.example.com'
+  AP_SITES='https://sites-hostname.example.com'
+  AP_WATCH='https://other-app.example.com'
+  mkdir -p ~/agentpages-deploy
+  ```
+
+- **Stop rule:** decide a stop time before you start. If the public URLs aren't working by
+  then, roll back (step k) and use the local instructions instead.
+
+## a. Go / no-go
+
+Mac:
+
+```sh
+ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentpages-deploy/go-no-go.txt
+cat ~/agentpages-deploy/go-no-go.txt
+dig +short NS "$AP_ZONE"
+```
+
+Go only if every row holds:
+
+| Check | Where in the output | Go if |
+|---|---|---|
+| Docker Engine | `client …, server …` | server 26.0 or newer |
+| Compose | `Docker Compose version v2.…` | 2.26.0 or newer (the override uses `!reset`) |
+| Docker answers | the versions section | no `permission denied` or other error |
+| Memory | `free -m`, the `available` column of the `Mem:` row | 1024 or more |
+| Disk | `df -h`, the filesystem that holds the `docker root dir` | 3G or more available |
+| DNS | `dig +short NS "$AP_ZONE"` | every line ends in `.ns.cloudflare.com.` |
+| Names are free | containers, networks, volumes, `ls -la /opt` | nothing called `agentpages…` yet |
+
+Expected `dig` output: two lines such as `name1.ns.cloudflare.com.` and
+`name2.ns.cloudflare.com.` (the names belong to the Cloudflare account).
+
+No-go: stop here. Nothing has changed on the server.
+
+## b. Cloudflare dashboard
+
+The dashboard's labels change over time; the steps below go by meaning. Below,
+`<api-hostname>` and `<sites-hostname>` are the host parts of `$AP_API` and `$AP_SITES`.
+Each should sit one level below the zone (`name.zone`): Cloudflare's free certificate
+covers only that level.
+
+1. Cloudflare dashboard → **Zero Trust** → **Networks** → **Tunnels** → **Create a
+   tunnel**. Connector type: **Cloudflared**. Name: `agentpages`. Save.
+2. Under the environment choice, pick **Docker**. The page shows a `docker run` command
+   that ends in `--token` followed by a long string. Copy only that long string, the
+   token, into your password manager. Don't run the shown command (it uses `latest`).
+3. Next, add two **public hostnames** (newer dashboards call them published application
+   routes) on the zone `$AP_ZONE`, with path empty and service type **HTTP**:
+
+   | Hostname | Service type | URL |
+   |---|---|---|
+   | `<api-hostname>` | HTTP | `api:8000` |
+   | `<sites-hostname>` | HTTP | `sites:8001` |
+
+4. Save the tunnel.
+
+Expected: the tunnel `agentpages` is listed as inactive or down, because no connector runs
+yet. Under DNS for the zone there are two new proxied CNAME records, `<api-hostname>` and
+`<sites-hostname>`, pointing at `<tunnel id>.cfargotunnel.com`.
+
+## c. Baseline before
+
+Mac:
+
+```sh
+ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentpages-deploy/baseline-before.txt
+cat ~/agentpages-deploy/baseline-before.txt
+```
+
+Expected: the sections from `deploy/baseline.sh`, with the other apps' containers, networks
+and volumes listed and nothing called `agentpages…`. Keep this file until the deploy (or
+the rollback) is finished.
+
+## d. Ship the code
+
+The server gets no GitHub credentials. The code travels as an archive of the committed
+`HEAD`: `.git`, `.env` and `deploy/local/` are never in it, so commit first. The image is
+built on the VPS (the Mac is ARM; the VPS may not be).
+
+Mac:
+
+```sh
+git status --short
+git archive --format=tar.gz -o /tmp/agentpages.tgz HEAD
+tar -tzf /tmp/agentpages.tgz | grep -c -E '^[.]git/|(^|/)[.]env$|^deploy/local/'
+scp /tmp/agentpages.tgz "$AP_HOST":/tmp/agentpages.tgz
+```
+
+Expected: `git status --short` prints nothing, the `grep -c` prints `0`, and `scp` shows
+one progress line.
+
+VPS:
+
+```sh
+install -d -m 755 /opt/agentpages
+(umask 022 && tar -xzf /tmp/agentpages.tgz -C /opt/agentpages)
+rm /tmp/agentpages.tgz
+ls -A /opt/agentpages
+```
+
+The `umask 022` keeps the files world-readable whatever your shell's umask is: the image
+copies them with their modes, and the services run as uid 10001, not as you.
+
+Expected:
+
+```text
+.dockerignore  .env.example  .gitignore  .python-version  Dockerfile  Makefile  README.md
+app  deploy  docker-compose.yml  docs  examples  pyproject.toml  tests  uv.lock
+```
+
+No `.git`, no `.env`.
+
+## e. The server's .env
+
+VPS:
+
+```sh
+cd /opt/agentpages
+install -m 600 deploy/prod.env.example .env
+nano .env
+```
+
+In the editor, replace the four placeholders (each contains `<`) and leave everything else
+as it is:
+
+- `AGENTPAGES_API_BASE_URL`: the value of `$AP_API`.
+- `AGENTPAGES_SITES_BASE_URL`: the value of `$AP_SITES`.
+- `CLOUDFLARED_VERSION`: a release tag from
+  https://github.com/cloudflare/cloudflared/releases (the same tag exists on Docker Hub as
+  `cloudflare/cloudflared:` plus the tag). Never `latest`.
+- `TUNNEL_TOKEN`: the token from step b.
+
+Check it without printing the token:
+
+```sh
+stat -c '%a %U' .env
+grep -c '<' .env
+awk -F= '$1 == "TUNNEL_TOKEN" { print length($2) }' .env
+grep -E '^(COMPOSE_FILE|AGENTPAGES_API_BASE_URL|AGENTPAGES_SITES_BASE_URL|CLOUDFLARED_VERSION)=' .env
+```
+
+Expected: mode `600` and owner `root`, then `0` (no placeholder left), then the token's
+length, then four lines:
+
+```text
+600 root
+0
+(the token's length: a number over 100)
+COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml
+AGENTPAGES_API_BASE_URL=(the value of $AP_API)
+AGENTPAGES_SITES_BASE_URL=(the value of $AP_SITES)
+CLOUDFLARED_VERSION=(the tag you chose)
+```
+
+## f. Review the merged configuration
+
+`docker compose config` prints the token it interpolates. A `TUNNEL_TOKEN` set in the
+shell wins over `.env`, so these commands print `dummy` instead. Never run plain
+`docker compose config` here, and never paste config output that came from the real
+token.
+
+VPS, in `/opt/agentpages`:
+
+```sh
+TUNNEL_TOKEN=dummy docker compose config --services
+TUNNEL_TOKEN=dummy docker compose config | grep -c -E 'published|host_ip'
+TUNNEL_TOKEN=dummy docker compose config | grep -c 'TUNNEL_TOKEN: dummy'
+TUNNEL_TOKEN=dummy docker compose config
+docker compose pull cloudflared
+```
+
+Expected:
+
+1. Three service names: `api`, `cloudflared`, `sites` (in any order).
+2. `0`: nothing is published on the host.
+3. `1`: the dummy token is what gets printed.
+4. The full configuration. Read it: `api` and `sites` have no `ports:`; `cloudflared` has
+   `image: cloudflare/cloudflared:` plus your tag, `TUNNEL_TOKEN: dummy`, the network
+   `agentpages_net` only, `read_only: true`, `cap_drop:` with `- ALL`, no ports and no
+   volumes.
+5. `cloudflared Pulled`.
+
+## g. Start
+
+VPS, in `/opt/agentpages`:
+
+```sh
+docker compose up -d --build --wait
+docker compose ps
+docker compose logs --tail 20 cloudflared
+```
+
+Expected:
+
+1. The image build, then a ✔ line per container, all ending in `Healthy`:
+   `agentpages-api-1`, `agentpages-sites-1` and `agentpages-cloudflared-1`. cloudflared
+   has no healthcheck, so for it `Healthy` only means it was running when Compose looked;
+   item 3 is what shows the tunnel works.
+2. Three rows, all `Up`, api and sites `(healthy)`. The PORTS column shows
+   `8000-8001/tcp` for both api and sites (the image's two exposed ports, not published:
+   no `0.0.0.0:`, `[::]:` or `127.0.0.1:` and no `->`), and nothing for cloudflared.
+3. Log lines containing `Registered tunnel connection`, usually four (`connIndex=0` to
+   `3`). The dashboard now shows the tunnel as healthy.
+
+If cloudflared keeps restarting or its log mentions a read-only file system, the first
+thing to remove is the `read_only: true` line under `cloudflared` in
+`/opt/agentpages/deploy/docker-compose.prod.yml`. Remove only that line, run
+`docker compose up -d --wait`, and report it, so the committed override gets the same
+change (the next re-ship would bring the line back).
+
+cloudflared reaches Cloudflare outbound on port 7844 (QUIC over UDP, falling back to
+HTTP/2 over TCP). If no connection registers within a couple of minutes, don't change the
+firewall: roll back (step k) and report.
+
+## h. Verify through the public URLs
+
+Mac:
+
+```sh
+curl -fsS "$AP_API/v1/healthz"
+curl -fsS "$AP_SITES/healthz"
+curl -sI "$AP_API/dashboard"
+```
+
+Expected: `{"status":"ok"}` twice (zsh adds a `%` after output with no final newline),
+then headers including `HTTP/2 200`, `server: cloudflare`,
+`content-security-policy: default-src 'none'; …` and `x-frame-options: DENY`.
+
+In the browser:
+
+1. The sites home page, `$AP_SITES/`: its curl example posts to `$AP_API/v1/sites`, and
+   its dashboard link goes to `$AP_API/dashboard`.
+2. The API home page, `$AP_API/`: its Base URL is `$AP_API`.
+3. The dashboard, `$AP_API/dashboard`: the sign-in form.
+
+Create a key for yourself. VPS, in `/opt/agentpages`:
+
+```sh
+docker compose exec -T api agentpages create-key --name owner
+```
+
+Expected (the key is shown only this once):
+
+```text
+Created key 1 (owner).
+This is the only time the key is shown. Store it now:
+ap_…
+```
+
+Browser flow: sign in to the dashboard with that key ("You have 0 sites."), publish a
+folder that has an `index.html`, open the published URL (`$AP_SITES/s/…/`), copy its URL,
+update it from a folder, delete it, and sign out.
+
+Then the demo, from the Mac. Set both URLs explicitly: otherwise `demo.sh` reads them from
+the Mac's own `.env`, which points at localhost. `demo.sh` splits `CREATE_KEY_CMD` on
+spaces and runs the words without a shell. For cleanup it runs the words before
+`create-key`, then `revoke-key <id>`. ssh joins the remaining words and the VPS shell runs
+them, so the `&&` takes effect on the server. `BatchMode=yes` makes ssh fail instead of
+asking for a password (key-based login is needed).
+
+```sh
+AGENTPAGES_API_BASE_URL=$AP_API AGENTPAGES_SITES_BASE_URL=$AP_SITES CREATE_KEY_CMD="ssh -o BatchMode=yes $AP_HOST cd /opt/agentpages && docker compose exec -T api agentpages create-key --name demo" ./examples/demo.sh
+```
+
+The cleanup then runs, on the VPS:
+`cd /opt/agentpages && docker compose exec -T api agentpages revoke-key <id>`.
+
+Expected:
+
+```text
+using API=(the value of $AP_API) (env) SITES=(the value of $AP_SITES) (env)
+…
+All 29 checks passed: site … was published, served, updated and deleted.
+The demo key is revoked on exit.
+cleanup: revoked demo key 2
+```
+
+## i. Baseline after
+
+Mac:
+
+```sh
+ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentpages-deploy/baseline-after.txt
+diff ~/agentpages-deploy/baseline-before.txt ~/agentpages-deploy/baseline-after.txt
+```
+
+Expected differences, and only these:
+
+- the numbers in `free -m` and `df -h`;
+- the container uptimes (the other apps' may only have grown; a smaller one means a
+  restart);
+- new lines for `agentpages-api-1`, `agentpages-cloudflared-1` and `agentpages-sites-1`,
+  the network `agentpages_net`, the volume `agentpages_agentpages_data`, the images
+  `agentpages:local` and `cloudflare/cloudflared` with your tag (and `python 3.12-slim`
+  and `ghcr.io/astral-sh/uv 0.11.21` if they weren't there before);
+- in `ls -la /opt`, the `total` line, the `.` line's time and link count, and a new
+  `agentpages` line.
+
+Everything else must be identical: every line of the other apps (containers with their
+image, status and ports, networks, volumes and images), the listening sockets (`ss -ltn`,
+with the momentary Recv-Q column blanked as `-`: AgentPages opens none), the watched URL's
+line, the nameservers and the versions. If another app's line changed or a new listening
+socket appeared, roll back (step k) and report.
+
+## j. Updating later
+
+Mac: commit, then run the Mac commands of step d again (archive and `scp`).
+
+VPS:
+
+```sh
+cd /opt/agentpages
+OLD_IMAGE=$(docker image ls -q agentpages:local)
+tar -tzf /tmp/agentpages.tgz >/dev/null && find /opt/agentpages -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf -- {} + && (umask 022 && tar -xzf /tmp/agentpages.tgz -C /opt/agentpages) && rm /tmp/agentpages.tgz
+docker compose up -d --build --wait
+docker compose ps
+[ "$OLD_IMAGE" = "$(docker image ls -q agentpages:local)" ] || docker image rm "$OLD_IMAGE"
+```
+
+The long line first checks that the new archive is there and reads cleanly; only then does
+it clear the old code in `/opt/agentpages` (keeping `.env`, so files removed from the repo
+don't linger), extract the new code and delete the archive. If it prints an error, nothing
+was removed: run step d's Mac commands again and repeat the block. The data lives in the
+Docker volume, not in `/opt/agentpages`, and survives. The last line removes the previous
+AgentPages image if the build replaced it; Docker refuses (without `-f`) while a container
+still uses it.
+
+Expected: api and sites rebuilt, recreated and Healthy, `docker compose ps` as in step g,
+and an `Untagged`/`Deleted` line for the old image if there was a new build. Then the
+`curl` checks of step h. To retry a failed `up`, run only
+`docker compose up -d --build --wait`: the archive is already gone.
+
+To move cloudflared to a newer release, VPS:
+
+```sh
+cd /opt/agentpages
+OLD_CF=$(sed -n 's/^CLOUDFLARED_VERSION=//p' .env)
+nano .env
+docker compose pull cloudflared
+docker compose up -d --wait
+docker compose logs --tail 20 cloudflared
+docker image rm "cloudflare/cloudflared:$OLD_CF"
+```
+
+In the editor, change only `CLOUDFLARED_VERSION` to the new release tag. Expected:
+`cloudflared Pulled`, the container recreated, new `Registered tunnel connection` lines,
+then `Untagged` lines for the old tag.
+
+## k. Rollback
+
+VPS, in `/opt/agentpages`. Keep the data:
+
+```sh
+docker compose down
+```
+
+Or, only when the AgentPages data (sites and keys) should go too, run this instead. It is
+the only place `down -v` is ever used:
+
+```sh
+docker compose down -v
+```
+
+Expected: the three `agentpages-…` containers and the network `agentpages_net` Removed
+(and, with `-v`, the volume `agentpages_agentpages_data`). Without `-v` the volume stays;
+to delete it later, run `docker volume rm agentpages_agentpages_data`.
+
+Remove the AgentPages images by name. Without `-f`, Docker refuses to remove an image
+that any container still uses, so this can't affect another app:
+
+```sh
+CF_TAG=$(sed -n 's/^CLOUDFLARED_VERSION=//p' .env)
+docker image rm agentpages:local "cloudflare/cloudflared:$CF_TAG"
+```
+
+Remove `python:3.12-slim` and `ghcr.io/astral-sh/uv:0.11.21` the same way only if the
+before-baseline didn't list them and no other app has been rebuilt since. If an update
+left old AgentPages images behind (`<none>` rows from AgentPages rebuilds, or older
+`cloudflare/cloudflared` tags), remove those by ID or name the same way. Never remove an
+image only because the before-baseline doesn't list it: another app may have added it. The
+BuildKit build cache stays: clearing it needs a prune, which is never run here.
+
+In the Cloudflare dashboard:
+
+1. **Zero Trust** → **Networks** → **Tunnels** → `agentpages` → delete it (it is inactive
+   once its connector is down).
+2. **DNS** → **Records** for the zone `$AP_ZONE`: delete the CNAME records
+   `<api-hostname>` and `<sites-hostname>` if they are still there.
+
+Last, VPS (this also deletes `.env` and the token in it):
+
+```sh
+cd /
+rm -rf /opt/agentpages
+```
+
+Mac:
+
+```sh
+rm -f /tmp/agentpages.tgz
+```
+
+Then run step i again and diff against the before-baseline: only the free and df numbers,
+the uptimes and the `/opt` `total` and `.` lines may differ (plus any volume or images you
+chose to keep). Nothing else on the server changes.
+
+## l. Sharing with a reviewer
+
+VPS, in `/opt/agentpages`:
+
+```sh
+docker compose exec -T api agentpages create-key --name reviewer
+```
+
+Expected:
+
+```text
+Created key 3 (reviewer).
+This is the only time the key is shown. Store it now:
+ap_…
+```
+
+Share the key privately (a password manager share or a one-time secret link, never a
+public channel, an email subject or a ticket), together with the dashboard URL,
+`$AP_API/dashboard`.
+
+After the review, list the keys:
+
+```sh
+docker compose exec -T api agentpages list-keys
+```
+
+Expected: a table with `ID  NAME  CREATED_AT  REVOKED_AT`; the reviewer's row shows `-`
+under REVOKED_AT. Note its ID. The next block assumes 3: change it to that ID before you
+run it.
+
+```sh
+docker compose exec -T api agentpages revoke-key 3
+```
+
+Expected: `Revoked key 3 (reviewer).` If it says `was already revoked` or names another
+key, the ID was wrong: run `list-keys` again. Sites the reviewer published stay online
+after the revoke but can't be managed any more; delete them with the key first if they
+should go.
+
+## Troubleshooting
+
+- **A Cloudflare error page (502, 1033) at the public URLs:** cloudflared is not
+  connected, or can't reach the services. Check `docker compose ps` and
+  `docker compose logs --tail 50 cloudflared`, and that the hostnames point at
+  `http://api:8000` and `http://sites:8001` (HTTP, not HTTPS).
+- **curl or `demo.sh` gets 403 or a challenge page while the browser works:** a Cloudflare
+  security feature for the zone (such as Bot Fight Mode) is challenging scripted clients.
+- **The dashboard's script doesn't run and the browser console shows CSP errors:** a
+  Cloudflare feature that injects scripts into pages (such as Rocket Loader) is on for the
+  zone; the dashboard's strict CSP blocks injected scripts. Turn that feature off for the
+  zone, after checking that nothing else on it relies on the feature.

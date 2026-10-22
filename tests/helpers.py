@@ -180,3 +180,47 @@ def asgi_get(app, raw_path: str, *, method: str = "GET", headers: dict[str, str]
         raw_headers=raw_headers,
         body=b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body"),
     )
+
+
+# Compose files, parsed by indentation: the files are ours with a fixed layout, and no YAML
+# library is a dependency.
+
+
+def yaml_code(line: str) -> str:
+    """The line without a trailing comment; empty for a whole-line comment."""
+    if line.strip().startswith("#"):
+        return ""
+    return re.split(r"\s#", line, maxsplit=1)[0].rstrip()
+
+
+def yaml_indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def yaml_block(lines: list[str], key: str, indent: int) -> list[str]:
+    """The lines nested under `key:` at exactly `indent` spaces."""
+    for start, line in enumerate(lines):
+        code = yaml_code(line).strip()
+        if yaml_indent(line) == indent and (code == f"{key}:" or code.startswith(f"{key}: ")):
+            body = []
+            for nested in lines[start + 1 :]:
+                if yaml_code(nested) and yaml_indent(nested) <= indent:
+                    break
+                body.append(nested)
+            return body
+    raise AssertionError(f"no {key!r} at indent {indent}")
+
+
+def yaml_keys(lines: list[str], indent: int) -> set[str]:
+    return {yaml_code(line).strip().split(":")[0] for line in lines if yaml_code(line) and yaml_indent(line) == indent}
+
+
+def yaml_values(lines: list[str], indent: int) -> dict[str, str]:
+    """`key: value` pairs at exactly `indent` spaces; a key that opens a block maps to ""."""
+    pairs = {}
+    for line in lines:
+        code = yaml_code(line)
+        if code and yaml_indent(line) == indent:
+            key, _, value = code.strip().partition(":")
+            pairs[key] = value.strip()
+    return pairs

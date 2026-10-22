@@ -21,6 +21,8 @@ htmlcov/
 .env
 .env.*
 !.env.example
+# Real hostnames and other private deploy notes (deploy/RUNBOOK.md)
+deploy/local/
 
 # Runtime data
 /data/

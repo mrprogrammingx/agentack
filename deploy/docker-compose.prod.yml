@@ -1,0 +1,41 @@
+# AgentPages production override: used together with ../docker-compose.yml, never alone.
+# COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml in /opt/agentpages/.env
+# makes plain `docker compose ...` in /opt/agentpages use both files (deploy/RUNBOOK.md).
+# Nothing is published on the host: the internet reaches the services only through the
+# Cloudflare Tunnel run by the cloudflared service below. TLS ends at Cloudflare.
+#
+# WARNING: `docker compose config` prints the interpolated tunnel token. Review it only as
+# `TUNNEL_TOKEN=dummy docker compose config`, and never paste real config output anywhere.
+# Needs Compose 2.26+ (as the base file does), which understands the !reset tag.
+
+services:
+  api:
+    ports: !reset [] # Drops the base file's 127.0.0.1:8000 publish: no host port at all; cloudflared reaches api:8000 on agentpages_net.
+
+  sites:
+    ports: !reset [] # Drops the base file's 127.0.0.1:8001 publish: no host port at all; cloudflared reaches sites:8001 on agentpages_net.
+
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:?set CLOUDFLARED_VERSION in .env to a pinned release tag} # Pinned release tag from .env, never latest; compose refuses to start without it.
+    command: ["tunnel", "--no-autoupdate", "run"] # Remotely managed tunnel: routes live in the Cloudflare dashboard; the image's own updater stays off, updates are a new pinned tag.
+    environment: # Explicit settings only, no env_file: nothing else from .env reaches this container.
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env} # The tunnel's connector token; compose refuses to start without it. Secret: never commit, never print.
+    networks: [agentpages_net] # Only the AgentPages network, where api:8000 and sites:8001 resolve; never another app's network.
+    depends_on: # Start the tunnel only once both origins answer their health checks.
+      api:
+        condition: service_healthy # api's healthcheck (base file) hits /v1/healthz inside the container.
+      sites:
+        condition: service_healthy # sites' healthcheck (base file) hits /healthz inside the container.
+    restart: unless-stopped # Reconnects after a crash or a reboot, like api and sites.
+    init: true # Docker: tini as PID 1 reaps zombies and forwards signals to cloudflared.
+    read_only: true # Hardening: immutable root filesystem; a token-run connector writes no files. If it won't start, remove only this line (RUNBOOK).
+    cap_drop: [ALL] # Hardening: outbound connections to Cloudflare need no Linux capabilities.
+    security_opt: [no-new-privileges:true] # Hardening: the process can never gain privileges via setuid.
+    mem_limit: 128m # Hardening: bounds memory for a connector that only proxies requests.
+    memswap_limit: 128m # Hardening: equal to mem_limit, so no swap on top of it.
+    pids_limit: 64 # Hardening: bounds processes and threads, stops fork bombs.
+    logging: # Hardening: bounded logs, 3 files of 10 MB, as in the base file.
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

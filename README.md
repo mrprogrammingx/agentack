@@ -167,6 +167,13 @@ uv run --group agent python examples/claude_agent.py "a landing page for a tiny 
 It runs at most 10 turns with `max_tokens` 4096 on `claude-sonnet-5-5` (override with
 `ANTHROPIC_MODEL`). Expected cost: well under $1 per run.
 
+## Deploying
+
+[deploy/RUNBOOK.md](deploy/RUNBOOK.md) describes an optional deployment behind a
+Cloudflare Tunnel: no host ports are published and TLS ends at Cloudflare. The production
+Compose override, an env template and a read-only server baseline script are in `deploy/`.
+The live demo URL is given in the submission message.
+
 ## Security model
 
 The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
@@ -191,10 +198,13 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-577 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
-API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17, boundaries
-12, recovery 11, leaks 7, flow 5, concurrency 5, compose file 4, dashboard logic 1. Every
-test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps.
+591 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
+API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17, production
+compose and deploy files 14, boundaries 12, recovery 11, leaks 7, flow 5, concurrency 5,
+compose file 4, dashboard logic 1. Every test gets its own temporary data dir; nothing
+binds a port, uses the network, or sleeps. One test reads a local, gitignored file
+(`deploy/local/private-terms.txt`) and is skipped on a fresh clone, so a fresh clone (with
+`node` on PATH) reports 590 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
 `app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 68 checks of
@@ -212,7 +222,8 @@ no npm packages) and is skipped without it. To run it on its own:
 - uvicorn has no header or body read timeout, so a slow client can hold a connection
   open. Any public deploy needs a reverse proxy with read timeouts in front (Cloudflare
   Tunnel, or nginx `client_header_timeout` / `client_body_timeout` of 10s). Locally both
-  services bind 127.0.0.1.
+  services bind 127.0.0.1. In the Cloudflare Tunnel deployment (`deploy/`), the Cloudflare
+  edge terminates client connections in front of it.
 - Validating a 5 MiB upload costs about 50 MiB of memory, so a burst of concurrent
   maximum-size uploads can exceed the 256 MiB container limit. Docker then restarts the
   container, and the atomic writes plus startup recovery keep the data consistent.

@@ -1,0 +1,242 @@
+"""The shared UI module and the sites server's HTML error pages."""
+
+import pathlib
+import re
+import subprocess
+import sys
+
+import pytest
+from helpers import SECURITY_HEADERS, asgi_get, create_site, offsite_references, parse_page
+
+from app.storage.layout import Layout
+from app.ui import FAVICON_HREF, LOGO_SVG, UI_CSS, render_page
+from app.ui.pages import SITES_404, SITES_405, SITES_500
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+HTML = "text/html; charset=utf-8"
+
+
+def assert_sites_headers(headers):
+    for name, value in SECURITY_HEADERS.items():
+        assert headers.get(name) == value, name
+    assert "set-cookie" not in headers
+
+
+@pytest.fixture
+def slug(api, make_key):
+    return create_site(api, make_key(), **{"index.html": "<h1>hi</h1>", "sub/index.html": "sub"})["slug"]
+
+
+# Every kind of miss gets the same static 404 page.
+
+MISSES = [
+    "/nope",
+    "/favicon.ico",
+    "/dashboard",
+    "/ui.css",
+    "/s/",
+    "/s/NOT-A-SLUG/",
+    "/s/aaaaaaaaaaaaaaaa/",
+    "/s/aaaaaaaaaaaaaaaa/index.html",
+    "/s/{slug}/missing.html",
+    "/s/{slug}/.hidden.html",
+    "/s/{slug}/sub",
+    "/s/{slug}/file.exe",
+    "/s/{slug}/%2e%2e/%2e%2e/agentpages.db",
+    "/s/{slug}/sub%2findex.html",
+    "/s/{slug}/sub%5Cindex.html",
+    "/s/{slug}/index.html%00",
+    "/s/{slug}//index.html",
+    "/s%2F{slug}/",
+]
+
+
+@pytest.mark.parametrize("raw", MISSES)
+def test_every_miss_is_the_same_html_404(sites, slug, raw):
+    r = asgi_get(sites.app, raw.format(slug=slug))
+    assert r.status == 404
+    assert r.headers["content-type"] == HTML
+    assert r.body == SITES_404
+    assert_sites_headers(r.headers)
+
+
+def test_404_page_content():
+    page = SITES_404.decode()
+    assert "<h1>Page not found</h1>" in page
+    assert ">404<" in page
+    assert '<meta name="robots" content="noindex">' in page
+    assert '<a class="button" href="/">Go to AgentPages home</a>' in page
+    assert "trailing slash" in page
+    assert "<script" not in page
+
+
+NEEDLES = ["<script>alert(1)</script>", "é漢字", "reflect-me-4c1f", "y" * 3000]
+
+
+@pytest.mark.parametrize("needle", NEEDLES)
+@pytest.mark.parametrize("where", ["path", "site path", "query", "header"])
+def test_404_never_reflects_the_request(sites, slug, needle, where):
+    from urllib.parse import quote
+
+    encoded = quote(needle, safe="")
+    raw, headers = {
+        "path": (f"/{encoded}", {}),
+        "site path": (f"/s/{slug}/{encoded}.html", {}),
+        "query": (f"/s/{slug}/missing.html?q={encoded}", {}),
+        "header": (f"/s/{slug}/missing.html", {"X-Probe": encoded, "Referer": encoded}),
+    }[where]
+    r = asgi_get(sites.app, raw, headers=headers)
+    assert r.status == 404
+    assert r.body == SITES_404
+    for text in (needle, encoded, "alert(1)", "reflect-me"):
+        assert text.encode() not in r.body
+
+
+def test_nul_and_encoded_nul_are_not_reflected(sites, slug):
+    for raw in (f"/s/{slug}/a%00b.html", "/%00reflect-me-4c1f"):
+        r = asgi_get(sites.app, raw)
+        assert (r.status, r.body) == (404, SITES_404)
+        assert b"%00" not in r.body and b"\x00" not in r.body
+
+
+@pytest.mark.parametrize("raw", ["/s/{slug}/missing.html", "/nope", "/s/{slug}/", "/healthz"])
+def test_head_has_get_headers_and_no_body(sites, slug, raw):
+    url = raw.format(slug=slug)
+    get, head = asgi_get(sites.app, url), asgi_get(sites.app, url, method="HEAD")
+    assert head.status == get.status
+    assert head.body == b""
+    assert get.body != b""
+    assert head.headers == get.headers
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "PATCH", "OPTIONS"])
+def test_405_is_an_html_page_with_allow(sites, slug, method):
+    r = asgi_get(sites.app, f"/s/{slug}/", method=method)
+    assert r.status == 405
+    assert r.headers["allow"] == "GET, HEAD"
+    assert r.headers["content-type"] == HTML
+    assert r.body == SITES_405
+    assert b"<h1>Method not allowed</h1>" in r.body
+    assert_sites_headers(r.headers)
+
+
+def test_500_page_carries_the_headers(sites, slug, monkeypatch):
+    def boom(self, value):
+        raise RuntimeError("boom /private/secret.py")
+
+    monkeypatch.setattr(Layout, "read_slug", boom)
+    for method in ("GET", "HEAD"):
+        r = asgi_get(sites.app, f"/s/{slug}/", method=method)
+        assert r.status == 500
+        assert r.headers["content-type"] == HTML
+        assert_sites_headers(r.headers)
+        assert r.body == (SITES_500 if method == "GET" else b"")
+    assert b"boom" not in SITES_500 and b"/private" not in SITES_500
+
+
+def test_healthz_and_redirect_unchanged(sites, slug):
+    r = asgi_get(sites.app, "/healthz")
+    assert (r.status, r.headers["content-type"], r.body) == (200, "application/json", b'{"status":"ok"}')
+    r = asgi_get(sites.app, f"/s/{slug}?x=1")
+    assert (r.status, r.headers["location"], r.body) == (308, f"/s/{slug}/", b"")
+    assert_sites_headers(r.headers)
+
+
+def test_pages_need_no_disk_reads_per_request(sites, slug, monkeypatch):
+    def no_disk(*args, **kwargs):
+        raise AssertionError("the UI read a file during a request")
+
+    monkeypatch.setattr(pathlib.Path, "read_text", no_disk)
+    monkeypatch.setattr(pathlib.Path, "read_bytes", no_disk)
+    assert asgi_get(sites.app, "/nope").body == SITES_404
+    assert asgi_get(sites.app, "/s/x/", method="POST").body == SITES_405
+
+
+def test_sites_server_never_imports_the_db_or_the_api():
+    code = (
+        "import sys, app.sites.main\n"
+        "bad = sorted(m for m in sys.modules if m in ('sqlite3', '_sqlite3') "
+        "or m == 'app.storage.db' or m == 'app.api' or m.startswith('app.api.'))\n"
+        "print(bad)\n"
+        "sys.exit(1 if bad else 0)\n"
+    )
+    p = subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stdout + p.stderr
+
+
+# Every page is self-contained and well-formed.
+
+
+@pytest.mark.parametrize("page", [SITES_404, SITES_405, SITES_500], ids=["404", "405", "500"])
+def test_error_pages_are_self_contained(page):
+    text = page.decode()
+    assert offsite_references(text) == []
+    parts = parse_page(text)
+    names = [tag for tag, _ in parts.tags]
+    assert names.count("main") == 1 and names.count("h1") == 1
+    assert parts.scripts == []
+    assert ('html', {'lang': 'en'}) in parts.tags
+    assert ("meta", {"charset": "utf-8"}) in parts.tags
+    assert ("meta", {"name": "viewport", "content": "width=device-width, initial-scale=1"}) in parts.tags
+    assert ("link", {"rel": "icon", "href": FAVICON_HREF}) in parts.tags
+    assert parts.styles == [f"\n{UI_CSS}"]
+
+
+def test_render_page():
+    inline = render_page("<Hi & bye>", "<p>x</p>", "inline")
+    assert "<title>&lt;Hi &amp; bye&gt; · AgentPages</title>" in inline
+    assert "<style>" in inline and 'href="/ui.css"' not in inline
+    assert LOGO_SVG in inline
+    linked = render_page("T", "<p>x</p>", "link", scripts=("/dashboard.js",))
+    assert '<link rel="stylesheet" href="/ui.css">' in linked and "<style" not in linked
+    assert '<script src="/dashboard.js" defer></script>' in linked
+    assert 'name="robots"' not in linked
+    assert 'name="robots" content="noindex"' in render_page("T", "", "link", noindex=True)
+    with pytest.raises(ValueError):
+        render_page("T", "", "external")
+
+
+def test_stylesheet_is_self_contained_and_accessible():
+    assert re.search(r"@import|url\(", UI_CSS, flags=re.I) is None
+    assert "color-scheme: light dark" in UI_CSS
+    assert "prefers-color-scheme: dark" in UI_CSS
+    assert "prefers-reduced-motion: reduce" in UI_CSS
+    assert ":focus-visible" in UI_CSS
+    assert "max-width: 42rem" in UI_CSS
+    assert "font-size: 1rem" in UI_CSS
+
+
+def _tokens(block: str) -> dict[str, str]:
+    return dict(re.findall(r"--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;", block))
+
+
+def _contrast(a: str, b: str) -> float:
+    def luminance(hex_color):
+        channels = [int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+TEXT_PAIRS = [
+    ("text", "bg"), ("text", "surface"), ("text", "code-bg"), ("muted", "bg"), ("muted", "surface"),
+    ("link", "bg"), ("link", "surface"), ("on-accent", "accent"), ("on-danger", "danger"),
+    ("danger", "bg"), ("danger", "surface"), ("success", "bg"), ("success", "surface"),
+]
+UI_PAIRS = [("border-strong", "bg"), ("focus", "bg"), ("focus", "surface"), ("accent", "bg")]
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_colour_tokens_meet_wcag_aa(mode):
+    light_block = UI_CSS.split("@media (prefers-color-scheme: dark)")[0]
+    dark_block = UI_CSS.split("@media (prefers-color-scheme: dark)")[1].split("}")[0]
+    tokens = _tokens(light_block)
+    if mode == "dark":
+        tokens = {**tokens, **_tokens(dark_block)}
+        assert len(_tokens(dark_block)) >= 12
+    for a, b in TEXT_PAIRS:
+        assert _contrast(tokens[a], tokens[b]) >= 4.5, (mode, a, b)
+    for a, b in UI_PAIRS:
+        assert _contrast(tokens[a], tokens[b]) >= 3.0, (mode, a, b)

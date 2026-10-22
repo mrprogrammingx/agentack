@@ -16,13 +16,14 @@ from email.utils import formatdate, parsedate
 
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
-from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.staticfiles import NotModifiedResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings, get_settings
 from app.storage import mime, paths
 from app.storage.layout import SLUG_RE, Layout
+from app.ui.pages import SITES_404, SITES_405, SITES_500
 
 logger = logging.getLogger("agentpages.sites")
 
@@ -33,11 +34,13 @@ SECURITY_HEADERS = {
     "Cache-Control": "no-cache",
 }
 _ENCODED_SEPARATORS = (b"%2f", b"%5c", b"%00")
+_HTML = "text/html; charset=utf-8"
 
 
 def _not_found() -> Response:
-    # The same body for every kind of miss, so nothing can be learned from it.
-    return PlainTextResponse("Not Found", status_code=404)
+    # One static page for every kind of miss: nothing about the request is reflected,
+    # so nothing can be learned from it.
+    return Response(SITES_404, status_code=404, media_type=_HTML)
 
 
 class OpenFileResponse(Response):
@@ -119,9 +122,7 @@ class SitesApp:
 
     async def respond(self, scope: Scope) -> Response:
         if scope["method"] not in ("GET", "HEAD"):
-            return PlainTextResponse(
-                "Method Not Allowed", status_code=405, headers={"Allow": "GET, HEAD"}
-            )
+            return Response(SITES_405, status_code=405, media_type=_HTML, headers={"Allow": "GET, HEAD"})
         path: str = scope["path"]
         if path == "/healthz":
             return JSONResponse({"status": "ok"})
@@ -189,7 +190,8 @@ class SitesApp:
 
 class SecurityHeadersMiddleware:
     """Outermost wrapper: adds the security headers to every response, strips any
-    Set-Cookie, and turns an unhandled error into a 500 that carries the headers too."""
+    Set-Cookie, sends HEAD responses without a body (headers unchanged), and turns an
+    unhandled error into a 500 page that carries the headers too."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -200,6 +202,7 @@ class SecurityHeadersMiddleware:
             return
 
         started = False
+        head = scope.get("method") == "HEAD"
 
         async def send_with_headers(message: Message) -> None:
             nonlocal started
@@ -209,6 +212,8 @@ class SecurityHeadersMiddleware:
                 del headers["set-cookie"]
                 for name, value in SECURITY_HEADERS.items():
                     headers[name] = value
+            elif head and message["type"] == "http.response.body" and message.get("body"):
+                message = {**message, "body": b""}
             await send(message)
 
         try:
@@ -217,7 +222,7 @@ class SecurityHeadersMiddleware:
             logger.exception("unhandled error on %s %s", scope.get("method"), scope.get("path"))
             if started:
                 raise
-            response = PlainTextResponse("Internal Server Error", status_code=500)
+            response = Response(SITES_500, status_code=500, media_type=_HTML)
             await response(scope, receive, send_with_headers)
 
 

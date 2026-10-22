@@ -6,6 +6,8 @@ import asyncio
 import base64
 import contextlib
 import io
+import re
+from html.parser import HTMLParser
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
@@ -61,6 +63,76 @@ def run_cli(*args: str) -> tuple[int, str, str]:
         except SystemExit as exc:
             code = exc.code if isinstance(exc.code, int) else 1
     return code, out.getvalue(), err.getvalue()
+
+
+class PageParts(NamedTuple):
+    tags: list[tuple[str, dict[str, str | None]]]  # every start tag with its attributes
+    styles: list[str]  # contents of each <style>
+    scripts: list[tuple[dict[str, str | None], str]]  # (attributes, inline text) of each <script>
+
+
+class _PageParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts = PageParts([], [], [])
+        self._open: tuple[str, dict] | None = None
+        self._buffer: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        self.parts.tags.append((tag, attributes))
+        if tag in ("style", "script"):
+            self._open, self._buffer = (tag, attributes), []
+
+    def handle_startendtag(self, tag, attrs):
+        self.parts.tags.append((tag, dict(attrs)))
+
+    def handle_endtag(self, tag):
+        if self._open and self._open[0] == tag:
+            text = "".join(self._buffer)
+            if tag == "style":
+                self.parts.styles.append(text)
+            else:
+                self.parts.scripts.append((self._open[1], text))
+            self._open = None
+
+    def handle_data(self, data):
+        if self._open:
+            self._buffer.append(data)
+
+
+def parse_page(text: str) -> PageParts:
+    parser = _PageParser()
+    parser.feed(text)
+    parser.close()
+    return parser.parts
+
+
+def same_origin_or_data(url: str | None) -> bool:
+    """A reference the page may load: a same-origin path ("/x", not "//host") or data:."""
+    return bool(url) and ((url.startswith("/") and not url.startswith("//")) or url.startswith("data:"))
+
+
+def offsite_references(text: str) -> list[str]:
+    """Every <script src>, <link href>, <img src>, CSS url() or @import that is not
+    same-origin or data:, across the page and its <style> blocks."""
+    parts = parse_page(text)
+    bad = []
+    for tag, attrs in parts.tags:
+        for name in {"script": ("src",), "link": ("href",), "img": ("src", "srcset"), "source": ("src", "srcset")}.get(tag, ()):
+            if name in attrs and not same_origin_or_data(attrs[name]):
+                bad.append(f"<{tag} {name}={attrs[name]!r}>")
+    for css in parts.styles:
+        bad += css_offsite_references(css)
+    return bad
+
+
+def css_offsite_references(css: str) -> list[str]:
+    bad = [f"@import {m}" for m in re.findall(r"@import[^;]*", css, flags=re.I)]
+    for target in re.findall(r"url\(\s*['\"]?([^'\")]*)", css, flags=re.I):
+        if not same_origin_or_data(target):
+            bad.append(f"url({target})")
+    return bad
 
 
 class AsgiResponse(NamedTuple):

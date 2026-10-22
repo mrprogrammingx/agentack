@@ -25,7 +25,7 @@
 #   HEALTH_TIMEOUT             default 30: seconds to wait for each service's health check
 #                              to return HTTP 200 (retried every second)
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd -- "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/.."
 
 CREATE_KEY_CMD="${CREATE_KEY_CMD:-docker compose exec -T api agentpages create-key --name demo}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-30}"
@@ -66,7 +66,7 @@ req() {
 env_file_value() {
   local line value
   [[ -f .env ]] || return 0
-  line=$(grep -E "^$1=" .env | tail -n 1) || true
+  line=$(grep -E "^$1=" .env 2>/dev/null | tail -n 1) || true
   [[ -n $line ]] || return 0
   value=${line#*=}
   value=${value%$'\r'}

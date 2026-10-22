@@ -31,9 +31,11 @@ or FAIL for each check. On exit it deletes the demo site and revokes the demo ke
 The services listen on 127.0.0.1:8000 (API) and 127.0.0.1:8001 (sites). To change the
 ports, edit only `.env`: set the host ports `AGENTPAGES_API_PORT` / `AGENTPAGES_SITES_PORT`
 and the matching `AGENTPAGES_API_BASE_URL` / `AGENTPAGES_SITES_BASE_URL`. `docker compose`
-reads the same `.env` for the host ports and for the sites URL the API returns, and
-`demo.sh` picks up both base URLs from it. An exported `AGENTPAGES_*_BASE_URL` overrides
-the file.
+reads the same `.env` for the host ports and for the base URLs both servers use to build
+their links and examples (and the site URLs the API returns), and `demo.sh` picks up both
+base URLs from it and checks that both home pages show its API base URL. After changing
+`.env`, run `docker compose up -d` again so the containers get the new values. An exported
+`AGENTPAGES_*_BASE_URL` overrides the file.
 
 Without Docker (Python 3.12 and [uv](https://docs.astral.sh/uv/)), run `make api` and
 `make sites` in two terminals, then the demo:
@@ -115,7 +117,9 @@ Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
 ## Web pages
 
 Both servers have a few pages, in one shared style that follows the visitor's light or
-dark setting. Nothing loads from another origin: no CDN, no web fonts.
+dark setting. Nothing loads from another origin: no CDN, no web fonts. The URLs in this
+table use the default ports (8000 for the API, 8001 for sites); if you set other ports in
+`.env`, replace them with yours.
 
 | URL | What it is |
 |---|---|
@@ -187,10 +191,10 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-573 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
+577 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
 API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17, boundaries
-12, recovery 11, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every test gets its own
-temporary data dir; nothing binds a port, uses the network, or sleeps.
+12, recovery 11, leaks 7, flow 5, concurrency 5, compose file 4, dashboard logic 1. Every
+test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
 `app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 68 checks of

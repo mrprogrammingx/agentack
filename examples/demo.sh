@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AgentPages end-to-end demo: health, web pages, key, publish, serve, list, update,
-# negative checks, delete. Every check (27 in all) prints PASS or FAIL, and the script stops
+# negative checks, delete. Every check (29 in all) prints PASS or FAIL, and the script stops
 # at the first FAIL. On exit, success or not, it deletes the demo site and revokes the demo
 # key.
 #
@@ -147,6 +147,11 @@ body_has() {
   [[ $(<"$WORK/body") == *"$1"* ]]
 }
 
+# html_escape TEXT: TEXT as the pages write it (Python's html.escape).
+html_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g' -e "s/'/\&#x27;/g"
+}
+
 header_has() {
   grep -qi "^$1" "$WORK/headers"
 }
@@ -197,7 +202,7 @@ cleanup() {
 }
 
 main() {
-  local code out url slug create_cmd
+  local code out url slug create_cmd api_html
   WORK=$(mktemp -d "${TMPDIR:-/tmp}/agentpages-demo.XXXXXX")
   trap cleanup EXIT
 
@@ -222,6 +227,20 @@ main() {
     pass "sites / is an HTML page"
   else
     fail "sites / is an HTML page (HTTP $code)"
+  fi
+  # Both home pages show the API base URL the servers were started with; these two checks
+  # catch a server whose AGENTPAGES_API_BASE_URL differs from the one this script uses.
+  api_html=$(html_escape "$API")
+  if body_has "href=\"$api_html/dashboard\""; then
+    pass "sites / links to the dashboard at $API/dashboard"
+  else
+    fail "sites / links to the dashboard at $API/dashboard (the sites server has another AGENTPAGES_API_BASE_URL; after changing .env, run docker compose up -d again)"
+  fi
+  code=$(req GET "$API/")
+  if [[ $code == 200 ]] && body_has "Base URL: <code>$api_html</code>"; then
+    pass "API / shows the base URL $API"
+  else
+    fail "API / shows the base URL $API (HTTP $code; the API server may have another AGENTPAGES_API_BASE_URL)"
   fi
   code=$(req GET "$SITES/s/aaaaaaaaaaaaaaaa/missing.html")
   if [[ $code == 404 ]] && header_has "content-type: text/html"; then

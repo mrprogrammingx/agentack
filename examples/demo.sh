@@ -12,11 +12,14 @@
 #   CREATE_KEY_CMD             default "docker compose exec -T api agentpages create-key --name demo"
 #                              The revoke command is the same command with "create-key ..."
 #                              replaced by "revoke-key <id>".
+#   HEALTH_TIMEOUT             default 30: seconds to wait for each service's health check
+#                              to return HTTP 200 (retried every second)
 set -euo pipefail
 
 API="${AGENTPAGES_API_BASE_URL:-http://localhost:8000}"
 SITES="${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}"
 CREATE_KEY_CMD="${CREATE_KEY_CMD:-docker compose exec -T api agentpages create-key --name demo}"
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-30}"
 
 WORK=""
 KEY=""
@@ -45,6 +48,24 @@ req() {
   local method=$1 url=$2
   shift 2
   curl -sS -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' -X "$method" "$@" "$url"
+}
+
+# wait_healthy URL LABEL: retry every second until URL returns HTTP 200, or FAIL after
+# HEALTH_TIMEOUT seconds.
+wait_healthy() {
+  local url=$1 label=$2 code deadline
+  deadline=$((SECONDS + HEALTH_TIMEOUT))
+  while :; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$url") || code=000
+    if [[ $code == 200 ]]; then
+      pass "$label"
+      return 0
+    fi
+    if ((SECONDS >= deadline)); then
+      fail "$label: no HTTP 200 from $url within ${HEALTH_TIMEOUT}s (last status: $code). Check: docker compose ps / docker compose logs"
+    fi
+    sleep 1
+  done
 }
 
 # json_str FIELD / json_num FIELD: the first "FIELD" value in the last response body.
@@ -127,12 +148,11 @@ main() {
 
   read -r -a create_cmd <<<"$CREATE_KEY_CMD"
   revoke_cmd_from "${create_cmd[@]}" || fail "CREATE_KEY_CMD must contain 'create-key': $CREATE_KEY_CMD"
+  [[ $HEALTH_TIMEOUT =~ ^[0-9]+$ ]] || fail "HEALTH_TIMEOUT must be a whole number of seconds: $HEALTH_TIMEOUT"
 
   echo "== 1. health"
-  code=$(req GET "$API/v1/healthz") || fail "API reachable at $API"
-  expect "API /v1/healthz" 200 "$code"
-  code=$(req GET "$SITES/healthz") || fail "sites server reachable at $SITES"
-  expect "sites /healthz" 200 "$code"
+  wait_healthy "$API/v1/healthz" "API /v1/healthz"
+  wait_healthy "$SITES/healthz" "sites /healthz"
 
   echo "== 2. create a key"
   out=$("${create_cmd[@]}" 2>&1) || fail "create a key with: $CREATE_KEY_CMD"

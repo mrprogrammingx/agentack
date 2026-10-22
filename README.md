@@ -187,8 +187,8 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-572 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
-API pages and headers 43, auth 39, ownership 35, dashboard assets 22, CLI 17, boundaries
+573 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
+API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17, boundaries
 12, recovery 11, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every test gets its own
 temporary data dir; nothing binds a port, uses the network, or sleeps.
 

@@ -138,6 +138,16 @@ def test_home_page_content(api):
     assert "<script" not in text
 
 
+def test_endpoint_table_keeps_method_and_path_on_one_line(api):
+    text = api.get("/").text
+    assert '<div class="table-wrap"><table class="endpoints">' in text
+    css = UI_CSS_BYTES.decode()
+    rule = css.split(".endpoints td:nth-child(-n + 2),\n.endpoints td:nth-child(-n + 2) code {", 1)[1].split("}", 1)[0]
+    assert "white-space: nowrap;" in rule
+    assert "overflow-wrap: normal;" in rule
+    assert ".table-wrap {\n  margin: 0 0 1rem;\n  overflow-x: auto;\n}" in css
+
+
 def test_pages_need_no_disk_reads_per_request(api, monkeypatch):
     def no_disk(*args, **kwargs):
         raise AssertionError("a page read a file during a request")

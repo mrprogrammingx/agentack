@@ -112,7 +112,7 @@ def api_landing(
         "<p>There is no sign-up: an operator creates keys with "
         "<code>agentpages create-key --name &lt;label&gt;</code>.</p>\n"
         "<h2>Endpoints</h2>\n"
-        '<div class="table-wrap"><table>\n'
+        '<div class="table-wrap"><table class="endpoints">\n'
         '<thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">What it does</th></tr></thead>\n'
         f"<tbody>\n{table}\n</tbody>\n"
         "</table></div>\n"

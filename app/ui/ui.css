@@ -267,6 +267,13 @@ th {
   font-weight: 600;
 }
 
+/* Method and path stay whole on narrow screens; .table-wrap scrolls instead. */
+.endpoints td:nth-child(-n + 2),
+.endpoints td:nth-child(-n + 2) code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
 .card {
   margin: 0 0 1rem;
   padding: 1rem;

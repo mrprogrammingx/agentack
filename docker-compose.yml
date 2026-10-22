@@ -28,6 +28,9 @@ services:
     command: ["uvicorn", "--factory", "app.api.main:create_app", "--host", "0.0.0.0", "--port", "8000"]
     environment: # DESIGN.md: explicit settings only, no env_file, so nothing else from .env reaches the container.
       AGENTPAGES_DATA_DIR: /data
+      # Public base URLs (not secrets) from .env: site URLs in API responses, and the links
+      # and examples on the home pages.
+      AGENTPAGES_API_BASE_URL: ${AGENTPAGES_API_BASE_URL:-http://localhost:8000}
       AGENTPAGES_SITES_BASE_URL: ${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}
     volumes:
       - agentpages_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
@@ -44,8 +47,13 @@ services:
     <<: *service
     pull_policy: never # Uses the image api builds; never look for agentpages:local in a registry.
     command: ["uvicorn", "--factory", "app.sites.main:create_app", "--host", "0.0.0.0", "--port", "8001"]
-    environment: # DESIGN.md: the sites server gets its data dir and nothing else (no keys, no ANTHROPIC_API_KEY).
+    # DESIGN.md: the sites server gets its data dir and the two public base URLs (not
+    # secrets) for the links and examples on its home page, and nothing else: no keys, no
+    # ANTHROPIC_API_KEY, no env_file, and no DB mount.
+    environment:
       AGENTPAGES_DATA_DIR: /data
+      AGENTPAGES_API_BASE_URL: ${AGENTPAGES_API_BASE_URL:-http://localhost:8000}
+      AGENTPAGES_SITES_BASE_URL: ${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}
     volumes: # DESIGN.md overview: only data/sites and data/slugs, read-only; agentpages.db is never mounted here.
       - type: volume
         source: agentpages_data

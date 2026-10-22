@@ -338,6 +338,13 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 - If the DB is lost, the sites on disk stay live (their slug and `current` files are
   intact) but can't be managed through the API. Orphans are never cleaned up
   automatically; an operator restores the DB or removes them by hand.
+- uvicorn has no header or body read timeout, so a client that trickles bytes (or sends
+  nothing at all) can hold a connection open indefinitely. Deployments MUST put a proxy
+  with read timeouts in front (Cloudflare Tunnel, or nginx `client_header_timeout` and
+  `client_body_timeout` of 10s). Locally both services bind 127.0.0.1.
+- Restoring an older DB backup makes startup recovery point each site's `current` at
+  the backup's version. If that version folder was already deleted, the site returns
+  404 until its next PUT.
 
 ## Out of scope for now
 

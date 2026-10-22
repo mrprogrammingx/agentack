@@ -1,0 +1,16 @@
+.git
+.venv
+data
+.env
+.env.*
+!.env.example
+.claude
+__pycache__
+**/__pycache__
+.uv-cache
+.pytest_cache
+tests
+docs
+*.pyc
+**/*.pyc
+**/.DS_Store

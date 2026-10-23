@@ -13,6 +13,12 @@ the server.
                                                          never the DB; CSP sandbox on every response
 ```
 
+## How it works in 12 seconds
+
+<img src="docs/images/how-it-works.webp" width="720" alt="Animated clip: the AgentPages title over screenshot cards in 3D, then close-ups of the sites home with its curl example, the dashboard sign-in key field, Publish a folder above two sites, the sample site's address strip, and the sandbox lab's All 5 promises hold line, before pulling back to the title">
+
+What AgentPages is, signing in with an API key, publishing a folder, the live address and the sandbox ([MP4 version](docs/images/how-it-works.mp4)).
+
 ## Screenshots
 
 These screenshots come from a local run of this code on the default ports with scratch

@@ -17,7 +17,8 @@ UI_CSS_BYTES: bytes = UI_CSS.encode("utf-8")
 DASHBOARD_JS_BYTES: bytes = (_HERE / "dashboard.js").read_bytes()
 
 # The logo mark: a rounded square with a chevron. Colours come from the page's CSS
-# variables (.logo-bg / .logo-fg), so it follows light and dark mode.
+# variables (.logo-bg / .logo-fg), so it follows light and dark mode; the stylesheet
+# draws the chevron once on load unless reduced motion is asked for.
 LOGO_SVG = (
     '<svg class="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">'
     '<rect class="logo-bg" width="32" height="32" rx="8"/>'
@@ -29,8 +30,8 @@ LOGO_SVG = (
 # browsers never request /favicon.ico.
 _FAVICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
-    '<rect width="32" height="32" rx="8" fill="#0861c9"/>'
-    '<path d="M12.5 9l7 7-7 7" fill="none" stroke="#ffffff" stroke-width="3.2" '
+    '<rect width="32" height="32" rx="8" fill="#c2410c"/>'
+    '<path d="M12.5 9l7 7-7 7" fill="none" stroke="#fbf6ec" stroke-width="3.2" '
     'stroke-linecap="round" stroke-linejoin="round"/>'
     "</svg>"
 )

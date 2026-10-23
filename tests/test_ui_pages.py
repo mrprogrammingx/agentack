@@ -210,6 +210,10 @@ def _tokens(block: str) -> dict[str, str]:
     return dict(re.findall(r"--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;", block))
 
 
+def _rgb(hex_color: str) -> list[int]:
+    return [int(hex_color[i : i + 2], 16) for i in (1, 3, 5)]
+
+
 def _contrast(a: str, b: str) -> float:
     def luminance(hex_color):
         channels = [int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -224,8 +228,17 @@ TEXT_PAIRS = [
     ("text", "bg"), ("text", "surface"), ("text", "code-bg"), ("muted", "bg"), ("muted", "surface"),
     ("link", "bg"), ("link", "surface"), ("on-accent", "accent"), ("on-danger", "danger"),
     ("danger", "bg"), ("danger", "surface"), ("success", "bg"), ("success", "surface"),
+    ("on-accent", "accent-hover"), ("muted", "code-bg"), ("link", "code-bg"), ("badge-text", "badge-bg"),
+    ("get-text", "get-bg"), ("post-text", "post-bg"), ("put-text", "put-bg"), ("delete-text", "delete-bg"),
+    ("get-text", "surface"), ("post-text", "surface"), ("put-text", "surface"),
+    ("text", "info-bg"), ("link", "info-bg"), ("text", "danger-bg"), ("danger", "danger-bg"),
+    ("hero-ink", "hero-base"), ("hero-muted", "hero-base"),
+    ("term-text", "term-bg"), ("term-muted", "term-bg"), ("term-ok", "term-bg"), ("term-prompt", "term-bg"),
 ]
-UI_PAIRS = [("border-strong", "bg"), ("focus", "bg"), ("focus", "surface"), ("accent", "bg")]
+UI_PAIRS = [
+    ("border-strong", "bg"), ("focus", "bg"), ("focus", "surface"), ("accent", "bg"),
+    ("border-strong", "surface"), ("accent", "surface"), ("term-caret", "term-bg"),
+]
 
 
 @pytest.mark.parametrize("mode", ["light", "dark"])
@@ -240,6 +253,41 @@ def test_colour_tokens_meet_wcag_aa(mode):
         assert _contrast(tokens[a], tokens[b]) >= 4.5, (mode, a, b)
     for a, b in UI_PAIRS:
         assert _contrast(tokens[a], tokens[b]) >= 3.0, (mode, a, b)
+
+
+def test_hero_text_stays_aa_where_the_aurora_is_brightest():
+    # Every aurora blob at full strength over the hero's lightest base colour, in order.
+    tokens = _tokens(UI_CSS.split("@media (prefers-color-scheme: dark)")[0])
+    hero = UI_CSS.split("\n.hero {", 1)[1].split("}", 1)[0]
+    base = max([tokens["hero-base"], *re.findall(r"#[0-9a-fA-F]{6}", hero)], key=lambda h: sum(_rgb(h)))
+    colour = _rgb(base)
+    layers = "".join(re.findall(r"\n\.hero::(?:before|after) \{([^}]*)\}", UI_CSS))
+    blobs = re.findall(r"rgba\((\d+), (\d+), (\d+), ([\d.]+)\)", layers)
+    assert len(blobs) >= 4
+    for *rgb, alpha in blobs:
+        colour = [round(float(alpha) * int(c) + (1 - float(alpha)) * b) for c, b in zip(rgb, colour)]
+    brightest = "#" + "".join(f"{c:02x}" for c in colour)
+    for ink in ("hero-ink", "hero-muted"):
+        assert _contrast(tokens[ink], brightest) >= 4.5, (ink, brightest)
+
+
+def _block(css: str, header: str) -> str:
+    """The whole at-rule that starts with header, up to its matching brace."""
+    start = css.index(header)
+    depth = 0
+    for i in range(css.index("{", start), len(css)):
+        depth += {"{": 1, "}": -1}.get(css[i], 0)
+        if depth == 0:
+            return css[start : i + 1]
+    raise AssertionError(f"unclosed {header}")
+
+
+def test_all_motion_waits_for_no_preference():
+    calm = UI_CSS.replace(_block(UI_CSS, "@media (prefers-reduced-motion: no-preference)"), "")
+    reduce = _block(calm, "@media (prefers-reduced-motion: reduce)")
+    assert "animation: none !important;" in reduce and "transition: none !important;" in reduce
+    calm = calm.replace(reduce, "")
+    assert re.search(r"\b(animation|transition|will-change|scroll-behavior)[\w-]*\s*:", calm) is None
 
 
 # Landing pages.

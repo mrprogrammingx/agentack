@@ -114,8 +114,8 @@ html {
 body {
   margin: 0;
   background:
-    radial-gradient(60rem 32rem at 0% -8rem, var(--wash-a), transparent 70%),
-    radial-gradient(54rem 30rem at 100% 0%, var(--wash-b), transparent 70%),
+    radial-gradient(60rem 32rem at 0% -8rem, var(--wash-a), transparent 70%) no-repeat,
+    radial-gradient(54rem 30rem at 100% 0%, var(--wash-b), transparent 70%) no-repeat,
     var(--bg);
   color: var(--text);
   font-family: var(--font);
@@ -621,6 +621,7 @@ details ul {
 }
 
 .duo > .card {
+  min-width: 0;
   margin: 0;
 }
 
@@ -735,7 +736,8 @@ td {
 }
 
 .method-post,
-.step:nth-child(1) .tile-icon {
+.step:nth-child(1) .tile-icon,
+.publish-card .tile-icon {
   background: var(--post-bg);
   color: var(--post-text);
 }
@@ -971,6 +973,7 @@ td {
 .site-list > li {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   margin: 0;
 }
 
@@ -1272,6 +1275,12 @@ td {
   .site-list > .card:hover,
   .step:hover {
     transform: translateY(-3px);
+  }
+}
+
+@media (forced-colors: active) {
+  .t-line::after {
+    content: none;
   }
 }
 

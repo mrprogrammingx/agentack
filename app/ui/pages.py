@@ -286,16 +286,42 @@ def api_landing(
     return render_page("API", body, "link").encode("utf-8")
 
 
+ICON_KEY = _icon('<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5 19 9M14 9l2 2"/>')
+ICON_FOLDER = _icon(
+    '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.5h7.4A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13'
+    'A2.5 2.5 0 0 1 3 17.5z"/><path d="M12 16.5v-5M9.5 14 12 11.5 14.5 14"/>'
+)
+
+# The empty state: a seedling in a pot, waiting for a first site.
+_SEEDLING = (
+    '<svg class="art" viewBox="0 0 120 100" width="120" height="100" aria-hidden="true" focusable="false">'
+    '<ellipse class="art-shadow" cx="60" cy="92" rx="30" ry="4"/>'
+    '<path class="art-paper" d="M39 62h42l-5 26H44z"/>'
+    '<path class="art-fold" d="M34 52h52v10H34z"/>'
+    '<path class="art-line" d="M60 52V32"/>'
+    '<path class="art-cool" d="M60 40c-11 0-18-7-18-16 10 0 18 6 18 16zM60 32c0-11 7-18 18-18 0 10-7 18-18 18z"/>'
+    + _sparkle(92, 26, "warm")
+    + "</svg>"
+)
+
+
 def dashboard_page() -> bytes:
     """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline."""
     body = (
+        '<section class="hero hero-compact">\n'
+        '<div class="hero-copy">\n'
+        '<p class="eyebrow">Your sites</p>\n'
         "<h1>Dashboard</h1>\n"
-        '<p class="lead">Publish, update, open and delete the sites your API key owns.</p>\n'
+        '<p class="hero-lead">Publish, update, open and delete the sites your API key owns.</p>\n'
+        "</div>\n"
+        "</section>\n"
         '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
         'directly; see the <a href="/">API home page</a>.</p></noscript>\n'
         '<section id="signin" aria-labelledby="signin-title">\n'
+        '<form id="signin-form" class="card signin-card" novalidate>\n'
+        f'<span class="tile-icon">{ICON_KEY}</span>\n'
         '<h2 id="signin-title">Sign in</h2>\n'
-        '<form id="signin-form" class="card" novalidate>\n'
+        "<p>Welcome! Paste the API key an operator made for you. It starts with <code>ap_</code>.</p>\n"
         '<label for="api-key">API key</label>\n'
         '<input id="api-key" type="password" autocomplete="off" autocapitalize="off" '
         'spellcheck="false" aria-describedby="key-note">\n'
@@ -312,18 +338,21 @@ def dashboard_page() -> bytes:
         '<button type="button" id="refresh" class="secondary">Refresh</button>\n'
         '<button type="button" id="sign-out" class="secondary">Sign out</button>\n'
         "</div>\n"
-        '<div id="publish" class="card">\n'
-        "<h3>Publish a new site</h3>\n"
+        '<div id="publish" class="publish-card">\n'
+        f'<span class="tile-icon">{ICON_FOLDER}</span>\n'
+        "<h3>Publish a folder</h3>\n"
+        '<p class="hint">Pick a folder on your computer and it becomes a new site. It needs an '
+        "<code>index.html</code> at its top level; hidden files and files with other extensions are "
+        "skipped.</p>\n"
         '<label for="publish-folder">Choose a folder</label>\n'
         '<input id="publish-folder" type="file" webkitdirectory multiple>\n'
-        '<p class="hint">The folder needs an <code>index.html</code> at its top level. Hidden '
-        "files and files with other extensions are skipped.</p>\n"
         '<div id="publish-summary"></div>\n'
         '<button type="button" id="publish-button" disabled>Publish</button>\n'
         '<p id="publish-result" class="status"></p>\n'
         "</div>\n"
-        '<p id="empty" class="muted" hidden>No sites yet. Publish one above, or with '
-        '<code>POST /v1/sites</code>; the <a href="/">API home page</a> shows how.</p>\n'
+        f'<p id="empty" class="empty" hidden>{_SEEDLING}<strong>No sites yet.</strong> '
+        "<span>Publish a folder above, or send <code>POST /v1/sites</code>; the "
+        '<a href="/">API home page</a> shows how.</span></p>\n'
         '<ul id="site-list" class="site-list" aria-labelledby="sites-title"></ul>\n'
         "</section>"
     )

@@ -124,6 +124,16 @@ def test_page_inputs_are_the_key_and_a_labelled_folder_picker(page):
     assert ("button", {"type": "button", "id": "publish-button", "disabled": None}) in tags
 
 
+def test_page_presents_a_sign_in_card_a_publish_card_and_an_empty_state(page):
+    tags = parse_page(page).tags
+    assert ("form", {"id": "signin-form", "class": "card signin-card", "novalidate": None}) in tags
+    assert ("div", {"id": "publish", "class": "publish-card"}) in tags
+    assert ("p", {"id": "empty", "class": "empty", "hidden": None}) in tags
+    assert all(attrs.get("aria-hidden") == "true" for tag, attrs in tags if tag == "svg")
+    # The picker is a plain folder chooser: nothing may promise drag and drop.
+    assert "drag" not in page.lower() and "drop" not in page.lower()
+
+
 def test_script_mirrors_the_upload_limits(served_js):
     for snippet in (
         "const MAX_FILES = 100;",

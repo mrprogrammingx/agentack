@@ -226,9 +226,13 @@
 
     const meta = document.createElement("p");
     meta.className = "meta";
+    const version = document.createElement("span");
+    version.className = "badge";
+    version.textContent = "Version " + String(site.version);
     meta.append(
-      "Version " + String(site.version) + " · ",
-      timeNode("created", site.created_at),
+      version,
+      " ",
+      timeNode("Created", site.created_at),
       " · ",
       timeNode("updated", site.updated_at),
     );

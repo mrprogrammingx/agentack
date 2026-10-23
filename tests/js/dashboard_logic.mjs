@@ -202,6 +202,8 @@ async function signInListCopyDelete() {
   check("status counts the sites", $("status").textContent === "You have 3 sites.");
   check("three rows, slugs shown as text", items.length === 3 && items[1].querySelector("h3").textContent === SITES[1].slug);
   check("no element is created from a hostile slug", ![...page.root.walk()].some((n) => n.tagName === "IMG"));
+  const badge = items[0].querySelector("span.badge");
+  check("each row shows its version as a badge", badge !== null && badge.textContent === "Version 2" && items[0].children[1].className === "meta");
   const open = items[0].querySelector("a");
   check("the Open link points at the site's URL", open !== null && open.getAttribute("href") === SITES[0].url);
   check("[d] the Open link opens a new tab with rel noopener and noreferrer", opensSafely(open), describeLink(open));

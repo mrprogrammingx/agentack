@@ -44,6 +44,7 @@
   --term-ok: #6fe3b4;
   --term-prompt: #ff9a6b;
   --term-caret: #ffb38a;
+  --art-glow: #fde7da;
   --wash-a: rgba(194, 65, 12, 0.07);
   --wash-b: rgba(11, 106, 112, 0.07);
   --shadow-sm: 0 1px 2px rgba(41, 28, 10, 0.06), 0 6px 16px -8px rgba(41, 28, 10, 0.12);
@@ -90,6 +91,7 @@
     --info-border: #24504f;
     --danger-bg: #33151a;
     --danger-border: #6b2a2f;
+    --art-glow: #221d42;
     --wash-a: rgba(124, 92, 255, 0.14);
     --wash-b: rgba(20, 184, 166, 0.1);
     --shadow-sm: 0 8px 20px -10px rgba(0, 0, 0, 0.6);
@@ -141,7 +143,6 @@ main {
   padding-bottom: 4rem;
 }
 
-/* Brand: the logo mark draws itself once (see the motion section). */
 .brand {
   display: inline-flex;
   align-items: center;
@@ -334,6 +335,7 @@ button.danger:not(:disabled):hover {
 button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+  box-shadow: none;
 }
 
 .card,
@@ -506,7 +508,6 @@ details ul {
   font-size: clamp(2.25rem, 1.6rem + 2.6vw, 3.25rem);
 }
 
-/* On phones the hero runs edge to edge. */
 @media (max-width: 40rem) {
   .hero {
     margin-left: calc(-1 * var(--gutter));
@@ -596,8 +597,11 @@ details ul {
 
 .section,
 .duo {
+  margin: 0 0 clamp(2.5rem, 6vw, 3.5rem);
+}
+
+.section {
   max-width: 56rem;
-  margin: 0 auto clamp(2.5rem, 6vw, 3.5rem);
 }
 
 .section > h2:first-child,
@@ -760,7 +764,12 @@ td {
 
   .endpoints th,
   .endpoints td {
-    padding: 0.65rem 0.5rem;
+    padding: 0.6rem 0.35rem;
+  }
+
+  .endpoints td:nth-child(2) code {
+    padding: 0;
+    background: none;
   }
 
   .method {
@@ -869,7 +878,7 @@ td {
 }
 
 .art-glow {
-  fill: var(--post-bg);
+  fill: var(--art-glow);
 }
 
 .art-paper,
@@ -948,7 +957,7 @@ td {
 }
 
 .toolbar h2 {
-  flex: 1 1 auto;
+  flex: 1 1 12rem;
   margin: 0;
 }
 

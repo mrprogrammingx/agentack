@@ -33,10 +33,10 @@ publish_folder = _load_script()
 # The sample site.
 
 
-def test_sample_payload_has_five_files_and_the_server_accepts_it():
+def test_sample_payload_has_seven_files_and_the_server_accepts_it():
     payload, skipped = publish_folder.build_payload(SAMPLE)
     assert skipped == []
-    assert len(payload["files"]) == 5
+    assert len(payload["files"]) == 7
     accepted = parse_upload(json.dumps(payload).encode("utf-8"))  # raises ApiError if refused
     assert sorted(f.path for f in accepted) == sorted(f["path"] for f in payload["files"])
 

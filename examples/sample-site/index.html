@@ -35,9 +35,9 @@
         <div class="hero-copy">
         <p class="eyebrow">You are looking at a published site</p>
         <h1>Published by one HTTP request<span class="dot" aria-hidden="true"></span></h1>
-        <p class="lead">Every byte of this page (HTML, CSS, JavaScript, SVG) travelled as JSON through <code>POST /v1/sites</code>. Poke around. This page is built to teach you how AgentPages behaves.</p>
+        <p class="lead">Every byte of this page (HTML, CSS, JavaScript, SVG, WebP) travelled as JSON through <code>POST /v1/sites</code>. Poke around. This page is built to teach you how AgentPages behaves.</p>
         <ul class="chips" aria-label="What this page contains">
-          <li class="chip">5 files</li>
+          <li class="chip">7 files</li>
           <li class="chip">no build step</li>
           <li class="chip">no external requests</li>
           <li class="chip">sandboxed on purpose</li>
@@ -61,6 +61,20 @@
         </div>
       </div>
     </div>
+
+    <section id="watch" aria-labelledby="watch-title">
+      <div class="wrap">
+        <p class="kicker">In 12 seconds</p>
+        <h2 id="watch-title">Watch it work.</h2>
+        <figure class="clip">
+          <picture>
+            <source media="(prefers-reduced-motion: reduce)" srcset="how-it-works-poster.webp">
+            <img src="how-it-works.webp" width="720" height="302" alt="Animated clip: the AgentPages title over screenshot cards in 3D, then close-ups of signing in with an API key, publishing a folder, a site's address and the sandbox lab, before pulling back to the title">
+          </picture>
+          <figcaption>Sign in with an API key, publish a folder, get your own address, stay sandboxed.</figcaption>
+        </figure>
+      </div>
+    </section>
 
     <section id="lab" aria-labelledby="lab-title">
       <div class="wrap">

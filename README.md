@@ -198,7 +198,7 @@ travels in a header, and the clipboard API and password managers behave better t
 
 ## Try the sample site
 
-`examples/sample-site/` is a five-file site (two pages, CSS, JavaScript and an SVG) that
+`examples/sample-site/` is a seven-file site (two pages, CSS, JavaScript, an SVG and two WebP images) that
 checks the sandbox live and explains the rules. Publish it in any of three ways:
 
 - **Dashboard:** open `<api-base-url>/dashboard`, sign in, and choose the

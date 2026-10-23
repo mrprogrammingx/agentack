@@ -79,7 +79,7 @@ code { font-size: 0.9em; background: var(--accent-soft); padding: 0.1em 0.4em; b
 .address code { background: transparent; color: var(--accent-text); padding: 0; overflow-wrap: anywhere; }
 .dim { color: var(--code-dim); }
 
-/* Hero art: the five files you publish, fanned out like cards */
+/* Hero art: the page's main files, fanned out like cards */
 .stack { position: relative; height: 24rem; width: 100%; max-width: 27rem; margin-left: auto; }
 .stack::before { content: ""; position: absolute; inset: 12% 8% 4%; border-radius: 50%; background: radial-gradient(closest-side, rgba(250, 190, 40, 0.28), transparent); filter: blur(8px); }
 .file { position: absolute; width: 14.5rem; padding: 0.85rem 1rem 1rem; border-radius: 0.9rem; border: 1px solid rgba(252, 211, 77, 0.38); background: linear-gradient(160deg, #272b30, #14161a 70%); box-shadow: var(--shadow), 0 0 0 1px rgba(255, 255, 255, 0.04) inset, 0 0 30px -12px rgba(252, 211, 77, 0.55); }
@@ -182,3 +182,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; justify-conte
 @media (forced-colors: active) {
   .btn.primary, .tabs [role="tab"][aria-selected="true"], .choice[aria-pressed="true"] { border-color: Highlight; }
 }
+
+/* Watch it work */
+.clip { margin: 1.25rem 0 0; }
+.clip img { display: block; width: 100%; max-width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); }
+.clip figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; }

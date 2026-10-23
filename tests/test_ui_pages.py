@@ -182,6 +182,31 @@ def test_error_pages_are_self_contained(page):
     assert parts.styles == [f"\n{UI_CSS}"]
 
 
+@pytest.mark.parametrize("page", [SITES_404, SITES_405, SITES_500], ids=["404", "405", "500"])
+def test_error_pages_have_decorative_art_and_a_way_home(page):
+    text = page.decode()
+    svgs = [attrs for tag, attrs in parse_page(text).tags if tag == "svg"]
+    assert len(svgs) >= 2  # the logo and the illustration
+    assert all(attrs.get("aria-hidden") == "true" and attrs.get("focusable") == "false" for attrs in svgs)
+    assert '<a class="button" href="/">Go to AgentPages home</a>' in text
+
+
+def test_home_pages_share_the_hero_terminal_and_steps(sites, api):
+    for text in (asgi_get(sites.app, "/").body.decode(), api.get("/").text):
+        tags = parse_page(text).tags
+        classes = [attrs.get("class") for _, attrs in tags]
+        assert {"hero", "hero-copy", "hero-actions", "term", "steps"} <= set(classes)
+        assert classes.count("step") == 3
+        assert text.count('<span class="t-line') == 4 and '<span class="caret"></span>' in text
+        assert all(attrs.get("aria-hidden") == "true" for tag, attrs in tags if tag == "svg")
+    home = asgi_get(sites.app, "/").body.decode()
+    assert '<a class="button" href="http://localhost:8000/dashboard">Open the dashboard</a>' in home
+    assert '<a class="button ghost" href="http://localhost:8000/">Read the API</a>' in home
+    api_home = api.get("/").text
+    assert '<a class="button ghost" href="#reference">Read the API</a>' in api_home
+    assert 'id="reference"' in api_home
+
+
 def test_render_page():
     inline = render_page("<Hi & bye>", "<p>x</p>", "inline")
     assert "<title>&lt;Hi &amp; bye&gt; · AgentPages</title>" in inline

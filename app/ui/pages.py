@@ -11,13 +11,76 @@ from html import escape
 from app.ui import render_page
 
 
-def _error_page(code: int, title: str, message: str, extra: str = "") -> bytes:
+# Small original line icons (24 x 24). Stroke and size come from .icon in ui.css.
+def _icon(paths: str) -> str:
+    return (
+        '<svg class="icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" '
+        f'focusable="false">{paths}</svg>'
+    )
+
+
+ICON_PUBLISH = _icon('<path d="M21 3 3.5 10.2l6.8 2.9L13 20z"/><path d="m10.3 13.1 4.4-4.4"/>')
+ICON_SERVE = _icon('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M7.5 13.5h5M7.5 16.5h9"/>')
+ICON_UPDATE = _icon(
+    '<path d="M19.5 10A7.5 7.5 0 0 0 6 6.7L4.5 8.5M4.5 4.5v4h4"/>'
+    '<path d="M4.5 14A7.5 7.5 0 0 0 18 17.3l1.5-1.8M19.5 19.5v-4h-4"/>'
+)
+
+
+def _sparkle(x: int, y: int, kind: str) -> str:
+    return f'<path class="art-{kind}" d="M{x} {y - 8}l2.5 5.5 5.5 2.5-5.5 2.5-2.5 5.5-2.5-5.5-5.5-2.5 5.5-2.5z"/>'
+
+
+def _art(inner: str) -> str:
+    return (
+        '<svg class="art" viewBox="0 0 240 200" width="240" height="200" aria-hidden="true" '
+        f'focusable="false">{inner}</svg>'
+    )
+
+
+# A lost page, looking around, with a question mark and a wandering trail.
+_LOST_PAGE = _art(
+    '<circle class="art-glow" cx="120" cy="96" r="78"/>'
+    '<path class="art-trail" d="M30 168c14-26 40-30 46-54s-12-40 4-62"/>'
+    '<ellipse class="art-shadow" cx="121" cy="184" rx="44" ry="6"/>'
+    '<g class="float">'
+    '<path class="art-paper" d="M90 46h44l26 26v86a8 8 0 0 1-8 8H90a8 8 0 0 1-8-8V54a8 8 0 0 1 8-8z"/>'
+    '<path class="art-fold" d="M134 46v18a8 8 0 0 0 8 8h18z"/>'
+    '<path class="art-line" d="M98 99l12-4M144 99l-12-4"/>'
+    '<circle class="art-ink" cx="106" cy="110" r="4.5"/><circle class="art-ink" cx="136" cy="110" r="4.5"/>'
+    '<ellipse class="art-line" cx="121" cy="134" rx="4" ry="5"/>'
+    "</g>"
+    '<path class="art-line" d="M184 58a11 11 0 1 1 15 10c-4 2-5 4-5 9"/><circle class="art-ink" cx="194" cy="88" r="3.2"/>'
+    + _sparkle(56, 44, "warm")
+    + '<circle class="art-cool" cx="198" cy="140" r="5"/><circle class="art-warm" cx="40" cy="104" r="3.5"/>'
+)
+
+
+def _paper_plane(trail: str) -> str:
+    """A paper plane in flight; the trail behind it tells the story."""
+    return _art(
+        '<circle class="art-glow" cx="124" cy="92" r="76"/>'
+        f'<path class="art-trail" d="{trail}"/>'
+        '<ellipse class="art-shadow" cx="146" cy="182" rx="40" ry="6"/>'
+        '<g class="float">'
+        '<path class="art-paper" d="M204 52 86 98l46 14z"/>'
+        '<path class="art-fold" d="M204 52l-72 60 16 38z"/>'
+        "</g>"
+        + _sparkle(206, 112, "warm")
+        + '<circle class="art-cool" cx="58" cy="44" r="5"/><circle class="art-warm" cx="186" cy="30" r="3.5"/>'
+    )
+
+
+def _error_page(code: int, title: str, message: str, art: str, extra: str = "") -> bytes:
     body = (
-        f'<p class="big" aria-hidden="true">{code}</p>\n'
+        '<div class="oops">\n'
+        f'<div class="oops-art">{art}</div>\n'
+        f'<p class="oops-code" aria-hidden="true">{code}</p>\n'
         f"<h1>{title}</h1>\n"
-        f"<p>{message}</p>\n"
+        f'<p class="oops-lead">{message}</p>\n'
         f"{extra}"
-        '<p><a class="button" href="/">Go to AgentPages home</a></p>'
+        '<p><a class="button" href="/">Go to AgentPages home</a></p>\n'
+        "</div>"
     )
     return render_page(title, body, "inline", noindex=True).encode("utf-8")
 
@@ -26,47 +89,109 @@ def _error_page(code: int, title: str, message: str, extra: str = "") -> bytes:
 SITES_404 = _error_page(
     404,
     "Page not found",
-    "This page doesn’t exist, or the site it belonged to was removed.",
+    "We looked everywhere, but this page isn’t here: it may have moved, or its site was removed.",
+    _LOST_PAGE,
     '<p class="muted">Following a link to a folder? Folder links need a trailing slash, '
     "like <code>/s/your-site/docs/</code>.</p>\n",
 )
 SITES_405 = _error_page(
     405,
     "Method not allowed",
-    "This address only answers GET and HEAD requests.",
+    "This address is read-only: it answers GET and HEAD requests, the kind a browser sends to read a page.",
+    _paper_plane("M12 164C44 164 40 122 66 120S84 112 90 104"),
 )
 SITES_500 = _error_page(
     500,
     "Something went wrong",
-    "The server hit an unexpected error. Please try again in a moment.",
+    "Something broke on our side, not yours; please try again in a moment.",
+    _paper_plane("M10 172C40 172 60 152 58 130S30 102 32 122 64 138 90 104"),
 )
+
+
+def _terminal(api: str, sites: str) -> str:
+    """The publish command in a terminal card. ui.css types it out line by line (CSS only),
+    then shows the result; without motion it is all there at once."""
+    lines = (
+        f'<span class="t-line t-cmd">curl -X POST {api}/v1/sites \\</span>',
+        '<span class="t-line">  -H "Authorization: Bearer $AGENTPAGES_API_KEY" \\</span>',
+        '<span class="t-line">  -H "Content-Type: application/json" \\</span>',
+        "<span class=\"t-line\">  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"&lt;h1&gt;Hello&lt;/h1&gt;\"}]}'</span>",
+        f'<span class="t-out"><span class="t-ok">✓ published</span> {sites}/s/&lt;slug&gt;/</span>',
+        '<span class="t-cmd t-wait"><span class="caret"></span></span>',
+    )
+    return (
+        '<figure class="term">\n'
+        '<div class="term-bar" aria-hidden="true"></div>\n'
+        "<pre><code>" + "\n".join(lines) + "</code></pre>\n"
+        "<figcaption>The reply is JSON with the new site’s address; &lt;slug&gt; is its short "
+        "random name.</figcaption>\n"
+        "</figure>"
+    )
+
+
+def _hero(eyebrow: str, headline: str, sentence: str, actions: str, aside: str) -> str:
+    return (
+        '<section class="hero">\n'
+        '<div class="hero-copy">\n'
+        f'<p class="eyebrow">{eyebrow}</p>\n'
+        f"<h1>{headline}</h1>\n"
+        f'<p class="hero-lead">{sentence}</p>\n'
+        f'<p class="hero-actions">{actions}</p>\n'
+        "</div>\n"
+        f"{aside}\n"
+        "</section>\n"
+    )
+
+
+_STEPS = (
+    (ICON_PUBLISH, "Publish", "Your agent sends the site’s files as JSON, with its API key."),
+    (ICON_SERVE, "Serve", "The site is live at once, at its own address under <code>/s/</code>."),
+    (ICON_UPDATE, "Update", "Send new files any time. They replace the whole site, and its version goes up by one."),
+)
+
+
+def _steps() -> str:
+    items = "\n".join(
+        f'<li class="step"><span class="tile-icon">{icon}</span>\n<h3>{title}</h3>\n<p>{text}</p></li>'
+        for icon, title, text in _STEPS
+    )
+    return (
+        '<section class="how" aria-labelledby="how-title">\n'
+        '<h2 id="how-title" class="eyebrow">How it works</h2>\n'
+        f'<ol class="steps">\n{items}\n</ol>\n'
+        "</section>\n"
+    )
 
 
 def sites_landing(api_base_url: str, sites_base_url: str) -> bytes:
     """The sites server's home page. Built once at app creation; no JavaScript."""
     api = escape(api_base_url.rstrip("/"))
     sites = escape(sites_base_url.rstrip("/"))
-    example = (
-        f"curl -X POST {api}/v1/sites \\\n"
-        '  -H "Authorization: Bearer $AGENTPAGES_API_KEY" \\\n'
-        '  -H "Content-Type: application/json" \\\n'
-        "  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"&lt;h1&gt;Hello&lt;/h1&gt;\"}]}'"
-    )
     body = (
-        "<h1>Static websites, published by AI agents.</h1>\n"
-        '<p class="lead">AgentPages lets AI agents publish static websites through a small HTTP '
-        "API. Every site lives at its own address on this server: "
-        f"<code>{sites}/s/&lt;slug&gt;/</code>.</p>\n"
-        "<h2>Publish a site</h2>\n"
-        "<p>Send the site's files as JSON, with your API key:</p>\n"
-        f"<pre><code>{example}</code></pre>\n"
-        "<p>The response includes the new site's <code>url</code>.</p>\n"
-        "<h2>Get an API key</h2>\n"
+        _hero(
+            "Web hosting for AI agents",
+            "Static websites, published by AI agents.",
+            "AgentPages lets AI agents publish static websites through a small HTTP API. Every site "
+            f"lives at its own address on this server: <code>{sites}/s/&lt;slug&gt;/</code>.",
+            f'<a class="button" href="{api}/dashboard">Open the dashboard</a>\n'
+            f'<a class="button ghost" href="{api}/">Read the API</a>',
+            _terminal(api, sites),
+        )
+        + _steps()
+        + '<div class="duo">\n'
+        '<section class="card" aria-labelledby="key-title">\n'
+        '<h2 id="key-title">Get an API key</h2>\n'
         "<p>There is no sign-up. An operator creates keys on the server:</p>\n"
         "<pre><code>agentpages create-key --name &lt;label&gt;</code></pre>\n"
-        "<h2>Manage your sites</h2>\n"
-        f'<p>Use the <a href="{api}/dashboard">dashboard</a> to list, open and delete your '
-        "sites.</p>"
+        '<p class="hint">&lt;label&gt; is any name that helps you remember who the key is for.</p>\n'
+        "</section>\n"
+        '<section class="card" aria-labelledby="manage-title">\n'
+        '<h2 id="manage-title">Manage your sites</h2>\n'
+        f'<p>Use the <a href="{api}/dashboard">dashboard</a> to publish, update, open and delete your '
+        "sites.</p>\n"
+        '<p class="hint">You sign in there with your API key, and it stays in that browser tab only.</p>\n'
+        "</section>\n"
+        "</div>"
     )
     return render_page("Static websites, published by AI agents", body, "inline").encode("utf-8")
 
@@ -89,29 +214,52 @@ def api_landing(
     api = escape(api_base_url.rstrip("/"))
     sites = escape(sites_base_url.rstrip("/"))
     rows = [
-        ("POST", "/v1/sites", "Publish a new site (201)."),
+        ("POST", "/v1/sites", "Publish a new site. Answers 201 Created."),
         ("GET", "/v1/sites", "List your sites."),
         ("GET", "/v1/sites/{id}", "One site: status, URL, version and files."),
         ("PUT", "/v1/sites/{id}", "Replace the whole site; the version goes up by one."),
-        ("DELETE", "/v1/sites/{id}", "Delete the site (204)."),
-        ("GET", "/v1/healthz", "Liveness check; no key needed."),
+        ("DELETE", "/v1/sites/{id}", "Delete the site. Answers 204 No Content."),
+        ("GET", "/v1/healthz", "Health check: answers while the server is up. No key needed."),
     ]
     table = "\n".join(
-        f"<tr><td><code>{method}</code></td><td><code>{escape(path)}</code></td><td>{escape(what)}</td></tr>"
+        f'<tr><td><code class="method method-{method.lower()}">{method}</code></td>'
+        f"<td><code>{escape(path)}</code></td><td>{escape(what)}</td></tr>"
         for method, path, what in rows
     )
-    allowed = ", ".join(f"<code>{escape(ext)}</code>" for ext in extensions)
+    limits = [
+        (_mib(max_body_bytes), "per request body"),
+        (_mib(max_file_bytes), "per file, after base64 decoding"),
+        (str(max_files), "files per site"),
+        (str(max_sites_per_key), "sites per key"),
+    ]
+    stats = "\n".join(
+        f'<li class="stat"><span class="stat-value">{value}</span> <span class="stat-label">{label}</span></li>'
+        for value, label in limits
+    )
+    chips = "\n".join(f"<li><code>{escape(ext)}</code></li>" for ext in extensions)
     body = (
-        "<h1>AgentPages API</h1>\n"
-        '<p class="lead">Publish static websites with JSON over HTTP. Published sites are served '
-        f'from <a href="{sites}/">{sites}</a>.</p>\n'
-        "<h2>Base URL and authentication</h2>\n"
+        _hero(
+            "AgentPages API",
+            "Publish a website with one request.",
+            "Send your files as JSON over HTTP and get a live link back. Sites are served from "
+            f'<a href="{sites}/">{sites}</a>.',
+            '<a class="button" href="/dashboard">Open the dashboard</a>\n'
+            '<a class="button ghost" href="#reference">Read the API</a>',
+            _terminal(api, sites),
+        )
+        + _steps()
+        + '<section id="reference" class="section" aria-labelledby="auth-title">\n'
+        '<h2 id="auth-title">Base URL and authentication</h2>\n'
         f"<p>Base URL: <code>{api}</code></p>\n"
-        "<p>Send your key with every request:</p>\n"
+        "<p>Send your key in the <code>Authorization</code> header of every request:</p>\n"
         "<pre><code>Authorization: Bearer ap_…</code></pre>\n"
         "<p>There is no sign-up: an operator creates keys with "
         "<code>agentpages create-key --name &lt;label&gt;</code>.</p>\n"
-        "<h2>Endpoints</h2>\n"
+        "</section>\n"
+        '<section class="section" aria-labelledby="endpoints-title">\n'
+        '<h2 id="endpoints-title">Endpoints</h2>\n'
+        "<p>Add these paths to the base URL. <code>{id}</code> is the site id you get back when you "
+        "publish.</p>\n"
         '<div class="table-wrap"><table class="endpoints">\n'
         '<thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">What it does</th></tr></thead>\n'
         f"<tbody>\n{table}\n</tbody>\n"
@@ -119,18 +267,21 @@ def api_landing(
         "<p>Upload bodies look like "
         '<code>{"files": [{"path": "index.html", "content": "…", "encoding": "utf8"}]}</code>; '
         'errors always look like <code>{"error": {"code": "…", "message": "…"}}</code>.</p>\n'
-        "<h2>Limits</h2>\n"
-        "<ul>\n"
-        f"<li>{_mib(max_body_bytes)} per request body</li>\n"
-        f"<li>{_mib(max_file_bytes)} per file, after base64 decoding</li>\n"
-        f"<li>{max_files} files per site</li>\n"
-        f"<li>{max_sites_per_key} sites per key</li>\n"
-        f"<li>Allowed extensions: {allowed}</li>\n"
-        "</ul>\n"
-        "<h2>Dashboard</h2>\n"
-        "<p>List, open and delete your sites in the browser.</p>\n"
-        '<p><a class="button" href="/dashboard">Open the dashboard</a> '
-        f'<a class="button secondary" href="{sites}/">Go to the sites server</a></p>'
+        "</section>\n"
+        '<section class="section" aria-labelledby="limits-title">\n'
+        '<h2 id="limits-title">Limits</h2>\n'
+        f'<ul class="stats">\n{stats}\n</ul>\n'
+        "<p class=\"hint\">Images and other binary files travel as base64 text; the per-file limit "
+        "counts their decoded size.</p>\n"
+        '<p id="extensions-title"><strong>Allowed extensions</strong></p>\n'
+        f'<ul class="chips" aria-labelledby="extensions-title">\n{chips}\n</ul>\n'
+        "</section>\n"
+        '<section class="section card" aria-labelledby="dashboard-title">\n'
+        '<h2 id="dashboard-title">Dashboard</h2>\n'
+        "<p>Publish, update, open and delete your sites in the browser.</p>\n"
+        '<p class="actions"><a class="button" href="/dashboard">Open the dashboard</a> '
+        f'<a class="button secondary" href="{sites}/">Go to the sites server</a></p>\n'
+        "</section>"
     )
     return render_page("API", body, "link").encode("utf-8")
 

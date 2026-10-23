@@ -1,6 +1,7 @@
 """The API server's fixed HTML routes: exact headers, HEAD, JSON errors, and no change to /v1."""
 
 import pathlib
+import re
 
 import pytest
 from helpers import asgi_get, auth, offsite_references, parse_page
@@ -122,15 +123,21 @@ def test_stylesheet_body(api):
     assert api.get("/ui.css").content == UI_CSS_BYTES
 
 
+def _visible_text(html: str) -> str:
+    """The page's text with tags removed and whitespace collapsed, as a reader sees it."""
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
+
+
 def test_home_page_content(api):
     text = api.get("/").text
     assert "<code>http://localhost:8000</code>" in text
     assert "Authorization: Bearer ap_…" in text
     for method, path in [("POST", "/v1/sites"), ("GET", "/v1/sites"), ("GET", "/v1/sites/{id}"),
                          ("PUT", "/v1/sites/{id}"), ("DELETE", "/v1/sites/{id}")]:
-        assert f"<tr><td><code>{method}</code></td><td><code>{path}</code></td>" in text
+        pill = f'<code class="method method-{method.lower()}">{method}</code>'
+        assert f"<tr><td>{pill}</td><td><code>{path}</code></td>" in text
     for limit in ("5 MiB per request body", "1 MiB per file", "100 files per site", "10 sites per key"):
-        assert limit in text
+        assert limit in _visible_text(text)
     for ext in ("html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"):
         assert f"<code>{ext}</code>" in text
     assert 'href="/dashboard"' in text

@@ -13,6 +13,39 @@ the server.
                                                          never the DB; CSP sandbox on every response
 ```
 
+## Screenshots
+
+These screenshots come from a local run of this code on the default ports with scratch
+data; times are UTC.
+
+<img src="docs/images/01-sites-home.webp" width="720" alt="Sites home page with the AgentPages headline, a curl command that publishes a site, and cards for publishing, serving and updating">
+
+Sites home (`http://localhost:8001/`): what AgentPages is, and a curl example for publishing.
+
+<img src="docs/images/02-api-reference.webp" width="720" alt="API reference page showing the base URL, the Authorization header, a table of endpoints and the upload limits">
+
+API reference page (`http://localhost:8000/`): endpoints, authentication and limits.
+
+<img src="docs/images/03-dashboard-sign-in.webp" width="720" alt="Dashboard sign-in card with an API key field and an unticked box labelled Keep this key in this tab until I close it">
+
+Dashboard sign-in. The key stays in this tab's memory; the box keeps it for the tab only.
+
+<img src="docs/images/04-dashboard-sites.webp" width="720" alt="Dashboard listing two sites, each with Open, Copy URL, Update from folder and Delete buttons, below a Publish a folder card">
+
+Dashboard with two published sites: open, copy URL, update from a folder, delete, publish a folder.
+
+<img src="docs/images/05-sample-site.webp" width="720" alt="Dark sample site headed Published by one HTTP request, showing its five files and its address under /s/">
+
+The sample site (`examples/sample-site`) after publishing it through the API.
+
+<img src="docs/images/06-sandbox-lab.webp" width="720" alt="Sandbox lab with five result cards: opaque origin, localStorage, cookies and fetch blocked, JavaScript allowed">
+
+The sample site's sandbox lab, five checks run live in the browser.
+
+<img src="docs/images/07-dashboard-phone-dark.webp" width="260" alt="Dashboard on a narrow phone screen in dark mode, listing two sites">
+
+The dashboard on a phone, dark mode.
+
 ## Quickstart
 
 Requires Docker Engine 26+ and Compose 2.26+ (the sites container mounts volume subpaths).

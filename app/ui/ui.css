@@ -379,6 +379,28 @@ input[type="file"] {
   font: inherit;
 }
 
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.check-row input[type="checkbox"] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.check-row label {
+  margin: 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 input[type="file"]::file-selector-button {
   min-height: 2.5rem;
   margin-right: 0.75rem;

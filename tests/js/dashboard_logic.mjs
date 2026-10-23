@@ -11,7 +11,10 @@
 //       no referrer;
 //   [d] links to sites open in a new tab with rel="noopener noreferrer";
 //   [e] a sign-in that can't be verified keeps no key.
-// Each scenario runs the script on a fresh page.
+// The "remember" checks cover the opt-in box: sessionStorage only, under one name, cleared
+// on sign-out, on any 401 and on untick; localStorage is never touched.
+// Each scenario runs the script on a fresh page; a reload is a fresh page that is handed
+// the previous page's sessionStorage.
 import fs from "node:fs";
 import vm from "node:vm";
 import { createEnvironment, makeFetch, pick, fakeFile, sizedFile } from "./fake_dom.mjs";
@@ -62,13 +65,47 @@ async function settle() {
   for (let i = 0; i < 20; i++) await tick();
 }
 
-// Every request from every page, for the checks that cover all of them.
+// Every request from every page, and every touch of localStorage, for the checks that
+// cover all of them.
 const allCalls = [];
+const localStorageTouches = [];
 
-// A fresh page with the dashboard script running in it.
-function boot() {
+function watched(storage) {
+  return new Proxy(storage, {
+    get(target, name) {
+      localStorageTouches.push(`get ${String(name)}`);
+      return Reflect.get(target, name);
+    },
+    set(target, name, value) {
+      localStorageTouches.push(`set ${String(name)}`);
+      return Reflect.set(target, name, value);
+    },
+  });
+}
+
+// Storage the browser refuses to use (blocked site data, some private modes).
+const refusingStorage = {
+  items: new Map(),
+  getItem() {
+    throw new Error("SecurityError: storage is disabled");
+  },
+  setItem() {
+    throw new Error("QuotaExceededError");
+  },
+  removeItem() {
+    throw new Error("SecurityError: storage is disabled");
+  },
+};
+
+// A fresh page with the dashboard script running in it. options.sessionStorage carries a
+// tab's storage over a reload; options.replies are queued before the script runs, for the
+// request it makes on load; options.storageAccessThrows makes reading the sessionStorage
+// global itself throw.
+function boot(options = {}) {
   const env = createEnvironment();
+  if (options.sessionStorage) env.sessionStorage = options.sessionStorage;
   const net = makeFetch();
+  net.replies.push(...(options.replies || []));
   const clipboard = {
     mode: "ok",
     copied: null,
@@ -82,18 +119,27 @@ function boot() {
     allCalls.push({ url, options });
     return net.fetch(url, options);
   }
-  vm.runInNewContext(SCRIPT, {
+  const context = {
     document: env.document,
     fetch,
     navigator,
-    localStorage: env.localStorage,
-    sessionStorage: env.sessionStorage,
+    localStorage: watched(env.localStorage),
     URL,
     TextDecoder,
     TextEncoder,
     btoa,
     encodeURIComponent,
-  });
+  };
+  if (options.storageAccessThrows) {
+    Object.defineProperty(context, "sessionStorage", {
+      get() {
+        throw new Error("SecurityError: access is denied");
+      },
+    });
+  } else {
+    context.sessionStorage = env.sessionStorage;
+  }
+  vm.runInNewContext(SCRIPT, context);
   const page = { ...env, calls: net.calls, clipboard, navigator };
   page.reply = (...replies) => net.replies.push(...replies);
   page.signIn = async (key) => {
@@ -101,11 +147,16 @@ function boot() {
     await env.$("signin-form").fire("submit");
     await settle();
   };
+  page.setRemember = async (checked) => {
+    env.$("remember").checked = checked;
+    await env.$("remember").fire("change");
+  };
   return page;
 }
 
-// Every place on the page where the key shows up.
-function keyLeaks(page, key) {
+// Every place on the page where the key shows up. With sessionStorageAllowed, the one place
+// the box is meant to put it is left out.
+function keyLeaks(page, key, { sessionStorageAllowed = false } = {}) {
   const places = [];
   for (const node of page.root.walk()) {
     const where = node.id ? `#${node.id}` : `<${node.tagName.toLowerCase()}>`;
@@ -121,7 +172,9 @@ function keyLeaks(page, key) {
   for (const [name, value] of Object.entries(page.document)) {
     if (typeof value === "string" && value.includes(key)) places.push(`document.${name}`);
   }
-  for (const [label, storage] of [["localStorage", page.localStorage], ["sessionStorage", page.sessionStorage]]) {
+  const stores = [["localStorage", page.localStorage]];
+  if (!sessionStorageAllowed) stores.push(["sessionStorage", page.sessionStorage]);
+  for (const [label, storage] of stores) {
     for (const [k, v] of storage.items) {
       if (k.includes(key) || v.includes(key)) places.push(label);
     }
@@ -498,6 +551,149 @@ async function unverifiedSignIn(what, reply, message) {
   );
 }
 
+// Remembering the key in this tab
+
+const stored = (page) => [...page.sessionStorage.items];
+const signedIn = (page) => !page.$("sites").hidden && page.$("signin").hidden;
+
+async function rememberIsOptIn() {
+  const page = boot();
+  const { $ } = page;
+  check("remember: the box starts unticked", $("remember").checked === false);
+  page.reply({ status: 200, body: { sites: SITES } });
+  await page.signIn(KEY);
+  check(
+    "remember: sign-in without the box leaves sessionStorage and localStorage empty",
+    signedIn(page) && page.sessionStorage.items.size === 0 && page.localStorage.items.size === 0,
+    { session: stored(page), local: [...page.localStorage.items] },
+  );
+}
+
+async function rememberAcrossAReload() {
+  const page = boot();
+  const { $ } = page;
+  await page.setRemember(true);
+  page.reply({ status: 200, body: { sites: SITES } });
+  await page.signIn(KEY);
+  const items = stored(page);
+  check(
+    "remember: with the box ticked the key is stored in sessionStorage under exactly one name",
+    signedIn(page) && items.length === 1 && items[0][1] === KEY && !items[0][0].includes(KEY),
+    items,
+  );
+  check("remember: the key input is still cleared after sign-in", $("api-key").value === "");
+  const leaks = keyLeaks(page, KEY, { sessionStorageAllowed: true });
+  check("[b] with the box ticked the key is still in no element, title, cookie or localStorage", leaks.length === 0, "key found in: " + leaks.join(", "));
+
+  const reloaded = boot({ sessionStorage: page.sessionStorage, replies: [{ status: 200, body: { sites: SITES } }] });
+  await settle();
+  check(
+    "remember: a fresh page with that sessionStorage signs in by itself with one list call",
+    reloaded.calls.length === 1 &&
+      reloaded.calls[0].url === "/v1/sites" &&
+      reloaded.calls[0].options.method === "GET" &&
+      reloaded.calls[0].options.headers.Authorization === "Bearer " + KEY &&
+      signedIn(reloaded) &&
+      reloaded.$("status").textContent === "You have 3 sites.",
+    { calls: reloaded.calls.length, status: reloaded.$("status").textContent, error: reloaded.$("error").textContent },
+  );
+  check(
+    "remember: after the restore the box is ticked and focus is on the list heading",
+    reloaded.$("remember").checked === true && reloaded.document.activeElement === reloaded.$("sites-title"),
+  );
+  check("remember: the restore keeps the key stored", stored(reloaded).length === 1);
+
+  await reloaded.$("sign-out").fire("click");
+  await settle();
+  check(
+    "remember: sign-out clears sessionStorage",
+    reloaded.sessionStorage.items.size === 0 && reloaded.$("status").textContent === "Signed out.",
+  );
+  const again = boot({ sessionStorage: reloaded.sessionStorage });
+  await settle();
+  check("remember: after sign-out a reload sends nothing and shows the sign-in form", again.calls.length === 0 && !again.$("signin").hidden);
+}
+
+async function rememberedKeyRevoked() {
+  const session = createEnvironment().sessionStorage;
+  const first = boot({ sessionStorage: session });
+  await first.setRemember(true);
+  first.reply({ status: 200, body: { sites: [] } });
+  await first.signIn(KEY);
+  const name = stored(first)[0] && stored(first)[0][0];
+
+  const page = boot({ sessionStorage: session, replies: [UNAUTHORIZED] });
+  await settle();
+  check(
+    "remember: 401 on restore clears storage and shows the invalid-key message",
+    page.calls.length === 1 &&
+      session.items.size === 0 &&
+      page.$("error").textContent === INVALID_KEY &&
+      !page.$("signin").hidden &&
+      page.document.activeElement === page.$("api-key"),
+    { stored: stored(page), error: page.$("error").textContent },
+  );
+
+  // A 401 later on, from Refresh, clears it too.
+  session.setItem(name, KEY);
+  const later = boot({ sessionStorage: session, replies: [{ status: 200, body: { sites: [] } }] });
+  await settle();
+  later.reply(UNAUTHORIZED);
+  await later.$("refresh").fire("click");
+  await settle();
+  check("remember: a 401 on any later call clears storage", signedIn(later) === false && session.items.size === 0);
+
+  // Something that isn't a key is dropped without a request.
+  session.setItem(name, "not-a-key");
+  const odd = boot({ sessionStorage: session });
+  await settle();
+  check("remember: a stored value that isn't a key sends nothing and is removed", odd.calls.length === 0 && session.items.size === 0);
+}
+
+async function rememberUntick() {
+  const session = createEnvironment().sessionStorage;
+  const first = boot({ sessionStorage: session });
+  await first.setRemember(true);
+  first.reply({ status: 200, body: { sites: [] } });
+  await first.signIn(KEY);
+
+  // The API can't be reached on reload: still signed out, the key is kept for a retry.
+  const page = boot({ sessionStorage: session, replies: ["network"] });
+  await settle();
+  check(
+    "remember: a network failure on restore stays signed out and keeps the stored key",
+    page.$("error").textContent === UNREACHABLE && !signedIn(page) && session.items.size === 1 && page.$("remember").checked,
+  );
+  await page.setRemember(false);
+  check("remember: unticking the box clears sessionStorage", session.items.size === 0);
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(KEY);
+  check("remember: signing in with the box unticked stores nothing", signedIn(page) && session.items.size === 0);
+}
+
+async function rememberWithRefusingStorage(what, options) {
+  const page = boot(options);
+  const { $ } = page;
+  check(`remember: with ${what} the page loads and sends nothing`, page.calls.length === 0 && !$("signin").hidden && $("error").textContent === "");
+  await page.setRemember(true);
+  page.reply({ status: 200, body: { sites: SITES } });
+  await page.signIn(KEY);
+  check(
+    `remember: with ${what} sign-in still works with the box ticked`,
+    signedIn(page) && page.document.activeElement === $("sites-title") && $("status").textContent === "You have 3 sites.",
+    { status: $("status").textContent, error: $("error").textContent },
+  );
+  page.reply({ status: 200, body: { sites: [] } });
+  await $("refresh").fire("click");
+  await settle();
+  await $("sign-out").fire("click");
+  await settle();
+  check(
+    `remember: with ${what} Refresh and sign-out still work`,
+    page.calls.length === 2 && page.calls[1].options.headers.Authorization === "Bearer " + KEY && $("status").textContent === "Signed out." && !signedIn(page),
+  );
+}
+
 const SCENARIOS = [
   ["sign in, list, copy, delete", signInListCopyDelete],
   ["publish and update from folders", publishAndUpdateFromFolders],
@@ -506,6 +702,12 @@ const SCENARIOS = [
     "unverified sign-in: HTTP 500",
     () => unverifiedSignIn("a 500", { status: 500, body: { error: { code: "internal_error", message: "internal error" } } }, "internal error"),
   ],
+  ["remember: opt-in", rememberIsOptIn],
+  ["remember: across a reload", rememberAcrossAReload],
+  ["remember: revoked key", rememberedKeyRevoked],
+  ["remember: untick", rememberUntick],
+  ["remember: storage that throws", () => rememberWithRefusingStorage("a sessionStorage that throws", { sessionStorage: refusingStorage })],
+  ["remember: storage access that throws", () => rememberWithRefusingStorage("a sessionStorage global that throws on access", { storageAccessThrows: true })],
 ];
 
 for (const [name, run] of SCENARIOS) {
@@ -524,6 +726,7 @@ check(
   offending.slice(0, 3).map((call) => ({ url: call.url, method: call.options && call.options.method, ...Object.fromEntries(Object.keys(REQUIRED).map((k) => [k, call.options && call.options[k]])) })),
 );
 check("every request goes to a relative /v1/ URL", allCalls.every((call) => call.url.startsWith("/v1/")));
+check("remember: localStorage is never read or written, on any page", localStorageTouches.length === 0, localStorageTouches.slice(0, 5));
 
 console.log(`${passed} of ${passed + failed} checks passed`);
 process.exit(failed ? 1 : 0);

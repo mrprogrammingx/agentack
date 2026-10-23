@@ -135,16 +135,21 @@ The API server serves exactly four HTML routes (`/`, `/dashboard`, `/ui.css`,
 origin serves untrusted, agent-written pages and must never see a key. On the API origin
 the threat that matters is XSS, so:
 
-- your key is kept in this tab's memory only (one JavaScript variable), never in storage,
-  cookies, the URL or the page, and is gone on sign-out, on any 401 and on reload;
+- your key is kept in this tab's memory (one JavaScript variable), never in localStorage,
+  cookies, the URL or the page. By default it is gone on reload. If you tick "Keep this key
+  in this tab until I close it", it is also kept in this tab's `sessionStorage` under one
+  name, so a reload signs you back in; it is removed when the tab closes, on sign-out, on
+  any 401 and when you untick the box. Any script running on the API origin could read it
+  there, so the protection is the next two points: a strict CSP and no HTML-injection sinks.
+  If the browser refuses storage, the box simply has no effect;
 - the page ships no inline script, inline style or inline event handler, under a strict
   CSP (`default-src 'none'; script-src 'self'; …; frame-ancestors 'none'`), with
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`;
 - the script builds the page with `createElement`/`textContent` (never HTML strings),
   calls only relative `/v1/` URLs, and uses no cookies; the dashboard is same-origin
   only, with no CORS;
-- tests read the served script and fail if it ever contains `innerHTML`, `eval`, storage
-  APIs or absolute URLs.
+- tests read the served script and fail if it ever contains `innerHTML`, `eval`,
+  `localStorage`, `indexedDB`, `document.cookie` or absolute URLs.
 
 Publishing from a folder skips hidden files and files with other extensions (and lists them),
 checks the limits in the browser for fast feedback, and lets the server decide.
@@ -219,18 +224,18 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-607 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
-API pages and headers 44, auth 39, ownership 35, dashboard assets 23, CLI 17, production
+606 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
+API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17, production
 compose and deploy files 14, boundaries 12, recovery 11, sample site and publish script 9,
 leaks 7, flow 5, concurrency 5, compose file 4, dashboard logic 1. Every test gets its own
 temporary data dir; nothing binds a port, uses the network, or sleeps. One test reads a
 local, gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
-so a fresh clone (with `node` on PATH) reports 606 passed and 1 skipped.
+so a fresh clone (with `node` on PATH) reports 605 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 69 checks of
-sign-in, listing, copy, delete, publish and update. It needs `node` on PATH (plain Node,
-no npm packages) and is skipped without it. To run it on its own:
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 92 checks of
+sign-in, listing, copy, delete, publish, update and the opt-in key memory. It needs `node`
+on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:
 `node tests/js/dashboard_logic.mjs app/ui/dashboard.js`.
 
 ## Design trade-offs and known limits

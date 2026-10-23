@@ -16,7 +16,6 @@ FORBIDDEN = [
     "eval(",
     "new Function",
     "localStorage",
-    "sessionStorage",
     "indexedDB",
     "document.cookie",
     "XMLHttpRequest",
@@ -85,7 +84,7 @@ def test_page_loads_only_the_dashboard_script(page):
         assert "style" not in attrs, tag
 
 
-def test_key_input_is_labelled_and_not_remembered(page):
+def test_key_input_is_a_password_and_remembering_is_opt_in(page):
     parts = parse_page(page)
     inputs = [attrs for tag, attrs in parts.tags if tag == "input" and attrs.get("type") == "password"]
     assert inputs == [
@@ -99,8 +98,13 @@ def test_key_input_is_labelled_and_not_remembered(page):
         }
     ]
     assert ("label", {"for": "api-key"}) in parts.tags
-    assert "kept in this tab’s memory only" in page
-    assert "gone when you reload" in page
+    boxes = [attrs for tag, attrs in parts.tags if tag == "input" and attrs.get("type") == "checkbox"]
+    assert boxes == [{"id": "remember", "type": "checkbox", "aria-describedby": "key-note"}]
+    assert "checked" not in boxes[0]
+    assert ("label", {"for": "remember"}) in parts.tags
+    assert "Keep this key in this tab until I close it" in page
+    assert "The key stays in this tab’s memory. Tick the box to keep it until you close the tab." in page
+    assert "gone when you reload" not in page
 
 
 def test_page_has_live_regions_and_real_buttons(page):
@@ -115,11 +119,11 @@ def test_page_has_live_regions_and_real_buttons(page):
     assert ('meta', {'name': 'robots', 'content': 'noindex'}) in tags
 
 
-def test_page_inputs_are_the_key_and_a_labelled_folder_picker(page):
+def test_page_inputs_are_the_key_the_box_and_a_labelled_folder_picker(page):
     tags = parse_page(page).tags
     inputs = [attrs for tag, attrs in tags if tag == "input"]
-    assert [i.get("type") for i in inputs] == ["password", "file"]
-    assert inputs[1] == {"id": "publish-folder", "type": "file", "webkitdirectory": None, "multiple": None}
+    assert [i.get("type") for i in inputs] == ["password", "checkbox", "file"]
+    assert inputs[2] == {"id": "publish-folder", "type": "file", "webkitdirectory": None, "multiple": None}
     assert ("label", {"for": "publish-folder"}) in tags
     assert ("button", {"type": "button", "id": "publish-button", "disabled": None}) in tags
 

@@ -1,5 +1,7 @@
 // AgentPages dashboard. Served from the API origin; talks only to /v1/ on that origin.
-// The API key lives in one variable inside this closure, for this tab only. Every node is
+// The API key lives in one variable inside this closure, for this tab only; only when the
+// owner ticks the box is it also kept in this tab's sessionStorage, under one name, and it
+// is removed from there on sign-out, on any 401 and when the box is unticked. Every node is
 // built with createElement, textContent and setAttribute; text from the server is shown
 // with textContent only.
 (function () {
@@ -8,6 +10,7 @@
   const KEY_FORMAT = /^ap_[A-Za-z0-9_-]{43}$/;
   const INVALID_KEY = "That key is invalid or was revoked.";
   const UNREACHABLE = "Could not reach the API.";
+  const STORED_KEY_NAME = "agentpages.dashboard.key";
 
   // Upload limits, mirrored from the server for fast feedback only; the server decides.
   const ALLOWED_EXTENSIONS = ["html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"];
@@ -24,6 +27,7 @@
     signin: document.getElementById("signin"),
     form: document.getElementById("signin-form"),
     input: document.getElementById("api-key"),
+    remember: document.getElementById("remember"),
     status: document.getElementById("status"),
     error: document.getElementById("error"),
     sites: document.getElementById("sites"),
@@ -100,10 +104,39 @@
     return fallback;
   }
 
+  // The remembered key. Storage that throws (blocked, private mode, full) just means the
+  // key stays in memory only, as if the box were never ticked.
+
+  function storedKey() {
+    try {
+      const value = sessionStorage.getItem(STORED_KEY_NAME);
+      return typeof value === "string" ? value : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function storeKey(key) {
+    try {
+      sessionStorage.setItem(STORED_KEY_NAME, key);
+    } catch (err) {
+      forgetKey();
+    }
+  }
+
+  function forgetKey() {
+    try {
+      sessionStorage.removeItem(STORED_KEY_NAME);
+    } catch (err) {
+      // nothing could be stored either
+    }
+  }
+
   // Signing in and out
 
   function showSignedOut(errorText) {
     apiKey = null;
+    forgetKey();
     resetPublish();
     els.list.replaceChildren();
     els.sites.hidden = true;
@@ -129,9 +162,18 @@
       showSignedOut(INVALID_KEY);
       return;
     }
+    await useKey(candidate);
+  }
+
+  async function useKey(candidate) {
     apiKey = candidate;
     const loaded = await loadSites();
     if (loaded) {
+      if (els.remember.checked) {
+        storeKey(candidate);
+      } else {
+        forgetKey();
+      }
       els.signin.hidden = true;
       els.sites.hidden = false;
       els.heading.focus();
@@ -634,7 +676,26 @@
     }
   }
 
+  // A key kept from earlier in this tab signs in the same way, with one list call.
+  function restore() {
+    const remembered = storedKey();
+    if (remembered === null) {
+      return;
+    }
+    if (!KEY_FORMAT.test(remembered)) {
+      forgetKey();
+      return;
+    }
+    els.remember.checked = true;
+    useKey(remembered);
+  }
+
   els.form.addEventListener("submit", signIn);
+  els.remember.addEventListener("change", function () {
+    if (!els.remember.checked) {
+      forgetKey();
+    }
+  });
   els.publishFolder.addEventListener("change", choosePublish);
   els.publishButton.addEventListener("click", publish);
   els.refresh.addEventListener("click", function () {
@@ -644,4 +705,5 @@
     showSignedOut("");
     say("Signed out.");
   });
+  restore();
 })();

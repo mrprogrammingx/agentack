@@ -325,8 +325,12 @@ def dashboard_page() -> bytes:
         '<label for="api-key">API key</label>\n'
         '<input id="api-key" type="password" autocomplete="off" autocapitalize="off" '
         'spellcheck="false" aria-describedby="key-note">\n'
-        '<p class="hint" id="key-note">Your key is kept in this tab’s memory only. It is gone '
-        "when you reload or close the tab.</p>\n"
+        '<div class="check-row">\n'
+        '<input id="remember" type="checkbox" aria-describedby="key-note">\n'
+        '<label for="remember">Keep this key in this tab until I close it</label>\n'
+        "</div>\n"
+        '<p class="hint" id="key-note">The key stays in this tab’s memory. Tick the box to keep it '
+        "until you close the tab.</p>\n"
         '<button type="submit">Sign in</button>\n'
         "</form>\n"
         "</section>\n"

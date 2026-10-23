@@ -167,6 +167,7 @@ const PAGE = [
   ["signin", "section"],
   ["signin-form", "form"],
   ["api-key", "input", { type: "password" }],
+  ["remember", "input", { type: "checkbox" }, { checked: false }],
   ["status", "p"],
   ["error", "p"],
   ["sites", "section", {}, { hidden: true }],

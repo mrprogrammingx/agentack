@@ -336,16 +336,24 @@ responses get none of these headers; they are unchanged.
 agent-written content, so it must never see an API key. On the API origin, XSS is the
 threat that matters, so the dashboard is built to leave no opening:
 
-- The key is typed into a password input (`autocomplete="off"`, no `name`), kept in one
-  JavaScript variable for the tab only, and cleared on sign-out, on any 401 and on
-  reload. It is never written to storage, cookies, the URL, the DOM or the console. It is
-  checked with `GET /v1/sites`.
+- The key is typed into a password input (`autocomplete="off"`, no `name`; the input is
+  cleared after sign-in), kept in one JavaScript variable for the tab only, and checked
+  with `GET /v1/sites`. By default it is gone on reload. Remembering it is opt-in: an
+  unticked box, "Keep this key in this tab until I close it", stores it after a successful
+  sign-in in `sessionStorage` under one fixed name, which is per tab and is cleared when
+  the tab closes. On load a stored key goes through the normal sign-in (one list call).
+  The script removes it on sign-out, on any 401 and when the box is unticked. Every
+  storage call is wrapped in `try`/`catch`; if storage throws, the key stays in memory
+  only. It is never written to localStorage, cookies, the URL, the DOM or the console.
+  A stored key is readable by any script that runs on the API origin, so this does not
+  add a defence against XSS; it relies on the ones below (the strict CSP and no
+  HTML-injection sinks). Owners on a shared computer should leave the box unticked.
 - The page has no inline script, no inline style and no inline event handlers; the CSP
   forbids them anyway. The script builds every node with `createElement`, `textContent`
   and `setAttribute`, shows server text only through `textContent`, sets a link's `href`
   only for `http:`/`https:` URLs, and calls `fetch` only with relative `/v1/` URLs.
-  Tests read the served script and fail on `innerHTML`, `eval`, storage APIs, absolute
-  URLs and the like.
+  Tests read the served script and fail on `innerHTML`, `eval`, `localStorage`,
+  `indexedDB`, `document.cookie`, absolute URLs and the like.
 - Delete, and update from a folder, are two-step confirmations inside the page; nothing
   uses browser dialogs.
 - Publish and update from a folder (`<input type="file" webkitdirectory>`): the folder's
@@ -379,7 +387,7 @@ threat that matters, so the dashboard is built to leave no opening:
 | Lost or replaced DB wipes the sites on disk | Startup recovery never deletes anything. It only repairs pointers for sites in the DB and logs a count of orphans. |
 | A key exposed to untrusted site content | The dashboard lives on the API origin only; the sites origin never receives a key. |
 | XSS on the API origin steals a key from the dashboard | Strict CSP (`script-src 'self'`, no inline script or style), DOM built with `textContent`, no HTML from strings, fetch only to `/v1/`; covered by tests that read the served script. |
-| Key persisted in the browser | Kept in a variable for the tab only; never in storage, cookies, the URL or the DOM. |
+| Key persisted in the browser | Kept in a variable for the tab only. Only if the owner ticks the box is it also kept in that tab's `sessionStorage`, cleared on tab close, sign-out, any 401 and untick; never in localStorage, cookies, the URL or the DOM. Scripts on the API origin can read it there; the strict CSP and the absence of HTML-injection sinks are the mitigation. |
 | Clickjacking the dashboard | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
 | Error pages leaking request data | One static 404 body for every cause; nothing from the request is reflected. |
 

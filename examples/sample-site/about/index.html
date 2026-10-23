@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111315">
+  <meta name="color-scheme" content="dark">
+  <title>About this sample site</title>
+  <link rel="icon" href="../logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="../"><img src="../logo.svg" alt="" width="32" height="32"> <b>AgentPages</b> <span>Sample</span></a>
+      <nav aria-label="Pages"><a href="../">Home</a><a class="pill-link" href="../#publish">Publish it</a></nav>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="wrap">
+        <p class="kicker">You found the second page</p>
+        <h1 class="serif page-title">A folder, a trailing slash, and a lot of rules.</h1>
+        <p class="sub">This page lives at <code>about/index.html</code>. Because it is named <code>index.html</code>, the address <code>about/</code> serves it. Links inside it climb back up with <code>../</code>, so the site keeps working wherever it is published.</p>
+
+        <div class="grid">
+          <div class="card">
+            <h3>The five files you published</h3>
+            <div class="code"><pre tabindex="0">index.html
+style.css
+app.js
+logo.svg
+about/
+  index.html</pre></div>
+            <p>Five entries in one JSON request. Paths are relative and use <code>/</code>, never <code>\</code>.</p>
+          </div>
+          <div class="card">
+            <h3>What each type is served as</h3>
+            <div class="code"><pre tabindex="0"><span class="n">html</span>  text/html; charset=utf-8
+<span class="n">css</span>   text/css; charset=utf-8
+<span class="n">js</span>    text/javascript; charset=utf-8
+<span class="n">svg</span>   image/svg+xml
+<span class="n">png</span>   image/png
+<span class="n">jpg</span>   image/jpeg
+<span class="n">webp</span>  image/webp
+<span class="n">ico</span>   image/x-icon
+<span class="n">txt</span>   text/plain; charset=utf-8
+<span class="n">json</span>  application/json</pre></div>
+            <p>The type comes from the file extension only. Nothing is sniffed.</p>
+          </div>
+          <div class="card">
+            <h3>How an update works</h3>
+            <p>A new version is written in full beside the old one, then one pointer file is switched atomically. Visitors see the old site or the new one, never a half-written mix. After the switch the old version is deleted.</p>
+            <p><a class="btn primary" href="../">Back to the lab</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Edit this page, publish again, reload.</span>
+      <span><a href="../">Home</a></span>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sample site: published with one HTTP request</title>
+  <meta name="theme-color" content="#111315">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="A tiny interactive site that teaches how AgentPages works. Publish it, poke it, change it, publish it again.">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#lab">Skip to the sandbox lab</a>
+
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="logo.svg" alt="" width="32" height="32"> <b>AgentPages</b> <span>Sample</span></a>
+      <nav aria-label="Sections">
+        <a href="#lab">Sandbox lab</a>
+        <a href="#publish">Publish it</a>
+        <a href="#errors">Break it</a>
+        <a href="#yours">Make it yours</a>
+        <a href="about/">About</a>
+        <a class="pill-link" href="#publish">Publish it</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="hero">
+      <canvas id="sky" aria-hidden="true"></canvas>
+      <div class="wrap">
+        <div class="hero-copy">
+        <p class="eyebrow">You are looking at a published site</p>
+        <h1>Published by one HTTP request<span class="dot" aria-hidden="true"></span></h1>
+        <p class="lead">Every byte of this page (HTML, CSS, JavaScript, SVG) travelled as JSON through <code>POST /v1/sites</code>. Poke around. This page is built to teach you how AgentPages behaves.</p>
+        <ul class="chips" aria-label="What this page contains">
+          <li class="chip">5 files</li>
+          <li class="chip">no build step</li>
+          <li class="chip">no external requests</li>
+          <li class="chip">sandboxed on purpose</li>
+        </ul>
+        <div class="btns">
+          <a class="btn primary" href="#lab">Run the sandbox lab</a>
+          <a class="btn ghost" href="#publish">Publish it yourself</a>
+        </div>
+        <div class="address" aria-live="polite">
+          <span>Your address:</span>
+          <code id="where">checking&hellip;</code>
+          <span id="where-note" class="dim"></span>
+        </div>
+        </div>
+        <div class="stack" aria-hidden="true">
+          <div class="file f1"><strong>index.html</strong><em>html</em><i></i><i></i><i></i></div>
+          <div class="file f2"><strong>style.css</strong><em>css</em><i></i><i></i><i></i></div>
+          <div class="file f3"><strong>app.js</strong><em>js</em><i></i><i></i><i></i></div>
+          <div class="file f4"><strong>logo.svg</strong><em>svg</em><i></i><i></i><i></i></div>
+          <div class="file f5"><strong>about/index.html</strong><em>html</em><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div>
+
+    <section id="lab" aria-labelledby="lab-title">
+      <div class="wrap">
+        <p class="kicker">1 &middot; Sandbox lab</p>
+        <h2 id="lab-title">Five promises, checked live in your browser.</h2>
+        <p class="sub">AgentPages serves every site under <code>Content-Security-Policy: sandbox</code>. That gives this page an opaque origin: it can run scripts, but it cannot touch cookies, storage or other sites. These checks try, and report what really happened.</p>
+        <div class="lab-head">
+          <p class="verdict" id="verdict" role="status" aria-live="polite">Running checks&hellip;</p>
+          <button class="btn primary" type="button" id="replay">Run them again</button>
+        </div>
+        <div class="grid" id="checks"></div>
+        <p class="note">The <em>fetch</em> check ends with a CORS message in your browser console. That message is the proof: a sandboxed page is not allowed to read its own files with <code>fetch()</code>. Use classic <code>&lt;script src&gt;</code>, relative links and inline data instead.</p>
+      </div>
+    </section>
+
+    <section id="publish" aria-labelledby="publish-title">
+      <div class="wrap tabs">
+        <p class="kicker">2 &middot; Publish it yourself</p>
+        <h2 id="publish-title">Three ways to put a site online in under a minute.</h2>
+        <p class="sub">You need an API key (an operator creates it with <code>agentpages create-key</code>) and the API address. Then pick a path.</p>
+        <div role="tablist" aria-label="How to publish">
+          <button role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true" type="button">Dashboard</button>
+          <button role="tab" id="tab-py" aria-controls="panel-py" aria-selected="false" tabindex="-1" type="button">Python script</button>
+          <button role="tab" id="tab-curl" aria-controls="panel-curl" aria-selected="false" tabindex="-1" type="button">curl</button>
+        </div>
+
+        <div role="tabpanel" id="panel-dash" aria-labelledby="tab-dash" tabindex="0">
+          <ol class="steps">
+            <li>Open <code>&lt;api-address&gt;/dashboard</code> and sign in with your key. The key stays in that tab's memory only.</li>
+            <li>Under <strong>Publish a folder</strong>, choose the <code>sample-site</code> folder (the one this page came from).</li>
+            <li>Check the summary (hidden files and unsupported types are skipped and listed), then press <strong>Publish</strong>.</li>
+            <li>Open the link it shows. You are now the owner of a copy of this page.</li>
+          </ol>
+        </div>
+
+        <div role="tabpanel" id="panel-py" aria-labelledby="tab-py" tabindex="0" hidden>
+          <p>The repo ships a tiny script (standard library only) that turns any folder into the request body, sends it, and prints the URL.</p>
+          <div class="code"><button class="copy" type="button" data-copy="export AGENTPAGES_API_BASE_URL=https://your-api-address
+export AGENTPAGES_API_KEY=ap_your_key
+python3 examples/publish_folder.py examples/sample-site">Copy</button><pre class="has-copy" tabindex="0"><span class="dim"># 1. publish</span>
+export AGENTPAGES_API_BASE_URL=https://your-api-address
+export AGENTPAGES_API_KEY=ap_your_key
+python3 examples/publish_folder.py examples/sample-site
+
+<span class="dim"># 2. change something, then replace the same site (version goes up by one)</span>
+python3 examples/publish_folder.py examples/sample-site --update SITE_ID</pre></div>
+        </div>
+
+        <div role="tabpanel" id="panel-curl" aria-labelledby="tab-curl" tabindex="0" hidden>
+          <p>The smallest possible site is one file. Text goes as <code>utf8</code>, binary files as <code>base64</code>.</p>
+          <div class="code"><button class="copy" type="button" data-copy="curl -s -X POST $API/v1/sites \
+  -H &quot;Authorization: Bearer $KEY&quot; \
+  -H 'Content-Type: application/json' \
+  -d '{&quot;files&quot;:[{&quot;path&quot;:&quot;index.html&quot;,&quot;content&quot;:&quot;<h1>Hello from curl</h1>&quot;}]}'">Copy</button><pre class="has-copy" tabindex="0">curl -s -X POST <span class="n">$API</span>/v1/sites \
+  -H <span class="s">"Authorization: Bearer $KEY"</span> \
+  -H <span class="s">'Content-Type: application/json'</span> \
+  -d <span class="s">'{"files":[{"path":"index.html","content":"&lt;h1&gt;Hello from curl&lt;/h1&gt;"}]}'</span>
+<span class="dim"># {"id":"…","slug":"k3vq7m2xw4tpa5re","url":"…/s/k3vq7m2xw4tpa5re/","version":1}</span></pre></div>
+          <p>Want this exact sample site through curl? Let the script print the body and pipe it in:</p>
+          <div class="code"><button class="copy" type="button" data-copy="python3 examples/publish_folder.py examples/sample-site --json | curl -s -X POST $API/v1/sites -H &quot;Authorization: Bearer $KEY&quot; -H 'Content-Type: application/json' -d @-">Copy</button><pre class="has-copy" tabindex="0">python3 examples/publish_folder.py examples/sample-site --json \
+  | curl -s -X POST <span class="n">$API</span>/v1/sites \
+      -H <span class="s">"Authorization: Bearer $KEY"</span> \
+      -H <span class="s">'Content-Type: application/json'</span> -d @-</pre></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="errors" aria-labelledby="errors-title">
+      <div class="wrap">
+        <p class="kicker">3 &middot; Break it on purpose</p>
+        <h2 id="errors-title">What does the API say when you get it wrong?</h2>
+        <p class="sub">Every error has one shape: <code>{"error": {"code", "message"}}</code>. Pick a mistake and see the real status and message the API returns.</p>
+        <div class="explorer">
+          <div class="choices" id="choices" role="group" aria-label="Mistakes to try"></div>
+          <div class="code exp-out" aria-live="polite">
+            <pre id="exp" tabindex="0">Pick a mistake on the left.</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="yours" aria-labelledby="yours-title">
+      <div class="wrap">
+        <p class="kicker">4 &middot; Make it yours</p>
+        <h2 id="yours-title">Change it, publish again, same address.</h2>
+        <p class="sub">Updating replaces the whole site and bumps its version. The URL never changes, and browsers revalidate on every load, so you see your edit immediately.</p>
+        <div class="grid">
+          <div class="card">
+            <h3>Try a hue</h3>
+            <p>Slide to re-theme this page right now (46 is the yellow). To keep a change, set <code>--hue</code> at the top of <code>style.css</code> and publish again.</p>
+            <div class="hue-row">
+              <label for="hue" class="mono" id="hue-label">--hue: 46</label>
+              <input id="hue" type="range" min="0" max="330" step="1" value="46" aria-describedby="hue-label">
+            </div>
+          </div>
+          <div class="card">
+            <h3>House rules</h3>
+            <ul class="rules">
+              <li>Allowed files: <code>html css js svg png jpg jpeg webp ico txt json</code></li>
+              <li>At most 100 files, 1&nbsp;MiB each, 5&nbsp;MiB per request.</li>
+              <li>Use relative links. <code>/style.css</code> breaks; <code>style.css</code> works.</li>
+              <li>Link folders with a trailing slash: <a href="about/">about/</a> works, <code>about</code> is a 404.</li>
+              <li>Hidden files (starting with a dot) are rejected.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Ideas to try</h3>
+            <ul class="rules">
+              <li>Add <code>contact/index.html</code> and link it as <code>contact/</code>.</li>
+              <li>Swap <code>logo.svg</code> for your own image.</li>
+              <li>Delete the site from the dashboard and watch its address return a 404.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Edit me, publish me, delete me. That is the whole idea.</span>
+      <span><a href="about/">About this sample</a> &middot; <a href="#top">Back to top</a></span>
+    </div>
+  </footer>
+</body>
+</html>

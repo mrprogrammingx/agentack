@@ -152,6 +152,27 @@ checks the limits in the browser for fast feedback, and lets the server decide.
 Plain http is fine on localhost only. Anywhere else, serve the API over https: the key
 travels in a header, and the clipboard API and password managers behave better there.
 
+## Try the sample site
+
+`examples/sample-site/` is a five-file site (two pages, CSS, JavaScript and an SVG) that
+checks the sandbox live and explains the rules. Publish it in any of three ways:
+
+- **Dashboard:** open `<api-base-url>/dashboard`, sign in, and choose the
+  `examples/sample-site` folder under **Publish a folder**.
+- **Script:** `examples/publish_folder.py` (standard library only) builds the request
+  from a folder, sends it and prints the URL. Add `--update SITE_ID` to replace a site.
+
+  ```bash
+  export AGENTPAGES_API_KEY=ap_...
+  export AGENTPAGES_API_BASE_URL=<api-base-url>   # default http://localhost:8000
+  python3 examples/publish_folder.py examples/sample-site
+  ```
+- **curl:** let the script print the body (`--json` sends nothing) and pipe it in:
+
+  ```bash
+  python3 examples/publish_folder.py examples/sample-site --json | curl -X POST "$AGENTPAGES_API_BASE_URL/v1/sites" -H "Authorization: Bearer $AGENTPAGES_API_KEY" -H "Content-Type: application/json" -d @-
+  ```
+
 ## Claude agent demo
 
 `examples/claude_agent.py` asks Claude to build a landing page and publish it through
@@ -198,16 +219,16 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-591 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 59,
-API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17, production
-compose and deploy files 14, boundaries 12, recovery 11, leaks 7, flow 5, concurrency 5,
-compose file 4, dashboard logic 1. Every test gets its own temporary data dir; nothing
-binds a port, uses the network, or sleeps. One test reads a local, gitignored file
-(`deploy/local/private-terms.txt`) and is skipped on a fresh clone, so a fresh clone (with
-`node` on PATH) reports 590 passed and 1 skipped.
+607 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
+API pages and headers 44, auth 39, ownership 35, dashboard assets 23, CLI 17, production
+compose and deploy files 14, boundaries 12, recovery 11, sample site and publish script 9,
+leaks 7, flow 5, concurrency 5, compose file 4, dashboard logic 1. Every test gets its own
+temporary data dir; nothing binds a port, uses the network, or sleeps. One test reads a
+local, gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
+so a fresh clone (with `node` on PATH) reports 606 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 68 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 69 checks of
 sign-in, listing, copy, delete, publish and update. It needs `node` on PATH (plain Node,
 no npm packages) and is skipped without it. To run it on its own:
 `node tests/js/dashboard_logic.mjs app/ui/dashboard.js`.

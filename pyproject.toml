@@ -15,7 +15,8 @@ agentpages = "app.cli:main"
 [dependency-groups]
 dev = [
     "pytest",
-    "httpx",
+    # starlette.testclient uses httpx2 (plain httpx is deprecated there).
+    "httpx2",
 ]
 # Only for examples/claude_agent.py: uv run --group agent python examples/claude_agent.py "..."
 agent = [

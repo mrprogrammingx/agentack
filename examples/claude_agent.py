@@ -245,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         import anthropic
-        import httpx
+        import httpx2 as httpx
     except ImportError as exc:
         print(
             f"Missing package '{exc.name}'. Install the agent dependencies and run with:\n"

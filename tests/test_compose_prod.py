@@ -29,6 +29,8 @@ TOKEN_LITERAL = re.compile(r"TUNNEL_TOKEN\s*[:=]\s*[\"']?([A-Za-z0-9][^\s\"'`]*)
 TOKEN_SHAPES = [
     re.compile(r"eyJ[A-Za-z0-9+/_-]{20,}"),  # base64 of JSON: Cloudflare tunnel tokens, JWTs
     re.compile(r"\bap_[A-Za-z0-9_-]{43}\b"),  # AgentPages API keys
+    re.compile(r"\bap_trial_[A-Za-z0-9_-]{43}\b"),  # AgentPages trial keys
+    re.compile(r"\b0x4AAAAAAA[A-Za-z0-9_-]{6,}"),  # real Turnstile site and secret keys
     re.compile(r"--token[\s=]+[A-Za-z0-9]"),  # the dashboard's `tunnel run --token <token>`
 ]
 LONG_RUN = re.compile(r"[A-Za-z0-9+/=_-]{40,}")
@@ -191,7 +193,17 @@ def test_prod_env_example_has_placeholders_only():
         "AGENTPAGES_SITES_BASE_URL",
         "CLOUDFLARED_VERSION",
         "TUNNEL_TOKEN",
+        "TURNSTILE_SITE_KEY",
+        "TURNSTILE_SECRET_KEY",
+        "IP_HASH_SALT",
+        "TRIAL_KEY_TTL_MINUTES",
+        "TRIAL_KEYS_PER_IP_PER_DAY",
+        "AGENTPAGES_CLIENT_IP_HEADER",
     ]
+    # Trial keys are optional: their secrets are left empty here, never filled in.
+    assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == ""
+    assert (env["TRIAL_KEY_TTL_MINUTES"], env["TRIAL_KEYS_PER_IP_PER_DAY"]) == ("60", "3")
+    assert env["AGENTPAGES_CLIENT_IP_HEADER"] == "CF-Connecting-IP"
     assert env["COMPOSE_FILE"] == "docker-compose.yml:deploy/docker-compose.prod.yml"
     for path in env["COMPOSE_FILE"].split(":"):
         assert (ROOT / path).is_file(), path

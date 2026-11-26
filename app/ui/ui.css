@@ -1082,6 +1082,49 @@ td {
   color: var(--on-danger);
 }
 
+/* "Try it free" on the sites home page. */
+.trial .tile-icon {
+  margin-bottom: 0.75rem;
+}
+
+.trial-widget:not(:empty) {
+  margin: 0 0 0.75rem;
+}
+
+.copy-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.copy-row input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+  font-family: var(--mono);
+  font-size: 0.875rem;
+}
+
+.copy-row button {
+  flex: none;
+  min-height: 3rem;
+}
+
+.trial-timer {
+  margin: 0.5rem 0 0.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.trial-label {
+  margin: 1rem 0 0.4rem;
+  font-weight: 600;
+}
+
+.trial-result pre {
+  white-space: pre;
+}
+
 /* Calm banners for the live regions. */
 .status {
   min-height: 1.55em;

@@ -25,7 +25,9 @@ _CODES = {
     413: "payload_too_large",
     415: "unsupported_media_type",
     422: "validation_error",
+    429: "rate_limited",
     500: "internal_error",
+    503: "unavailable",
 }
 
 
@@ -56,6 +58,14 @@ def site_not_found() -> ApiError:
 
 def unauthorized(message: str) -> ApiError:
     return ApiError(401, "unauthorized", message, headers={"WWW-Authenticate": "Bearer"})
+
+
+KEY_EXPIRED_MESSAGE = "Trial key expired. Create a new one or keep your site (coming soon)."
+
+
+def key_expired() -> ApiError:
+    """A trial key past its expires_at. Its own code, so clients can offer a new key."""
+    return ApiError(401, "key_expired", KEY_EXPIRED_MESSAGE, headers={"WWW-Authenticate": "Bearer"})
 
 
 def _phrase(status_code: int) -> str:

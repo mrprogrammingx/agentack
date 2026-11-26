@@ -39,8 +39,8 @@ def test_list_keys(settings):
     code, out, err = run_cli("list-keys")
     assert (code, err) == (0, "")
     lines = out.splitlines()
-    assert lines[0].split() == ["ID", "NAME", "CREATED_AT", "REVOKED_AT"]
-    assert lines[1].split()[:2] == ["1", "alice"] and lines[1].split()[-1] == "-"
+    assert lines[0].split() == ["ID", "NAME", "KIND", "CREATED_AT", "EXPIRES_AT", "REVOKED_AT"]
+    assert lines[1].split()[:3] == ["1", "alice", "standard"] and lines[1].split()[-2:] == ["-", "-"]
     assert lines[2].split()[:2] == ["2", "bob"] and lines[2].split()[-1].endswith("Z")
     for key in keys:
         assert key not in out

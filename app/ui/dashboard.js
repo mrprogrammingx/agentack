@@ -3,11 +3,13 @@
 // owner ticks the box is it also kept in this tab's sessionStorage, under one name, and it
 // is removed from there on sign-out, on any 401 and when the box is unticked. Every node is
 // built with createElement, textContent and setAttribute; text from the server is shown
-// with textContent only.
+// with textContent only. A key handed over by the sites home page ("Try it free") arrives
+// in the URL fragment, which is never sent to a server; it is read once and wiped from the
+// address bar and history before anything else runs.
 (function () {
   "use strict";
 
-  const KEY_FORMAT = /^ap_[A-Za-z0-9_-]{43}$/;
+  const KEY_FORMAT = /^ap_(trial_)?[A-Za-z0-9_-]{43}$/;
   const INVALID_KEY = "That key is invalid or was revoked.";
   const UNREACHABLE = "Could not reach the API.";
   const STORED_KEY_NAME = "agentpages.dashboard.key";
@@ -94,6 +96,15 @@
       }
     }
     return { status: response.status, body: body };
+  }
+
+  // An expired trial key says so (and what to do next); every other 401 reads the same.
+  function authFailure(result) {
+    const error = result.body && result.body.error;
+    if (error && error.code === "key_expired" && typeof error.message === "string" && error.message) {
+      return error.message;
+    }
+    return INVALID_KEY;
   }
 
   function serverMessage(result, fallback) {
@@ -196,7 +207,7 @@
     const result = await settle(fetch("/v1/sites", requestOptions("GET")));
     els.list.removeAttribute("aria-busy");
     if (result.status === 401) {
-      showSignedOut(INVALID_KEY);
+      showSignedOut(authFailure(result));
       return false;
     }
     if (result.status === 0) {
@@ -399,7 +410,7 @@
       return;
     }
     if (result.status === 401) {
-      showSignedOut(INVALID_KEY);
+      showSignedOut(authFailure(result));
       return;
     }
     if (result.status === 404) {
@@ -597,7 +608,7 @@
     say("Publishing…");
     const result = await settle(fetch("/v1/sites", uploadOptions("POST", body)));
     if (result.status === 401) {
-      showSignedOut(INVALID_KEY);
+      showSignedOut(authFailure(result));
       return;
     }
     if (result.status !== 201 || !result.body) {
@@ -655,7 +666,7 @@
       return;
     }
     if (result.status === 401) {
-      showSignedOut(INVALID_KEY);
+      showSignedOut(authFailure(result));
       return;
     }
     if (result.status === 404) {
@@ -676,8 +687,47 @@
     }
   }
 
+  // "#key=ap_..." from the sites home page. Returns the key once, or "" for a fragment that
+  // held something else, or null when there was no key fragment at all.
+  function takeKeyFromFragment() {
+    let hash = "";
+    try {
+      hash = typeof location === "undefined" ? "" : String(location.hash || "");
+    } catch (err) {
+      return null;
+    }
+    if (hash.indexOf("#key=") !== 0) {
+      return null;
+    }
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch (err) {
+      try {
+        location.hash = "";
+      } catch (err2) {
+        // nothing more can be done; the key is still never sent anywhere
+      }
+    }
+    let candidate = "";
+    try {
+      candidate = decodeURIComponent(hash.slice("#key=".length)).trim();
+    } catch (err) {
+      return "";
+    }
+    return KEY_FORMAT.test(candidate) ? candidate : "";
+  }
+
   // A key kept from earlier in this tab signs in the same way, with one list call.
   function restore() {
+    const handed = takeKeyFromFragment();
+    if (handed === "") {
+      showSignedOut(INVALID_KEY);
+      return;
+    }
+    if (handed !== null) {
+      useKey(handed);
+      return;
+    }
     const remembered = storedKey();
     if (remembered === null) {
       return;

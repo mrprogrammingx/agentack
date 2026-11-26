@@ -86,19 +86,88 @@ make sites    # terminal 2
 CREATE_KEY_CMD="uv run agentpages create-key --name demo" ./examples/demo.sh   # terminal 3
 ```
 
-Keys are managed only with the CLI, inside the API container (or with `uv run agentpages`
-locally). There is no signup endpoint.
+Standard keys are managed only with the CLI, inside the API container (or with
+`uv run agentpages` locally). There is no signup endpoint; the only other way to get a key
+is a [free trial key](#free-trial-keys), which works for an hour.
 
 ```bash
 docker compose exec api agentpages create-key --name me    # prints the key once
 docker compose exec api agentpages list-keys               # never prints keys
 docker compose exec api agentpages revoke-key 1            # immediate
+docker compose exec api agentpages trial-stats             # how trial keys are used
 ```
+
+## Free trial keys
+
+"Try it free" on the sites home page gives a visitor a key that works for one hour, with
+no sign-up and no email. The visitor clicks **Get a free 1-hour key**, an invisible
+[Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) check runs, and the
+page shows the key once, with a countdown, a ready-to-copy curl command and a link that
+opens the dashboard already signed in. Trial keys look like `ap_trial_…`, so logs and
+support can tell them apart.
+
+- `POST /v1/trial-keys` with `{"turnstile_token": "…"}` checks the token with Cloudflare
+  (`siteverify`), then answers 201 with `{"key", "expires_at", "ttl_seconds", "example_curl"}`.
+- One visitor IP may make `TRIAL_KEYS_PER_IP_PER_DAY` keys (3) in any 24 hours; the next
+  one is 429 `rate_limited` with `Retry-After`. The limit is checked before Cloudflare, so
+  a blocked visitor never spends a token. The IP is stored only as an HMAC-SHA256 with
+  `IP_HASH_SALT`, never in the clear; an IPv6 /64 counts as one visitor.
+- Expired keys get 401 `key_expired`, "Trial key expired. Create a new one or keep your site
+  (coming soon).", on every endpoint and in the dashboard sign-in, also mid-upload.
+- Sites published with a trial key stay live after it expires. Each site records the kind
+  of key that made it (`sites.key_kind`), so trial sites can be expired later.
+- Existing keys are untouched: the schema migration on startup adds the new columns, and
+  existing keys stay `standard`, with no expiry.
+
+| Variable | Server | Default | What it does |
+|---|---|---|---|
+| `TURNSTILE_SITE_KEY` | sites | empty | Public Turnstile site key. Empty: the home page keeps the old "an operator creates keys" card. |
+| `TURNSTILE_SECRET_KEY` | API | empty | Turnstile secret. Empty: `POST /v1/trial-keys` is 503 `trial_keys_disabled`. **Secret.** |
+| `IP_HASH_SALT` | API | empty | Salt for the IP hash, at least 16 characters (`openssl rand -hex 32`). Required when the secret is set; the API refuses to start without it. **Secret.** |
+| `TRIAL_KEY_TTL_MINUTES` | both | 60 | How long a trial key works. |
+| `TRIAL_KEYS_PER_IP_PER_DAY` | API | 3 | Trial keys per visitor IP in any 24 hours. |
+| `AGENTPAGES_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
+
+Compose passes the secret and the salt to the API only; the sites server gets the public
+site key and the TTL. Set them in `.env` (or the server's `.env`, see
+[deploy/RUNBOOK.md](deploy/RUNBOOK.md)) and never commit real values.
+
+**Cloudflare setup.** In the Cloudflare dashboard, open **Turnstile** and choose **Add
+widget**. Name it `AgentPages`, add your sites hostname (the host of
+`AGENTPAGES_SITES_BASE_URL`, where the home page lives) under **Hostnames**, choose the
+**Invisible** widget mode, answer **No** to pre-clearance, and create it. Copy the
+**Site Key** into `TURNSTILE_SITE_KEY` and the **Secret Key** into `TURNSTILE_SECRET_KEY`.
+
+**Local testing.** Cloudflare publishes
+[test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) that
+work on any hostname, `localhost` included: site key `1x00000000000000000000BB` (invisible,
+always passes) with secret `1x0000000000000000000000000000000AA` (always passes), or secret
+`2x0000000000000000000000000000000AA` (always fails). Use them only locally: a server with
+the passing test secret hands keys to anyone. Set `TRIAL_KEY_TTL_MINUTES=2` to watch a key
+expire.
+
+**Measuring demand.** `agentpages trial-stats` (add `--json` for one JSON object) prints
+counts only: trial keys created (all time, last 24 hours, last 7 days), still valid,
+those that published at least one site, sites published per trial key, a breakdown by
+number of publishes, and trial sites live now. The API also logs `trial key N created` and
+`trial key N published a site`, with no IPs or keys.
+
+**The sites home page and its CSP.** Turnstile can't run inside the CSP sandbox that every
+sites-server response gets, so when `TURNSTILE_SITE_KEY` is set the home page `/` (a fixed
+page built at startup, never user content) gets a strict CSP instead: `script-src 'self'
+https://challenges.cloudflare.com`, `frame-src https://challenges.cloudflare.com`,
+`connect-src` the API origin only, its one inline `<style>` by hash, and `frame-ancestors
+'none'`. Its only script is `/home.js`; Turnstile's script loads only when the visitor
+clicks the button. Uploaded sites under `/s/` stay sandboxed, so they run in an opaque
+origin and can't reach the home page. `POST /v1/trial-keys` answers CORS for exactly the
+sites origin; no other API route answers CORS. The key goes to the dashboard in the URL
+fragment (`/dashboard#key=…`), which browsers never send to a server; the dashboard reads
+it once and removes it from the address bar and history.
 
 ## API reference
 
 Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
-`/v1/healthz`. The HTML pages are listed under [Web pages](#web-pages).
+`/v1/healthz` and `/v1/trial-keys`. The HTML pages are listed under [Web pages](#web-pages).
 
 | Method and path | Success | What it does |
 |---|---|---|
@@ -107,6 +176,7 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 | `GET /v1/sites/{id}` | 200 | One site: status, URL, version, file list. |
 | `PUT /v1/sites/{id}` | 200 | Replace the whole site (version + 1). |
 | `DELETE /v1/sites/{id}` | 204 | Delete the site; its URL 404s at once. |
+| `POST /v1/trial-keys` | 201 | A [free trial key](#free-trial-keys), no key needed: takes a Turnstile token. |
 | `GET /v1/healthz` | 200 | Liveness, no key. The sites server has `GET /healthz`. |
 
 ```bash
@@ -142,6 +212,8 @@ Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
 |---|---|---|
 | 400 | `bad_request` | Body is not valid JSON, or `base64` content does not decode. |
 | 401 | `unauthorized` | Missing, malformed, unknown or revoked key (`WWW-Authenticate: Bearer`). |
+| 401 | `key_expired` | A trial key past its `expires_at`. |
+| 403 | `bot_check_failed` | `POST /v1/trial-keys`: Cloudflare rejected the Turnstile token. |
 | 404 | `not_found` | Unknown route or site, or a site owned by another key (never 403). |
 | 405 | `method_not_allowed` | Wrong method for the route. |
 | 413 | `payload_too_large` | Body over 5 MiB, or a file over 1 MiB after decoding. |
@@ -151,18 +223,23 @@ Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
 | 422 | `path_invalid` | A path breaks the path rules, or two paths collide. |
 | 422 | `index_missing` | No `index.html` at the root. |
 | 422 | `site_limit_reached` | POST when the key already owns 10 sites. |
+| 429 | `rate_limited` | `POST /v1/trial-keys`: this visitor already made the day's trial keys (`Retry-After` says when one frees up). |
 | 500 | `internal_error` | Unexpected failure; details stay in the server log. |
+| 503 | `trial_keys_disabled` | `POST /v1/trial-keys` on a server without `TURNSTILE_SECRET_KEY`. |
+| 503 | `bot_check_unavailable` | `POST /v1/trial-keys`: Cloudflare could not be reached. |
 
 ## Web pages
 
 Both servers have a few pages, in one shared style that follows the visitor's light or
-dark setting. Nothing loads from another origin: no CDN, no web fonts. The URLs in this
+dark setting. Nothing loads from another origin: no CDN, no web fonts. The one exception
+is Cloudflare Turnstile on the sites home page, when trial keys are on, and only after the
+visitor asks for a key. The URLs in this
 table use the default ports (8000 for the API, 8001 for sites); if you set other ports in
 `.env`, replace them with yours.
 
 | URL | What it is |
 |---|---|
-| `http://localhost:8001/` | Sites home: what AgentPages is, a curl example for publishing, how to get a key, and a link to the dashboard. |
+| `http://localhost:8001/` | Sites home: what AgentPages is, a curl example for publishing, "Try it free" (or, with trial keys off, how an operator makes a key), and a link to the dashboard. |
 | `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
 | `http://localhost:8000/` | API home: base URL, auth header, endpoints and limits. |
 | `http://localhost:8000/dashboard` | The owner dashboard: sign in with your key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
@@ -250,7 +327,8 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 | MIME sniffing | Content-Type from an extension allowlist, plus `X-Content-Type-Options: nosniff`. |
 | Cross-tenant access, id enumeration | Every query filters by key; another key's site is a byte-identical 404; random UUIDv4 ids and 80-bit slugs. |
 | Oversized uploads, zip bombs | JSON uploads only; streamed byte count; per-file and per-site limits; file count checked first. |
-| Key theft | Keys stored as SHA-256 hashes, shown once; never logged. Revocation is immediate, even mid-upload. |
+| Key theft | Keys stored as SHA-256 hashes, shown once; never logged. Revocation and trial-key expiry are immediate, even mid-upload. |
+| Bots farming free trial keys | Invisible Turnstile checked server-side; 3 keys per visitor IP per 24 hours, counted under a write lock; keys work for an hour; IPs kept only as salted hashes. |
 | Compromised sites server | It mounts only `sites/` and `slugs/`, read-only, and never the DB. |
 | Half-written or lost data | New version written fully, then an atomic pointer switch; startup recovery repairs pointers and never deletes. |
 | Container escape and abuse | Non-root user, read-only root filesystem, all capabilities dropped, no-new-privileges, memory and pid limits. |
@@ -263,17 +341,19 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-606 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
-API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17, production
-compose and deploy files 14, boundaries 12, recovery 11, sample site and publish script 9,
-leaks 7, flow 5, concurrency 5, compose file 4, dashboard logic 1. Every test gets its own
-temporary data dir; nothing binds a port, uses the network, or sleeps. One test reads a
-local, gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
-so a fresh clone (with `node` on PATH) reports 605 passed and 1 skipped.
+664 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
+trial keys 52, API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17,
+production compose and deploy files 14, boundaries 12, recovery 11, compose file 10,
+sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
+test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps
+(the trial-key tests use a fake clock and a fake Turnstile). One test reads a local,
+gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
+so a fresh clone (with `node` on PATH) reports 663 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 92 checks of
-sign-in, listing, copy, delete, publish, update and the opt-in key memory. It needs `node`
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 102 checks of
+sign-in, listing, copy, delete, publish, update, the opt-in key memory and trial keys (the
+key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:
 `node tests/js/dashboard_logic.mjs app/ui/dashboard.js`.
 
@@ -302,7 +382,10 @@ on PATH (plain Node, no npm packages) and is skipped without it. To run it on it
 
 ## What I'd do next
 
-- Rate limiting and per-key storage quotas.
+- Free trial keys, next steps in order: delete trial sites and keys after expiry, a
+  "demo site" banner and `noindex` on trial sites, size limits and no forms on trial
+  sites, and "Keep it" by email for a permanent key.
+- Rate limiting on the site routes, and per-key storage quotas.
 - Per-site subdomains on a separate registrable domain.
 - Partial updates (upload or delete single files).
 - A key-management API with scopes, instead of CLI-only keys.

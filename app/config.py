@@ -1,4 +1,5 @@
-"""Settings read from the AGENTPAGES_* environment variables.
+"""Settings read from the environment: the AGENTPAGES_* variables, plus the trial-key
+variables (TURNSTILE_*, TRIAL_*, IP_HASH_SALT).
 
 Defaults match .env.example. Each process loads its settings once, and the data dir
 is resolved at that moment, so later symlink tricks can't move it.
@@ -21,6 +22,18 @@ class Settings:
     sites_port: int
     api_base_url: str
     sites_base_url: str
+    # Free trial keys ("Try it free" on the sites home page). The API issues them only
+    # when TURNSTILE_SECRET_KEY is set (and then IP_HASH_SALT is required); the sites page
+    # shows the button only when TURNSTILE_SITE_KEY is set. The secret and the salt are
+    # given only to the API; the sites server gets the public site key and the TTL.
+    turnstile_site_key: str = ""
+    turnstile_secret_key: str = ""
+    trial_key_ttl_minutes: int = 60
+    trial_keys_per_ip_per_day: int = 3
+    ip_hash_salt: str = ""
+    # The request header that carries the visitor's IP, set by the proxy in front of the
+    # API (CF-Connecting-IP behind Cloudflare). Empty: the TCP peer address is used.
+    client_ip_header: str = ""
 
 
 def _env(name: str, default: str) -> str:
@@ -36,6 +49,13 @@ def _env_int(name: str, default: int) -> int:
         raise ValueError(f"{name} must be an integer, got {raw!r}") from None
 
 
+def _env_positive_int(name: str, default: int) -> int:
+    value = _env_int(name, default)
+    if value < 1:
+        raise ValueError(f"{name} must be at least 1, got {value}")
+    return value
+
+
 def load_settings() -> Settings:
     return Settings(
         data_dir=Path(_env("AGENTPAGES_DATA_DIR", "./data")).expanduser().resolve(),
@@ -45,6 +65,12 @@ def load_settings() -> Settings:
         sites_port=_env_int("AGENTPAGES_SITES_PORT", 8001),
         api_base_url=_env("AGENTPAGES_API_BASE_URL", "http://localhost:8000").rstrip("/"),
         sites_base_url=_env("AGENTPAGES_SITES_BASE_URL", "http://localhost:8001").rstrip("/"),
+        turnstile_site_key=_env("TURNSTILE_SITE_KEY", "").strip(),
+        turnstile_secret_key=_env("TURNSTILE_SECRET_KEY", "").strip(),
+        trial_key_ttl_minutes=_env_positive_int("TRIAL_KEY_TTL_MINUTES", 60),
+        trial_keys_per_ip_per_day=_env_positive_int("TRIAL_KEYS_PER_IP_PER_DAY", 3),
+        ip_hash_salt=_env("IP_HASH_SALT", ""),
+        client_ip_header=_env("AGENTPAGES_CLIENT_IP_HEADER", "").strip(),
     )
 
 

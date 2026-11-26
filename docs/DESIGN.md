@@ -32,21 +32,51 @@ files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`
   `secrets.token_urlsafe(32)` (43 chars of `[A-Za-z0-9_-]`, 256 bits).
 - Only `sha256(full_key)` (hex) is stored. Lookup is by hash. Keys are high-entropy, so
   an unsalted fast hash is enough.
-- Keys are managed only by the CLI, which opens the SQLite DB directly and creates it
-  with the schema if it doesn't exist yet. There is no public signup and no key
-  endpoint in the API.
+- Standard keys are managed only by the CLI, which opens the SQLite DB directly and
+  creates it with the schema if it doesn't exist yet. There is no public signup. The one
+  key endpoint is `POST /v1/trial-keys` (see "Trial keys" below), which makes only
+  short-lived trial keys.
   - `agentpages create-key --name X` prints the new key **once**, plus its key id.
-  - `agentpages list-keys` prints id, name, created_at and revoked_at, never the key.
+  - `agentpages list-keys` prints id, name, kind, created_at, expires_at and revoked_at,
+    never the key.
+  - `agentpages trial-stats` prints counts of trial keys and their publishes, never a key,
+    hash or address.
   - `agentpages revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.
 - Because the CLI opens the DB directly, it MUST run in the same OS and kernel as the API
   process: SQLite WAL needs shared memory between the processes. Under Docker, use
   `docker compose exec api agentpages <command>`. Never run the CLI on the host against a
   bind-mounted DB.
 - A missing header, a scheme other than `Bearer`, a key not matching
-  `^ap_[A-Za-z0-9_-]{43}$`, an unknown key or a revoked key all return **401**
-  `unauthorized` with `WWW-Authenticate: Bearer`. Auth is checked before the request
-  body is read.
+  `^ap_(trial_)?[A-Za-z0-9_-]{43}$`, an unknown key or a revoked key all return **401**
+  `unauthorized` with `WWW-Authenticate: Bearer`. An unrevoked key past its `expires_at`
+  returns **401** `key_expired`. Auth is checked before the request body is read, and
+  every write re-checks revocation and expiry under its write lock.
 - A site belongs to the key that created it. Ownership never transfers.
+
+### Trial keys
+
+- `keys.kind` is `standard` or `trial`. Trial keys are `ap_trial_<random>`, with
+  `expires_at` = creation + `TRIAL_KEY_TTL_MINUTES` (60) and `created_ip_hash` =
+  HMAC-SHA256(`IP_HASH_SALT`, visitor IP); the IP itself is never stored. An IPv6 visitor
+  counts as its /64. Standard keys have no `expires_at` and never expire.
+- `POST /v1/trial-keys` (no key) takes `{"turnstile_token": "…"}`, at most 8 KiB. Order:
+  enabled (else 503 `trial_keys_disabled`) → Content-Type (415) → size (413) → JSON (400)
+  → schema (422) → per-IP limit (429 `rate_limited`, with `Retry-After`) → Turnstile
+  `siteverify` (403 `bot_check_failed`, or 503 `bot_check_unavailable`) → count again and
+  insert under one `BEGIN IMMEDIATE` → 201 `{key, expires_at, ttl_seconds, example_curl}`
+  with `Cache-Control: no-store`. The limit is `TRIAL_KEYS_PER_IP_PER_DAY` (3) per rolling
+  24 hours.
+- The visitor IP is the TCP peer, or the first value of `AGENTPAGES_CLIENT_IP_HEADER` when
+  that is set (`CF-Connecting-IP` behind the Cloudflare Tunnel, which is the only way in).
+- This route alone answers CORS: `Access-Control-Allow-Origin` is exactly the sites
+  origin, on the 204 preflight, the 201 and every error; never credentials. No other route
+  sends CORS headers.
+- `sites.key_kind` records the kind of key that created a site, and `keys.publish_count`
+  counts its successful `POST /v1/sites`. Trial sites stay live after their key expires;
+  deleting them is a later step.
+- Columns added after the first release are added on startup by `db.migrate()` (inside
+  `BEGIN IMMEDIATE`, so the API and the CLI can both run it); existing rows get the
+  defaults, so existing keys stay standard with no expiry.
 
 ## API contract
 
@@ -308,11 +338,25 @@ All pages share one stylesheet (`app/ui/ui.css`: light and dark via
 `prefers-color-scheme`, system fonts, WCAG AA contrast) and the same logo, rendered by
 `app/ui`, which uses only the standard library. Pages and assets are built once, when the
 app starts; nothing is read from disk per request. Nothing loads from another origin: no
-CDN, no web fonts, and the favicon is a `data:` URI.
+CDN, no web fonts, and the favicon is a `data:` URI. The one exception is Cloudflare
+Turnstile on the sites home page, loaded only when a visitor asks for a trial key.
+
+The sites home page is the one sites-server response without the CSP sandbox, and only
+when `TURNSTILE_SITE_KEY` is set, because Turnstile cannot run in a sandboxed document. It
+is a fixed page built at startup, never user content, and a 200 for exactly `/` gets
+instead: `default-src 'none'; script-src 'self' https://challenges.cloudflare.com;
+frame-src https://challenges.cloudflare.com; connect-src <API origin>; style-src
+'sha256-<its inline style>'; img-src data:; base-uri 'none'; form-action 'none';
+frame-ancestors 'none'`, plus `X-Frame-Options: DENY` and the usual `nosniff`,
+`no-referrer` and `no-cache`. Everything else on the sites server, the 405 for `/` and
+`/home.js` included, keeps the sandbox headers. `/home.js` never stores the key; it hands
+it to the dashboard as `<api>/dashboard#key=…`, a fragment browsers never send, which the
+dashboard reads once and removes with `history.replaceState`.
 
 | Server | Route | Page |
 |---|---|---|
-| Sites | `GET/HEAD /` | What AgentPages is, where sites live, a curl example built from the configured API base URL, how to get a key, a link to the dashboard. No JavaScript; stylesheet inlined. |
+| Sites | `GET/HEAD /` | What AgentPages is, where sites live, a curl example built from the configured API base URL, "Try it free" (or, with no `TURNSTILE_SITE_KEY`, how an operator makes a key), a link to the dashboard. Stylesheet inlined. With trial keys off: no JavaScript and the usual sandbox headers. With them on: see below. |
+| Sites | `GET/HEAD /home.js` | The "Try it free" script; exists only when `TURNSTILE_SITE_KEY` is set. |
 | Sites | any miss, 405, 500 | Static HTML error pages (see Serving rules). |
 | API | `GET/HEAD /` | Base URL, the auth header, the endpoint table, the limits, links to the dashboard and the sites server. No JavaScript. |
 | API | `GET/HEAD /dashboard` | The owner dashboard shell (sign in, list, open, copy, delete, publish or update from a folder); all behaviour is in `/dashboard.js`. |
@@ -374,7 +418,7 @@ threat that matters, so the dashboard is built to leave no opening:
 | Oversized or chunked uploads | Streamed byte count (5 MiB), per-file limit after decode (1 MiB), 100 files per site, 10 sites per key. |
 | Cross-tenant access | Every site query filters by the caller's key id. Another key's site is 404, never 403. |
 | ID or slug enumeration | Random UUIDv4 ids and 80-bit random slugs. Uniform 404s. The redirect doesn't check existence. |
-| Uploaded JS attacking the API | Separate origin. The API uses bearer headers, not cookies, so there's no ambient credential to abuse, and it sends no CORS headers. |
+| Uploaded JS attacking the API | Separate origin. The API uses bearer headers, not cookies, so there's no ambient credential to abuse. Only `POST /v1/trial-keys` sends CORS headers, for exactly the sites origin; sandboxed pages send `Origin: null`, so their JSON preflight fails. |
 | Uploaded JS attacking other sites | CSP `sandbox` without `allow-same-origin` gives every page an opaque origin, so pages can't read each other or share storage. |
 | Malicious SVG or HTML | Served only from the sites origin, under the same CSP sandbox. |
 | MIME sniffing | Content-Type from an extension allowlist, plus `nosniff`. |
@@ -382,10 +426,11 @@ threat that matters, so the dashboard is built to leave no opening:
 | Compromised sites server reads key hashes | The DB is not mounted there: the sites container gets only `data/sites` and `data/slugs`, read-only. |
 | Tampered or corrupt pointer files | `slugs/*` must be a UUIDv4 and `current` must match `^v[1-9][0-9]*$`, or the result is 404. Unvalidated contents are never joined into a path. |
 | Key leakage via referrer | `Referrer-Policy: no-referrer`. Keys only ever travel in headers. |
-| Abuse through signup | No public signup. Keys come only from the CLI. |
+| Abuse through signup | No public signup. Standard keys come only from the CLI. Trial keys need an invisible Turnstile check verified server-side, are limited to 3 per visitor IP per 24 hours (counted under a write lock), and work for an hour. IPs are stored only as salted hashes. Expiring trial sites and limiting their size and content are later steps. |
+| Uploaded JS reading a trial key off the sites home page | The home page is on the sites origin, but uploaded pages are sandboxed into an opaque origin, so they can't script it, frame it (`frame-ancestors 'none'`) or read its storage (it stores nothing). The key is a one-hour trial key. |
 | Half-written site served | New version written fully before the atomic `os.replace` of `current`. |
 | Lost or replaced DB wipes the sites on disk | Startup recovery never deletes anything. It only repairs pointers for sites in the DB and logs a count of orphans. |
-| A key exposed to untrusted site content | The dashboard lives on the API origin only; the sites origin never receives a key. |
+| A key exposed to untrusted site content | The dashboard lives on the API origin only. The sites origin sees only a trial key, on its home page, which is never user content (see above). |
 | XSS on the API origin steals a key from the dashboard | Strict CSP (`script-src 'self'`, no inline script or style), DOM built with `textContent`, no HTML from strings, fetch only to `/v1/`; covered by tests that read the served script. |
 | Key persisted in the browser | Kept in a variable for the tab only. Only if the owner ticks the box is it also kept in that tab's `sessionStorage`, cleared on tab close, sign-out, any 401 and untick; never in localStorage, cookies, the URL or the DOM. Scripts on the API origin can read it there; the strict CSP and the absence of HTML-injection sinks are the mitigation. |
 | Clickjacking the dashboard | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |

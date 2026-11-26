@@ -8,11 +8,14 @@ SQLite driver: this process must not be able to open the DB that holds the key h
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 import os
+import re
 import stat
 from email.utils import formatdate, parsedate
+from urllib.parse import urlsplit
 
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
@@ -23,7 +26,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.config import Settings, get_settings
 from app.storage import mime, paths
 from app.storage.layout import SLUG_RE, Layout
-from app.ui.pages import SITES_404, SITES_405, SITES_500, sites_landing
+from app.ui import HOME_JS_BYTES
+from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, sites_landing
 
 logger = logging.getLogger("agentpages.sites")
 
@@ -35,6 +39,33 @@ SECURITY_HEADERS = {
 }
 _ENCODED_SEPARATORS = (b"%2f", b"%5c", b"%00")
 _HTML = "text/html; charset=utf-8"
+_JS = "text/javascript; charset=utf-8"
+TURNSTILE_ORIGIN = "https://challenges.cloudflare.com"
+
+
+def home_page_headers(page: bytes, api_base_url: str) -> dict[str, str]:
+    """Headers for the home page when it carries the "Try it free" card.
+
+    Cloudflare Turnstile can't run inside the sandbox every other response gets, so this
+    one fixed page (never user content: that lives only under /s/) gets a strict CSP
+    instead: its own /home.js and Turnstile's script and frame, fetch to the API origin
+    only, its inline <style> by hash, and no framing. Uploaded sites are still sandboxed,
+    so they run in an opaque origin and can never reach this page's origin.
+    """
+    styles = re.findall(rb"<style>(.*?)</style>", page, flags=re.S)
+    hashes = " ".join(
+        "'sha256-" + base64.b64encode(hashlib.sha256(style).digest()).decode() + "'" for style in styles
+    )
+    api = urlsplit(api_base_url)
+    csp = (
+        "default-src 'none'; "
+        f"script-src 'self' {TURNSTILE_ORIGIN}; "
+        f"frame-src {TURNSTILE_ORIGIN}; "
+        f"connect-src {api.scheme}://{api.netloc}; "
+        f"style-src {hashes or "'none'"}; "
+        "img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    )
+    return {**SECURITY_HEADERS, "Content-Security-Policy": csp, "X-Frame-Options": "DENY"}
 
 
 def _not_found() -> Response:
@@ -107,9 +138,11 @@ def _is_not_modified(response_headers: Headers, request_headers: Headers) -> boo
 
 
 class SitesApp:
-    def __init__(self, layout: Layout, home_page: bytes) -> None:
+    def __init__(self, layout: Layout, home_page: bytes, home_script: bool = False) -> None:
         self.layout = layout
         self.home_page = home_page
+        # /home.js exists only when the home page uses it (trial keys on).
+        self.home_script = home_script
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -129,6 +162,8 @@ class SitesApp:
             return JSONResponse({"status": "ok"})
         if path == "/":
             return Response(self.home_page, media_type=_HTML)
+        if path == HOME_SCRIPT and self.home_script:
+            return Response(HOME_JS_BYTES, media_type=_JS)
         if not path.startswith("/s/"):
             return _not_found()
         # Encoded separators are rejected before anything else, the redirect included.
@@ -196,8 +231,10 @@ class SecurityHeadersMiddleware:
     Set-Cookie, sends HEAD responses without a body (headers unchanged), and turns an
     unhandled error into a 500 page that carries the headers too."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, home_headers: dict[str, str] | None = None) -> None:
         self.app = app
+        # Replaces SECURITY_HEADERS on a 200 for "/" only (see home_page_headers).
+        self.home_headers = home_headers
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -213,7 +250,10 @@ class SecurityHeadersMiddleware:
                 started = True
                 headers = MutableHeaders(scope=message)
                 del headers["set-cookie"]
-                for name, value in SECURITY_HEADERS.items():
+                chosen = SECURITY_HEADERS
+                if self.home_headers and scope.get("path") == "/" and message["status"] == 200:
+                    chosen = self.home_headers
+                for name, value in chosen.items():
                     headers[name] = value
             elif head and message["type"] == "http.response.body" and message.get("body"):
                 message = {**message, "body": b""}
@@ -241,5 +281,12 @@ async def _lifespan(receive: Receive, send: Send) -> None:
 
 def create_app(settings: Settings | None = None) -> ASGIApp:
     settings = settings or get_settings()
-    home_page = sites_landing(settings.api_base_url, settings.sites_base_url)
-    return SecurityHeadersMiddleware(SitesApp(Layout(settings.data_dir), home_page))
+    trial = bool(settings.turnstile_site_key)
+    home_page = sites_landing(
+        settings.api_base_url,
+        settings.sites_base_url,
+        turnstile_site_key=settings.turnstile_site_key,
+        trial_key_minutes=settings.trial_key_ttl_minutes,
+    )
+    home_headers = home_page_headers(home_page, settings.api_base_url) if trial else None
+    return SecurityHeadersMiddleware(SitesApp(Layout(settings.data_dir), home_page, trial), home_headers)

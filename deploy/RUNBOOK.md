@@ -405,6 +405,50 @@ In the editor, change only `CLOUDFLARED_VERSION` to the new release tag. Expecte
 `cloudflared Pulled`, the container recreated, new `Registered tunnel connection` lines,
 then `Untagged` lines for the old tag.
 
+### Free trial keys
+
+"Try it free" on the sites home page is off until the Turnstile keys are set. To turn it
+on, first ship a version that has it (the steps above), then:
+
+1. Cloudflare dashboard → **Turnstile** → **Add widget**. Widget name: `AgentPages`.
+   **Hostnames**: add the sites hostname only (the host part of `$AP_SITES`). **Widget
+   Mode**: **Invisible**. Pre-clearance: **No**. Create it, then keep the page open: it
+   shows the **Site Key** and the **Secret Key**.
+2. VPS:
+
+   ```sh
+   cd /opt/agentpages
+   openssl rand -hex 32
+   nano .env
+   ```
+
+   A `.env` made from an older `deploy/prod.env.example` lacks the trial lines: copy the
+   block that starts at `# Free trial keys` from `deploy/prod.env.example` to the end of
+   `.env`. Then fill in `TURNSTILE_SITE_KEY` (the Site Key), `TURNSTILE_SECRET_KEY` (the
+   Secret Key) and `IP_HASH_SALT` (the line `openssl` printed), and keep
+   `AGENTPAGES_CLIENT_IP_HEADER=CF-Connecting-IP`. Never paste these values anywhere else.
+3. VPS:
+
+   ```sh
+   docker compose up -d --wait
+   awk -F= '$1 ~ /^(TURNSTILE_SECRET_KEY|IP_HASH_SALT)$/ { print $1, length($2) }' .env
+   ```
+
+   Expected: api and sites recreated and Healthy, then each secret's name with a
+   non-zero length (never the value).
+4. Mac: open `$AP_SITES/` in a browser, choose **Get a free 1-hour key**, and run the curl
+   command it shows. The reply has a `url` that opens the new site.
+
+To see how trial keys are used (counts only), VPS:
+
+```sh
+docker compose exec api agentpages trial-stats
+```
+
+To turn trial keys off again, empty `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in
+`.env` and run `docker compose up -d --wait`. Existing trial keys keep working until they
+expire.
+
 ## k. Rollback
 
 VPS, in `/opt/agentpages`. Keep the data:

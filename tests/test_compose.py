@@ -51,10 +51,39 @@ def test_service_gets_both_public_base_urls_from_env_with_the_app_defaults(servi
         assert match[2] == default
 
 
-def test_sites_service_environment_is_only_the_data_dir_and_base_urls():
+def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_trial_settings():
     env = _environment("sites")
-    assert set(env) == {"AGENTPAGES_DATA_DIR", "AGENTPAGES_API_BASE_URL", "AGENTPAGES_SITES_BASE_URL"}
+    assert set(env) == {
+        "AGENTPAGES_DATA_DIR",
+        "AGENTPAGES_API_BASE_URL",
+        "AGENTPAGES_SITES_BASE_URL",
+        "TURNSTILE_SITE_KEY",
+        "TRIAL_KEY_TTL_MINUTES",
+    }
     assert env["AGENTPAGES_DATA_DIR"] == "/data"
+
+
+TRIAL_ENV = {
+    # name: (services that get it, default in compose, matching the app's default)
+    "TURNSTILE_SITE_KEY": ({"sites"}, ""),
+    "TURNSTILE_SECRET_KEY": ({"api"}, ""),
+    "IP_HASH_SALT": ({"api"}, ""),
+    "TRIAL_KEY_TTL_MINUTES": ({"api", "sites"}, "60"),
+    "TRIAL_KEYS_PER_IP_PER_DAY": ({"api"}, "3"),
+    "AGENTPAGES_CLIENT_IP_HEADER": ({"api"}, ""),
+}
+
+
+@pytest.mark.parametrize("name", sorted(TRIAL_ENV))
+def test_trial_settings_come_from_env_and_secrets_never_reach_sites(name):
+    services, default = TRIAL_ENV[name]
+    for service in ("api", "sites"):
+        env = _environment(service)
+        if service not in services:
+            assert name not in env, (service, name)
+            continue
+        # Interpolated from .env, never a literal value in the file.
+        assert env[name] == f"${{{name}:-{default}}}", (service, name, env.get(name))
 
 
 def test_no_env_file_and_no_shared_environment():

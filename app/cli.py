@@ -1,4 +1,4 @@
-"""agentpages CLI: create, list and revoke API keys.
+"""agentpages CLI: create, list and revoke API keys, and count how trial keys are used.
 
 It opens the SQLite DB directly, so it must run in the same OS and kernel as the API
 (see "Auth" in DESIGN.md). If the DB doesn't exist yet, it creates it with the schema.
@@ -7,8 +7,10 @@ It opens the SQLite DB directly, so it must run in the same OS and kernel as the
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from contextlib import closing
+from datetime import UTC, datetime
 
 from app.config import get_settings
 from app.storage import db
@@ -45,6 +47,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     revoke = commands.add_parser("revoke-key", help="revoke a key immediately")
     revoke.add_argument("key_id", type=_parse_key_id, metavar="KEY_ID", help="id shown by list-keys")
+
+    stats = commands.add_parser(
+        "trial-stats", help="count trial keys and what they published (counts only, no personal data)"
+    )
+    stats.add_argument("--json", action="store_true", help="print one JSON object")
     return parser
 
 
@@ -68,8 +75,11 @@ def _list_keys(conn) -> int:
     if not rows:
         print("No keys.")
         return 0
-    table = [("ID", "NAME", "CREATED_AT", "REVOKED_AT")]
-    table += [(str(r["id"]), r["name"], r["created_at"], r["revoked_at"] or "-") for r in rows]
+    table = [("ID", "NAME", "KIND", "CREATED_AT", "EXPIRES_AT", "REVOKED_AT")]
+    table += [
+        (str(r["id"]), r["name"], r["kind"], r["created_at"], r["expires_at"] or "-", r["revoked_at"] or "-")
+        for r in rows
+    ]
     widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
     for row in table:
         print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip())
@@ -97,6 +107,35 @@ def _revoke_key(conn, key_id: int) -> int:
     return 0
 
 
+_STATS_LINES = (
+    ("created", "Trial keys created"),
+    ("created_24h", "  in the last 24 hours"),
+    ("created_7d", "  in the last 7 days"),
+    ("active_now", "Trial keys still valid now"),
+    ("published_any", "Trial keys that published at least 1 site"),
+    ("publishes", "Sites published with trial keys"),
+    ("publishes_per_key", "Publishes per trial key"),
+    ("publishes_per_publishing_key", "Publishes per trial key that published"),
+    ("max_publishes", "Most publishes by one trial key"),
+    ("bucket_0", "Trial keys with 0 publishes"),
+    ("bucket_1", "  with 1 publish"),
+    ("bucket_2_3", "  with 2-3 publishes"),
+    ("bucket_4_plus", "  with 4 or more"),
+    ("live_trial_sites", "Trial sites live now"),
+)
+
+
+def _trial_stats(conn, as_json: bool) -> int:
+    stats = db.trial_stats(conn, datetime.now(UTC))
+    if as_json:
+        print(json.dumps(stats, sort_keys=True))
+        return 0
+    width = max(len(label) for _, label in _STATS_LINES)
+    for name, label in _STATS_LINES:
+        print(f"{label.ljust(width)}  {stats[name]}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     layout = Layout(get_settings().data_dir)
@@ -108,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
             return _create_key(conn, args.name)
         if args.command == "list-keys":
             return _list_keys(conn)
+        if args.command == "trial-stats":
+            return _trial_stats(conn, args.json)
         return _revoke_key(conn, args.key_id)
 
 

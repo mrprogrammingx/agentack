@@ -10,19 +10,30 @@ import hashlib
 import re
 import secrets
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 KEY_PREFIX = "ap_"
-KEY_RE = re.compile(r"ap_[A-Za-z0-9_-]{43}")
+# Trial keys carry their own prefix so logs and support can tell them apart at a glance.
+TRIAL_KEY_PREFIX = "ap_trial_"
+KEY_RE = re.compile(r"ap_(?:trial_)?[A-Za-z0-9_-]{43}")
 
+KIND_STANDARD = "standard"
+KIND_TRIAL = "trial"
+
+# Fresh databases get every column here. Databases made before a column existed get it
+# from migrate(), which init_schema() runs after this script.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS keys (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT NOT NULL,
-    key_hash    TEXT NOT NULL UNIQUE,
-    created_at  TEXT NOT NULL,
-    revoked_at  TEXT
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    name             TEXT NOT NULL,
+    key_hash         TEXT NOT NULL UNIQUE,
+    created_at       TEXT NOT NULL,
+    revoked_at       TEXT,
+    kind             TEXT NOT NULL DEFAULT 'standard' CHECK (kind IN ('standard', 'trial')),
+    expires_at       TEXT,
+    created_ip_hash  TEXT,
+    publish_count    INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sites (
     id          TEXT PRIMARY KEY,
@@ -30,19 +41,42 @@ CREATE TABLE IF NOT EXISTS sites (
     key_id      INTEGER NOT NULL REFERENCES keys(id),
     version     INTEGER NOT NULL,
     created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
+    updated_at  TEXT NOT NULL,
+    key_kind    TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial'))
 );
 CREATE INDEX IF NOT EXISTS sites_key_id ON sites(key_id);
 """
 
+# Columns added after the first release: (table, column, definition). ADD COLUMN gives
+# existing rows the default, so keys made before trial keys existed stay standard keys
+# with no expiry, and their sites stay standard sites.
+_ADDED_COLUMNS = (
+    ("keys", "kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (kind IN ('standard', 'trial'))"),
+    ("keys", "expires_at", "TEXT"),
+    ("keys", "created_ip_hash", "TEXT"),
+    ("keys", "publish_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("sites", "key_kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial'))"),
+)
+# Indexes on added columns, created once the columns surely exist.
+_INDEXES = """
+CREATE INDEX IF NOT EXISTS keys_trial_ip ON keys(created_ip_hash, created_at) WHERE kind = 'trial';
+CREATE INDEX IF NOT EXISTS sites_key_kind ON sites(key_kind);
+"""
+
+
+def iso(moment: datetime) -> str:
+    """ISO-8601 UTC timestamp ending in Z, e.g. 2026-10-21T19:00:00Z. Strings in this
+    form sort in time order, so SQL compares them directly."""
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 
 def utc_now() -> str:
-    """ISO-8601 UTC timestamp ending in Z, e.g. 2026-10-21T19:00:00Z."""
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return iso(datetime.now(UTC))
 
 
-def generate_key() -> str:
-    return KEY_PREFIX + secrets.token_urlsafe(32)
+def generate_key(kind: str = KIND_STANDARD) -> str:
+    prefix = TRIAL_KEY_PREFIX if kind == KIND_TRIAL else KEY_PREFIX
+    return prefix + secrets.token_urlsafe(32)
 
 
 def hash_key(key: str) -> str:
@@ -63,6 +97,27 @@ def connect(db_path: Path) -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    migrate(conn)
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Add any missing columns and indexes. Safe to run on every start, and from the API
+    and the CLI at once: the check and the ALTERs share one write lock."""
+    begin(conn)
+    try:
+        for table, column, definition in _ADDED_COLUMNS:
+            if column not in _columns(conn, table):
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        for statement in filter(None, (part.strip() for part in _INDEXES.split(";"))):
+            conn.execute(statement)
+        commit(conn)
+    except BaseException:
+        rollback(conn)
+        raise
 
 
 def begin(conn: sqlite3.Connection) -> None:
@@ -81,16 +136,28 @@ def rollback(conn: sqlite3.Connection) -> None:
 # Keys
 
 
-def create_key(conn: sqlite3.Connection, name: str, key_hash: str, now: str) -> int:
+def create_key(
+    conn: sqlite3.Connection,
+    name: str,
+    key_hash: str,
+    now: str,
+    *,
+    kind: str = KIND_STANDARD,
+    expires_at: str | None = None,
+    created_ip_hash: str | None = None,
+) -> int:
     cur = conn.execute(
-        "INSERT INTO keys (name, key_hash, created_at) VALUES (?, ?, ?)",
-        (name, key_hash, now),
+        "INSERT INTO keys (name, key_hash, created_at, kind, expires_at, created_ip_hash)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (name, key_hash, now, kind, expires_at, created_ip_hash),
     )
     return int(cur.lastrowid)
 
 
 def list_keys(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT id, name, created_at, revoked_at FROM keys ORDER BY id").fetchall()
+    return conn.execute(
+        "SELECT id, name, kind, created_at, expires_at, revoked_at FROM keys ORDER BY id"
+    ).fetchall()
 
 
 def get_key(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | None:
@@ -105,18 +172,71 @@ def revoke_key(conn: sqlite3.Connection, key_id: int, now: str) -> None:
     )
 
 
-def key_is_active(conn: sqlite3.Connection, key_id: int) -> bool:
-    row = conn.execute(
-        "SELECT 1 FROM keys WHERE id = ? AND revoked_at IS NULL", (key_id,)
+def find_unrevoked_key(conn: sqlite3.Connection, key_hash: str) -> sqlite3.Row | None:
+    """The key's id, kind and expiry, or None if it is unknown or revoked. Expiry is the
+    caller's check, against its own clock."""
+    return conn.execute(
+        "SELECT id, kind, expires_at FROM keys WHERE key_hash = ? AND revoked_at IS NULL",
+        (key_hash,),
     ).fetchone()
-    return row is not None
 
 
-def find_active_key_id(conn: sqlite3.Connection, key_hash: str) -> int | None:
-    row = conn.execute(
-        "SELECT id FROM keys WHERE key_hash = ? AND revoked_at IS NULL", (key_hash,)
+def get_unrevoked_key(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT id, kind, expires_at FROM keys WHERE id = ? AND revoked_at IS NULL", (key_id,)
     ).fetchone()
-    return int(row["id"]) if row is not None else None
+
+
+def is_expired(row: sqlite3.Row, now: str) -> bool:
+    return row["expires_at"] is not None and row["expires_at"] <= now
+
+
+def trial_keys_since(conn: sqlite3.Connection, ip_hash: str, since: str) -> tuple[int, str | None]:
+    """How many trial keys this IP hash made after `since`, and when the oldest of them was
+    made (None if none)."""
+    row = conn.execute(
+        "SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM keys"
+        " WHERE kind = 'trial' AND created_ip_hash = ? AND created_at > ?",
+        (ip_hash, since),
+    ).fetchone()
+    return int(row["n"]), row["oldest"]
+
+
+def record_publish(conn: sqlite3.Connection, key_id: int) -> None:
+    conn.execute("UPDATE keys SET publish_count = publish_count + 1 WHERE id = ?", (key_id,))
+
+
+def trial_stats(conn: sqlite3.Connection, now: datetime) -> dict[str, int | float]:
+    """Counts only: no names, hashes or addresses."""
+    day = iso(now - timedelta(days=1))
+    week = iso(now - timedelta(days=7))
+    stamp = iso(now)
+    row = conn.execute(
+        """
+        SELECT
+            COUNT(*)                                             AS created,
+            COALESCE(SUM(created_at > ?), 0)                     AS created_24h,
+            COALESCE(SUM(created_at > ?), 0)                     AS created_7d,
+            COALESCE(SUM(expires_at > ? AND revoked_at IS NULL), 0) AS active_now,
+            COALESCE(SUM(publish_count >= 1), 0)                 AS published_any,
+            COALESCE(SUM(publish_count), 0)                      AS publishes,
+            COALESCE(MAX(publish_count), 0)                      AS max_publishes,
+            COALESCE(SUM(publish_count = 0), 0)                  AS bucket_0,
+            COALESCE(SUM(publish_count = 1), 0)                  AS bucket_1,
+            COALESCE(SUM(publish_count BETWEEN 2 AND 3), 0)      AS bucket_2_3,
+            COALESCE(SUM(publish_count >= 4), 0)                 AS bucket_4_plus
+        FROM keys WHERE kind = 'trial'
+        """,
+        (day, week, stamp),
+    ).fetchone()
+    live = conn.execute("SELECT COUNT(*) AS n FROM sites WHERE key_kind = 'trial'").fetchone()
+    stats: dict[str, int | float] = {name: int(row[name]) for name in row.keys()}
+    stats["live_trial_sites"] = int(live["n"])
+    created = stats["created"]
+    stats["publishes_per_key"] = round(stats["publishes"] / created, 2) if created else 0.0
+    publishing = stats["published_any"]
+    stats["publishes_per_publishing_key"] = round(stats["publishes"] / publishing, 2) if publishing else 0.0
+    return stats
 
 
 # Sites. Every per-site query a caller can reach filters by key_id.
@@ -128,12 +248,18 @@ def count_sites(conn: sqlite3.Connection, key_id: int) -> int:
 
 
 def insert_site(
-    conn: sqlite3.Connection, site_id: str, slug: str, key_id: int, version: int, now: str
+    conn: sqlite3.Connection,
+    site_id: str,
+    slug: str,
+    key_id: int,
+    version: int,
+    now: str,
+    key_kind: str = KIND_STANDARD,
 ) -> None:
     conn.execute(
-        "INSERT INTO sites (id, slug, key_id, version, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
-        (site_id, slug, key_id, version, now, now),
+        "INSERT INTO sites (id, slug, key_id, version, created_at, updated_at, key_kind)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (site_id, slug, key_id, version, now, now, key_kind),
     )
 
 

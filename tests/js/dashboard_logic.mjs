@@ -13,6 +13,8 @@
 //   [e] a sign-in that can't be verified keeps no key.
 // The "remember" checks cover the opt-in box: sessionStorage only, under one name, cleared
 // on sign-out, on any 401 and on untick; localStorage is never touched.
+// The "trial" checks cover free trial keys: the ap_trial_ format, the key handed over in
+// the URL fragment (read once, wiped from the address bar), and the expired-key message.
 // Each scenario runs the script on a fresh page; a reload is a fresh page that is handed
 // the previous page's sessionStorage.
 import fs from "node:fs";
@@ -100,7 +102,7 @@ const refusingStorage = {
 // A fresh page with the dashboard script running in it. options.sessionStorage carries a
 // tab's storage over a reload; options.replies are queued before the script runs, for the
 // request it makes on load; options.storageAccessThrows makes reading the sessionStorage
-// global itself throw.
+// global itself throw; options.hash is the URL fragment the page opens with.
 function boot(options = {}) {
   const env = createEnvironment();
   if (options.sessionStorage) env.sessionStorage = options.sessionStorage;
@@ -129,6 +131,16 @@ function boot(options = {}) {
     TextEncoder,
     btoa,
     encodeURIComponent,
+    decodeURIComponent,
+  };
+  const address = { pathname: "/dashboard", search: "", hash: options.hash || "" };
+  const historyCalls = [];
+  context.location = address;
+  context.history = {
+    replaceState(state, title, url) {
+      historyCalls.push(url);
+      address.hash = "";
+    },
   };
   if (options.storageAccessThrows) {
     Object.defineProperty(context, "sessionStorage", {
@@ -140,7 +152,7 @@ function boot(options = {}) {
     context.sessionStorage = env.sessionStorage;
   }
   vm.runInNewContext(SCRIPT, context);
-  const page = { ...env, calls: net.calls, clipboard, navigator };
+  const page = { ...env, calls: net.calls, clipboard, navigator, address, historyCalls };
   page.reply = (...replies) => net.replies.push(...replies);
   page.signIn = async (key) => {
     env.$("api-key").value = key;
@@ -213,6 +225,44 @@ const enc = new TextEncoder();
 const textFile = (relativePath, text) => fakeFile(relativePath, enc.encode(text));
 
 // Scenarios
+
+const TRIAL_KEY = "ap_trial_" + "T".repeat(43);
+const EXPIRED = {
+  status: 401,
+  body: { error: { code: "key_expired", message: "Trial key expired. Create a new one or keep your site (coming soon)." } },
+};
+
+async function trialKeyFromFragment() {
+  const page = boot({ hash: "#key=" + encodeURIComponent(TRIAL_KEY), replies: [{ status: 200, body: { sites: [] } }] });
+  await settle();
+  const $ = page.$;
+  check("trial: a key in the fragment signs in with one list call", page.calls.length === 1 && carriesKey(page.calls[0], TRIAL_KEY));
+  check("trial: the fragment is wiped from the address bar", page.address.hash === "" && page.historyCalls[0] === "/dashboard");
+  check("trial: signed in, the sites list shows", $("sites").hidden === false && $("signin").hidden === true);
+  check("trial: [b] the handed-over key is nowhere in the page or storage", keyLeaks(page, TRIAL_KEY).length === 0, keyLeaks(page, TRIAL_KEY));
+}
+
+async function trialBadFragment() {
+  const page = boot({ hash: "#key=nope" });
+  await settle();
+  check("trial: a fragment without a valid key sends nothing", page.calls.length === 0);
+  check("trial: and says the key is invalid", page.$("error").textContent === INVALID_KEY);
+  check("trial: and is wiped too", page.address.hash === "");
+}
+
+async function trialKeyTypedAndExpired() {
+  const page = boot();
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(TRIAL_KEY);
+  check("trial: a pasted ap_trial_ key is accepted", page.calls.length === 1 && page.$("sites").hidden === false);
+  page.reply(EXPIRED);
+  await page.$("refresh").fire("click");
+  await settle();
+  check("trial: an expired key signs out with the server's expiry message", page.$("signin").hidden === false && page.$("error").textContent === EXPIRED.body.error.message);
+  page.reply(UNAUTHORIZED);
+  await page.signIn(KEY);
+  check("trial: a plain 401 still reads as invalid or revoked", page.$("error").textContent === INVALID_KEY);
+}
 
 async function signInListCopyDelete() {
   const page = boot();
@@ -702,6 +752,9 @@ const SCENARIOS = [
     "unverified sign-in: HTTP 500",
     () => unverifiedSignIn("a 500", { status: 500, body: { error: { code: "internal_error", message: "internal error" } } }, "internal error"),
   ],
+  ["trial: key in the fragment", trialKeyFromFragment],
+  ["trial: bad fragment", trialBadFragment],
+  ["trial: typed key, then expired", trialKeyTypedAndExpired],
   ["remember: opt-in", rememberIsOptIn],
   ["remember: across a reload", rememberAcrossAReload],
   ["remember: revoked key", rememberedKeyRevoked],

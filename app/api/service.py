@@ -17,14 +17,16 @@ import secrets
 import sqlite3
 import stat
 import uuid
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
-from app.api.errors import ApiError, site_not_found, unauthorized
+from app.api.errors import ApiError, key_expired, site_not_found, unauthorized
 from app.api.schemas import UploadFileIn, UploadIn, describe
 from app.storage import db, paths
 from app.storage.layout import SITE_ID_RE, Layout, remove_entry
@@ -111,10 +113,22 @@ def _decode(item: UploadFileIn) -> bytes:
         raise ApiError(400, "bad_request", f"content of {item.path!r} is not valid Unicode") from None
 
 
+Clock = Callable[[], datetime]
+
+
+def system_clock() -> datetime:
+    return datetime.now(UTC)
+
+
 class SiteService:
-    def __init__(self, layout: Layout, sites_base_url: str) -> None:
+    def __init__(self, layout: Layout, sites_base_url: str, clock: Clock = system_clock) -> None:
         self.layout = layout
         self.sites_base_url = sites_base_url.rstrip("/")
+        # Every timestamp and every expiry check reads this clock; tests swap it.
+        self.clock = clock
+
+    def now(self) -> str:
+        return db.iso(self.clock())
 
     def _connect(self) -> closing[sqlite3.Connection]:
         return closing(db.connect(self.layout.db_path))
@@ -138,18 +152,27 @@ class SiteService:
             return None
         return db.get_site(conn, site_id, key_id)
 
-    @staticmethod
-    def _require_active_key(conn: sqlite3.Connection, key_id: int) -> None:
-        # Auth ran before the body streamed; re-check under the lock so a key revoked
-        # mid-upload can't finish the write.
-        if not db.key_is_active(conn, key_id):
+    def _require_active_key(self, conn: sqlite3.Connection, key_id: int) -> sqlite3.Row:
+        # Auth ran before the body streamed; re-check under the lock so a key revoked or
+        # expired mid-upload can't finish the write.
+        row = db.get_unrevoked_key(conn, key_id)
+        if row is None:
             raise unauthorized("invalid API key")
+        if db.is_expired(row, self.now()):
+            raise key_expired()
+        return row
 
     # Auth and reads
 
-    def active_key_id(self, key: str) -> int | None:
+    def authenticate(self, key: str) -> int:
+        """The key's id. 401 for an unknown or revoked key, and for an expired one."""
         with self._connect() as conn:
-            return db.find_active_key_id(conn, db.hash_key(key))
+            row = db.find_unrevoked_key(conn, db.hash_key(key))
+        if row is None:
+            raise unauthorized("invalid API key")
+        if db.is_expired(row, self.now()):
+            raise key_expired()
+        return int(row["id"])
 
     def require_site(self, key_id: int, site_id: str) -> None:
         """404 unless the site exists and belongs to key_id. Used before reading a body."""
@@ -203,7 +226,7 @@ class SiteService:
             # 1. Lock, then count inside the transaction so concurrent POSTs can't pass 10.
             db.begin(conn)
             try:
-                self._require_active_key(conn, key_id)
+                key = self._require_active_key(conn, key_id)
                 if db.count_sites(conn, key_id) >= MAX_SITES_PER_KEY:
                     raise ApiError(
                         422,
@@ -213,8 +236,10 @@ class SiteService:
                 # 2. Write v1/ fully, then current.
                 self._write_version(site_id, 1, files)
                 self.layout.write_current(site_id, 1)
-                # 3. Insert the row and commit.
-                db.insert_site(conn, site_id, slug, key_id, 1, db.utc_now())
+                # 3. Insert the row and commit. The site records its key's kind, so trial
+                # sites can be found (and later expired) without joining on keys.
+                db.insert_site(conn, site_id, slug, key_id, 1, self.now(), key["kind"])
+                db.record_publish(conn, key_id)
                 db.commit(conn)
             except BaseException:
                 # Clean up while the lock is still held, then roll back.
@@ -225,6 +250,8 @@ class SiteService:
                 raise
         # 4. Writing the slug file publishes the site.
         self.layout.write_slug(slug, site_id)
+        if key["kind"] == db.KIND_TRIAL:
+            logger.info("trial key %d published a site", key_id)
         return {"id": site_id, "slug": slug, "url": self._url(slug), "version": 1}
 
     def replace_site(self, key_id: int, site_id: str, files: list[UploadFile]) -> dict[str, Any]:
@@ -257,7 +284,7 @@ class SiteService:
                 raise
             # 4. Record the new version and commit; on failure, switch back, then delete v{n+1}.
             try:
-                db.set_site_version(conn, site_id, n + 1, db.utc_now())
+                db.set_site_version(conn, site_id, n + 1, self.now())
                 db.commit(conn)
             except BaseException:
                 try:

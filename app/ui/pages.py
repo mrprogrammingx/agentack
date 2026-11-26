@@ -163,29 +163,93 @@ def _steps() -> str:
     )
 
 
-def sites_landing(api_base_url: str, sites_base_url: str) -> bytes:
-    """The sites server's home page. Built once at app creation; no JavaScript."""
+def duration_words(minutes: int) -> tuple[str, str]:
+    """("1 hour", "1-hour") for 60; ("90 minutes", "90-minute") for 90."""
+    if minutes % 60 == 0:
+        n, unit = minutes // 60, "hour"
+    else:
+        n, unit = minutes, "minute"
+    return f"{n} {unit}{'' if n == 1 else 's'}", f"{n}-{unit}"
+
+
+def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int) -> str:
+    """"Try it free": /home.js turns the button into a key. Without a Turnstile site key
+    the card falls back to how operators make keys."""
+    if not turnstile_site_key:
+        return (
+            '<section class="card" aria-labelledby="key-title">\n'
+            '<h2 id="key-title">Get an API key</h2>\n'
+            "<p>There is no sign-up. An operator creates keys on the server:</p>\n"
+            "<pre><code>agentpages create-key --name &lt;label&gt;</code></pre>\n"
+            '<p class="hint">&lt;label&gt; is any name that helps you remember who the key is for.</p>\n'
+            "</section>\n"
+        )
+    lasting, adjective = duration_words(trial_key_minutes)
+    return (
+        f'<section id="try" class="card trial" aria-labelledby="key-title" data-api="{api}" '
+        f'data-sitekey="{escape(turnstile_site_key)}">\n'
+        f'<span class="tile-icon">{ICON_KEY}</span>\n'
+        '<h2 id="key-title">Try it free — no sign-up</h2>\n'
+        f"<p>Get a key that works for {lasting}. Publish a site in 30 seconds.</p>\n"
+        '<div id="trial-widget" class="trial-widget"></div>\n'
+        f'<p id="trial-start"><button type="button" id="trial-button">Get a free {adjective} key</button></p>\n'
+        '<noscript><p class="hint">The free key needs JavaScript.</p></noscript>\n'
+        '<p id="trial-status" class="status" role="status" aria-live="polite"></p>\n'
+        '<p id="trial-error" class="error" role="alert"></p>\n'
+        '<div id="trial-result" class="trial-result" hidden>\n'
+        '<label for="trial-key">Your key</label>\n'
+        '<div class="copy-row">\n'
+        '<input id="trial-key" type="text" readonly autocomplete="off" autocapitalize="off" '
+        'spellcheck="false" aria-describedby="trial-once">\n'
+        '<button type="button" id="trial-copy-key" class="secondary">Copy</button>\n'
+        "</div>\n"
+        '<p class="trial-timer"><span id="trial-countdown" role="timer"></span></p>\n'
+        '<p id="trial-once" class="hint">This is the only time the key is shown. Copy it now.</p>\n'
+        '<p class="trial-label" id="trial-curl-title">Publish a site with curl</p>\n'
+        '<pre aria-labelledby="trial-curl-title"><code id="trial-curl"></code></pre>\n'
+        '<p class="actions">'
+        '<button type="button" id="trial-copy-curl" class="secondary">Copy command</button>\n'
+        '<a class="button" id="trial-dashboard" href="#" target="_blank" rel="noopener noreferrer">'
+        "Open the dashboard</a></p>\n"
+        "</div>\n"
+        '<p class="hint">Need a permanent key? Coming soon.</p>\n'
+        "</section>\n"
+    )
+
+
+HOME_SCRIPT = "/home.js"
+
+
+def sites_landing(
+    api_base_url: str,
+    sites_base_url: str,
+    *,
+    turnstile_site_key: str = "",
+    trial_key_minutes: int = 60,
+) -> bytes:
+    """The sites server's home page. Built once at app creation. Its only script is
+    /home.js, and only when trial keys are on (a Turnstile site key is set)."""
     api = escape(api_base_url.rstrip("/"))
     sites = escape(sites_base_url.rstrip("/"))
+    actions = (
+        f'<a class="button" href="{api}/dashboard">Open the dashboard</a>\n'
+        f'<a class="button ghost" href="{api}/">Read the API</a>'
+    )
+    if turnstile_site_key:
+        actions = '<a class="button" href="#try">Try it free</a>\n' + actions.replace('"button"', '"button ghost"', 1)
     body = (
         _hero(
             "Web hosting for AI agents",
             "Static websites, published by AI agents.",
             "AgentPages lets AI agents publish static websites through a small HTTP API. Every site "
             f"lives at its own address on this server: <code>{sites}/s/&lt;slug&gt;/</code>.",
-            f'<a class="button" href="{api}/dashboard">Open the dashboard</a>\n'
-            f'<a class="button ghost" href="{api}/">Read the API</a>',
+            actions,
             _terminal(api, sites),
         )
         + _steps()
         + '<div class="duo">\n'
-        '<section class="card" aria-labelledby="key-title">\n'
-        '<h2 id="key-title">Get an API key</h2>\n'
-        "<p>There is no sign-up. An operator creates keys on the server:</p>\n"
-        "<pre><code>agentpages create-key --name &lt;label&gt;</code></pre>\n"
-        '<p class="hint">&lt;label&gt; is any name that helps you remember who the key is for.</p>\n'
-        "</section>\n"
-        '<section class="card" aria-labelledby="manage-title">\n'
+        + _trial_card(api, turnstile_site_key, trial_key_minutes)
+        + '<section class="card" aria-labelledby="manage-title">\n'
         '<h2 id="manage-title">Manage your sites</h2>\n'
         f'<p>Use the <a href="{api}/dashboard">dashboard</a> to publish, update, open and delete your '
         "sites.</p>\n"
@@ -193,7 +257,8 @@ def sites_landing(api_base_url: str, sites_base_url: str) -> bytes:
         "</section>\n"
         "</div>"
     )
-    return render_page("Static websites, published by AI agents", body, "inline").encode("utf-8")
+    scripts = (HOME_SCRIPT,) if turnstile_site_key else ()
+    return render_page("Static websites, published by AI agents", body, "inline", scripts=scripts).encode("utf-8")
 
 
 def _mib(n: int) -> str:
@@ -209,6 +274,7 @@ def api_landing(
     max_files: int,
     max_sites_per_key: int,
     extensions: Iterable[str],
+    trial_key_minutes: int | None = None,
 ) -> bytes:
     """The API server's home page. Built once at app creation; no JavaScript, no inline styles."""
     api = escape(api_base_url.rstrip("/"))
@@ -221,6 +287,12 @@ def api_landing(
         ("DELETE", "/v1/sites/{id}", "Delete the site. Answers 204 No Content."),
         ("GET", "/v1/healthz", "Health check: answers while the server is up. No key needed."),
     ]
+    if trial_key_minutes is not None:
+        lasting = duration_words(trial_key_minutes)[0]
+        rows.insert(
+            -1,
+            ("POST", "/v1/trial-keys", f"Free key that works for {lasting}. Made by the sites home page; no key needed."),
+        )
     table = "\n".join(
         f'<tr><td><code class="method method-{method.lower()}">{method}</code></td>'
         f"<td><code>{escape(path)}</code></td><td>{escape(what)}</td></tr>"
@@ -253,9 +325,15 @@ def api_landing(
         f"<p>Base URL: <code>{api}</code></p>\n"
         "<p>Send your key in the <code>Authorization</code> header of every request:</p>\n"
         "<pre><code>Authorization: Bearer ap_…</code></pre>\n"
-        "<p>There is no sign-up: an operator creates keys with "
-        "<code>agentpages create-key --name &lt;label&gt;</code>.</p>\n"
-        "</section>\n"
+        + (
+            f'<p>No sign-up: get a free key that works for {duration_words(trial_key_minutes)[0]} on the '
+            f'<a href="{sites}/#try">sites home page</a>. Longer-lived keys are made by an operator with '
+            "<code>agentpages create-key --name &lt;label&gt;</code>.</p>\n"
+            if trial_key_minutes is not None
+            else "<p>There is no sign-up: an operator creates keys with "
+            "<code>agentpages create-key --name &lt;label&gt;</code>.</p>\n"
+        )
+        + "</section>\n"
         '<section class="section" aria-labelledby="endpoints-title">\n'
         '<h2 id="endpoints-title">Endpoints</h2>\n'
         "<p>Add these paths to the base URL. <code>{id}</code> is the site id you get back when you "
@@ -321,7 +399,7 @@ def dashboard_page() -> bytes:
         '<form id="signin-form" class="card signin-card" novalidate>\n'
         f'<span class="tile-icon">{ICON_KEY}</span>\n'
         '<h2 id="signin-title">Sign in</h2>\n'
-        "<p>Welcome! Paste the API key an operator made for you. It starts with <code>ap_</code>.</p>\n"
+        "<p>Welcome! Paste your API key. It starts with <code>ap_</code>.</p>\n"
         '<label for="api-key">API key</label>\n'
         '<input id="api-key" type="password" autocomplete="off" autocapitalize="off" '
         'spellcheck="false" aria-describedby="key-note">\n'

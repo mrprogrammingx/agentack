@@ -28,20 +28,21 @@ def _service(request: Request) -> SiteService:
     return request.app.state.service
 
 
-async def read_json_body(request: Request) -> bytes:
-    """Check the media type, then stream the body, aborting as soon as it passes 5 MiB."""
+async def read_json_body(request: Request, limit: int = MAX_BODY_BYTES) -> bytes:
+    """Check the media type, then stream the body, aborting as soon as it passes the limit
+    (5 MiB for uploads)."""
     media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if media_type != "application/json":
         raise ApiError(415, "unsupported_media_type", "Content-Type must be application/json")
-    too_large = ApiError(413, "payload_too_large", f"request body is over {MAX_BODY_BYTES} bytes")
+    too_large = ApiError(413, "payload_too_large", f"request body is over {limit} bytes")
     declared = request.headers.get("content-length")
-    if declared is not None and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+    if declared is not None and declared.isdigit() and int(declared) > limit:
         raise too_large
     body = bytearray()
     try:
         async for chunk in request.stream():
             body += chunk
-            if len(body) > MAX_BODY_BYTES:
+            if len(body) > limit:
                 raise too_large
     except ClientDisconnect:
         raise ApiError(400, "bad_request", "client disconnected") from None

@@ -24,7 +24,7 @@ def _boom(*args, **kwargs):
         (db, "insert_site", "POST", "/v1/sites"),
         (db, "set_site_version", "PUT", "/v1/sites/{id}"),
         (db, "delete_site", "DELETE", "/v1/sites/{id}"),
-        (db, "find_active_key_id", "GET", "/v1/sites"),
+        (db, "find_unrevoked_key", "GET", "/v1/sites"),
     ],
 )
 def test_500_body_has_no_internals(api, make_key, data_dir, monkeypatch, target, name, method, path):

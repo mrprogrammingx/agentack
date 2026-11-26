@@ -15,6 +15,7 @@ _HERE = Path(__file__).parent
 UI_CSS: str = (_HERE / "ui.css").read_text(encoding="utf-8")
 UI_CSS_BYTES: bytes = UI_CSS.encode("utf-8")
 DASHBOARD_JS_BYTES: bytes = (_HERE / "dashboard.js").read_bytes()
+HOME_JS_BYTES: bytes = (_HERE / "home.js").read_bytes()
 
 # The logo mark: a rounded square with a chevron. Colours come from the page's CSS
 # variables (.logo-bg / .logo-fg), so it follows light and dark mode; the stylesheet

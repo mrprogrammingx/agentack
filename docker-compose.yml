@@ -32,6 +32,14 @@ services:
       # and examples on the home pages.
       AGENTPAGES_API_BASE_URL: ${AGENTPAGES_API_BASE_URL:-http://localhost:8000}
       AGENTPAGES_SITES_BASE_URL: ${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}
+      # Free trial keys (README "Free trial keys"). Empty TURNSTILE_SECRET_KEY: trial keys off.
+      # The secret and the salt are secrets: only in .env, and only the API gets them.
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      IP_HASH_SALT: ${IP_HASH_SALT:-}
+      TRIAL_KEY_TTL_MINUTES: ${TRIAL_KEY_TTL_MINUTES:-60}
+      TRIAL_KEYS_PER_IP_PER_DAY: ${TRIAL_KEYS_PER_IP_PER_DAY:-3}
+      # The header the proxy puts the visitor's IP in (CF-Connecting-IP behind Cloudflare).
+      AGENTPAGES_CLIENT_IP_HEADER: ${AGENTPAGES_CLIENT_IP_HEADER:-}
     volumes:
       - agentpages_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
     ports:
@@ -47,13 +55,16 @@ services:
     <<: *service
     pull_policy: never # Uses the image api builds; never look for agentpages:local in a registry.
     command: ["uvicorn", "--factory", "app.sites.main:create_app", "--host", "0.0.0.0", "--port", "8001"]
-    # DESIGN.md: the sites server gets its data dir and the two public base URLs (not
-    # secrets) for the links and examples on its home page, and nothing else: no keys, no
+    # DESIGN.md: the sites server gets its data dir, the two public base URLs, and the public
+    # Turnstile site key and trial TTL for the "Try it free" card on its home page (none of
+    # them secrets), and nothing else: no keys, no Turnstile secret, no salt, no
     # ANTHROPIC_API_KEY, no env_file, and no DB mount.
     environment:
       AGENTPAGES_DATA_DIR: /data
       AGENTPAGES_API_BASE_URL: ${AGENTPAGES_API_BASE_URL:-http://localhost:8000}
       AGENTPAGES_SITES_BASE_URL: ${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TRIAL_KEY_TTL_MINUTES: ${TRIAL_KEY_TTL_MINUTES:-60}
     volumes: # DESIGN.md overview: only data/sites and data/slugs, read-only; agentpages.db is never mounted here.
       - type: volume
         source: agentpages_data

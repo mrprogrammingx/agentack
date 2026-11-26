@@ -21,7 +21,16 @@ from app.storage import db
 
 @pytest.fixture
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[config.Settings]:
-    for name in ("AGENTPAGES_API_BASE_URL", "AGENTPAGES_SITES_BASE_URL"):
+    for name in (
+        "AGENTPAGES_API_BASE_URL",
+        "AGENTPAGES_SITES_BASE_URL",
+        "AGENTPAGES_CLIENT_IP_HEADER",
+        "TURNSTILE_SITE_KEY",
+        "TURNSTILE_SECRET_KEY",
+        "TRIAL_KEY_TTL_MINUTES",
+        "TRIAL_KEYS_PER_IP_PER_DAY",
+        "IP_HASH_SALT",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENTPAGES_DATA_DIR", str(tmp_path / "data"))
     config.get_settings.cache_clear()

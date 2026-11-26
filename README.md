@@ -162,6 +162,20 @@ small marker file in `slugs/expired/`; every other miss keeps the one generic 40
 hand with `agentpages purge-expired` (`--dry-run` only lists), and pause it with
 `docker compose stop purger`. Logs carry counts only: keys purged, sites deleted, bytes freed.
 
+**Trial sites are marked as demos.** While a trial site is live, every response from it
+carries `X-Robots-Tag: noindex, nofollow`, and every HTML page gets `<meta name="robots"
+content="noindex, nofollow">` plus a fixed bar at the top: "Demo site · made with
+AgentPages · expires in 47 min · Make your own →" (phones drop "made with AgentPages").
+The sites server can't read the DB, so the API writes `slugs/trial/{slug}` (the key's
+`expires_at`) when a trial key publishes or updates, and removes it on delete and purge;
+a future "Keep it" only has to remove that file. The bar is a Declarative Shadow DOM (no
+script needed, the site's CSS can't reach inside) with `!important` inline styles and a
+spacer below it; a small inline script counts down and puts the bar back if the site's
+script removes or restyles it. If a site's CSP blocks inline script, the bar stays with a
+static "expires at 14:05 UTC". Injected pages get a new `Content-Length`, no `ETag`, and
+`Cache-Control: no-store`; Range is ignored, as everywhere on this server; CSS, JS and
+images are served unchanged. Standard sites are byte-for-byte as before.
+
 **Measuring demand.** `agentpages trial-stats` (add `--json` for one JSON object) prints
 counts only: trial keys created (all time, last 24 hours, last 7 days), still valid,
 those that published at least one site, sites published per trial key, a breakdown by
@@ -357,14 +371,14 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-680 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
+698 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
 trial keys 52, API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17,
-purge 15, production compose and deploy files 14, boundaries 12, recovery 11, compose file 11,
+trial banner 18, purge 15, production compose and deploy files 14, boundaries 12, recovery 11, compose file 11,
 sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
 test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps
 (the trial-key and purge tests use a fake clock and a fake Turnstile). One test reads a local,
 gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
-so a fresh clone (with `node` on PATH) reports 679 passed and 1 skipped.
+so a fresh clone (with `node` on PATH) reports 697 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
 `app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 102 checks of
@@ -398,7 +412,7 @@ on PATH (plain Node, no npm packages) and is skipped without it. To run it on it
 
 ## What I'd do next
 
-- Free trial keys, next steps in order: a "demo site" banner and `noindex` on trial sites, size limits and no forms on trial
+- Free trial keys, next steps in order: size limits and no forms on trial
   sites, and "Keep it" by email for a permanent key.
 - Rate limiting on the site routes, and per-key storage quotas.
 - Per-site subdomains on a separate registrable domain.

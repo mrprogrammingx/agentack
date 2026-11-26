@@ -24,6 +24,7 @@ from starlette.staticfiles import NotModifiedResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings, get_settings
+from app.sites import banner
 from app.storage import mime, paths
 from app.storage.layout import SLUG_RE, Layout
 from app.ui import HOME_JS_BYTES
@@ -122,6 +123,18 @@ class OpenFileResponse(Response):
             self.close()
 
 
+def _read_all(fd: int, size: int) -> bytes:
+    chunks = []
+    remaining = size
+    while remaining > 0:
+        chunk = os.read(fd, min(64 * 1024, remaining))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
 def _is_not_modified(response_headers: Headers, request_headers: Headers) -> bool:
     if_none_match = request_headers.get("if-none-match")
     if if_none_match:
@@ -187,11 +200,42 @@ class SitesApp:
             if await run_in_threadpool(self.layout.is_expired, slug):
                 return Response(SITES_EXPIRED, status_code=404, media_type=_HTML)
             return _not_found()
+        expires_at = await run_in_threadpool(self.layout.read_trial, slug)
+        if expires_at is not None:
+            return await self.trial_response(found, expires_at, scope)
         response = OpenFileResponse(*found)
         if _is_not_modified(response.headers, Headers(scope=scope)):
             response.close()
             return NotModifiedResponse(response.headers)
         return response
+
+    async def trial_response(self, found: tuple[int, os.stat_result, str], expires_at: str, scope: Scope) -> Response:
+        """A trial site: X-Robots-Tag on every file. HTML pages get the banner and meta
+        robots, a new Content-Length, no ETag or Last-Modified (so no 304 can mix the
+        injected page with the original) and Cache-Control: no-store. Range is ignored,
+        as everywhere on this server. Other files are served unchanged."""
+        fd, st, media_type = found
+        if not media_type.startswith("text/html"):
+            response = OpenFileResponse(fd, st, media_type)
+            response.headers["X-Robots-Tag"] = banner.ROBOTS
+            if _is_not_modified(response.headers, Headers(scope=scope)):
+                response.close()
+                not_modified = NotModifiedResponse(response.headers)
+                # NotModifiedResponse keeps only a few headers; a 304 is noindexed too.
+                not_modified.headers["X-Robots-Tag"] = banner.ROBOTS
+                return not_modified
+            return response
+        try:
+            # Bounded: an uploaded file is at most 1 MiB (MAX_FILE_BYTES).
+            page = await run_in_threadpool(_read_all, fd, st.st_size)
+        finally:
+            os.close(fd)
+        body = banner.inject(page, expires_at)
+        return Response(
+            body,
+            media_type=media_type,
+            headers={"X-Robots-Tag": banner.ROBOTS, "Cache-Control": "no-store"},
+        )
 
     def lookup(self, slug: str, rel: str) -> tuple[int, os.stat_result, str] | None:
         """Slug file → current pointer → path rules → resolve → open. Any failure is None (404).
@@ -257,7 +301,11 @@ class SecurityHeadersMiddleware:
                 chosen = SECURITY_HEADERS
                 if self.home_headers and scope.get("path") == "/" and message["status"] == 200:
                     chosen = self.home_headers
+                # A trial page's "no-store" is stricter than "no-cache": keep it.
+                keep_no_store = headers.get("cache-control") == "no-store"
                 for name, value in chosen.items():
+                    if name == "Cache-Control" and keep_no_store:
+                        continue
                     headers[name] = value
             elif head and message["type"] == "http.response.body" and message.get("body"):
                 message = {**message, "body": b""}

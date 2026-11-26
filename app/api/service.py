@@ -29,7 +29,7 @@ from pydantic import ValidationError
 from app.api.errors import ApiError, key_expired, site_not_found, unauthorized
 from app.api.schemas import UploadFileIn, UploadIn, describe
 from app.storage import db, paths
-from app.storage.layout import EXPIRED_DIRNAME, SITE_ID_RE, Layout, remove_entry, tree_size
+from app.storage.layout import MARKER_DIRNAMES, SITE_ID_RE, Layout, remove_entry, tree_size
 
 logger = logging.getLogger("agentpages.api")
 
@@ -252,7 +252,9 @@ class SiteService:
                 finally:
                     db.rollback(conn)
                 raise
-        # 4. Writing the slug file publishes the site.
+        # 4. The trial marker first, so a trial site is never served without its banner;
+        # then writing the slug file publishes the site.
+        self._sync_trial_marker(slug, key)
         self.layout.write_slug(slug, site_id)
         if key["kind"] == db.KIND_TRIAL:
             logger.info("trial key %d published a site", key_id)
@@ -264,11 +266,13 @@ class SiteService:
             new_dir: Path | None = None
             try:
                 # 1. Re-read the row under the lock; drop leftovers from a crashed PUT.
-                self._require_active_key(conn, key_id)
+                key = self._require_active_key(conn, key_id)
                 row = self._owned_site(conn, key_id, site_id)
                 if row is None:
                     raise site_not_found()
                 slug, n = row["slug"], row["version"]
+                # Refresh the marker from the key as it is now (before the switch).
+                self._sync_trial_marker(slug, key)
                 for k in self.layout.list_versions(site_id):
                     if k > n:
                         remove_entry(self.layout.version_dir(site_id, k))
@@ -352,10 +356,25 @@ class SiteService:
                 finally:
                     db.rollback(conn)
                 raise
+        # The site is gone: no banner marker left behind (the purge's "expired" one stays).
+        self._drop_trial_marker(row["slug"])
         site_dir = self.layout.site_dir(site_id)
         freed = tree_size(site_dir)
         self._cleanup(site_dir)
         return freed
+
+    def _sync_trial_marker(self, slug: str, key: sqlite3.Row) -> None:
+        """Trial key: write slugs/trial/{slug} with its expiry. Any other key: remove it."""
+        if key["kind"] == db.KIND_TRIAL and key["expires_at"]:
+            self.layout.write_trial(slug, key["expires_at"])
+        else:
+            self.layout.remove_trial(slug)
+
+    def _drop_trial_marker(self, slug: str) -> None:
+        try:
+            self.layout.remove_trial(slug)
+        except OSError:
+            logger.exception("could not remove the trial marker of a deleted site")
 
     def mark_key_purged(self, key_id: int) -> bool:
         """Mark an expired trial key purged once it owns no sites. The row stays, so
@@ -430,6 +449,7 @@ class SiteService:
                 rows = db.all_sites(conn)
                 for row in rows:
                     self._repair_pointers(row["id"], row["slug"], row["version"])
+                    self._sync_trial_marker(row["slug"], row)
                 orphan_slugs = self._count_orphans(self.layout.slugs_dir, {r["slug"] for r in rows})
                 orphan_sites = self._count_orphans(self.layout.sites_dir, {r["id"] for r in rows})
                 if orphan_slugs or orphan_sites:
@@ -458,5 +478,5 @@ class SiteService:
 
     @staticmethod
     def _count_orphans(directory: Path, known: set[str]) -> int:
-        # slugs/expired/ holds the purge's markers, not a site.
-        return sum(1 for entry in os.scandir(directory) if entry.name not in known and entry.name != EXPIRED_DIRNAME)
+        # slugs/expired/ and slugs/trial/ hold markers, not sites.
+        return sum(1 for entry in os.scandir(directory) if entry.name not in known and entry.name not in MARKER_DIRNAMES)

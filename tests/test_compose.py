@@ -93,3 +93,17 @@ def test_no_env_file_and_no_shared_environment():
     shared = yaml_block(LINES, "x-service", 0)
     assert not {"env_file", "environment"} & yaml_keys(shared, 2)
     assert [line for line in LINES if "env_file" in yaml_code(line)] == []
+
+
+def test_purger_is_one_service_with_no_ports_no_secrets_and_the_data_volume():
+    purger = _service("purger")
+    keys = yaml_keys(purger, 4)
+    assert "ports" not in keys and "env_file" not in keys
+    assert any('"agentpages", "purge-expired", "--loop"' in line for line in purger)
+    assert _environment("purger") == {
+        "AGENTPAGES_DATA_DIR": "/data",
+        "PURGE_INTERVAL_SECONDS": "${PURGE_INTERVAL_SECONDS:-300}",
+    }
+    assert any("agentpages_data:/data" in yaml_code(line) for line in purger)
+    # Exactly one runner: no other service runs the purge.
+    assert sum("purge-expired" in yaml_code(line) for line in LINES) == 1

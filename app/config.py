@@ -34,6 +34,8 @@ class Settings:
     # The request header that carries the visitor's IP, set by the proxy in front of the
     # API (CF-Connecting-IP behind Cloudflare). Empty: the TCP peer address is used.
     client_ip_header: str = ""
+    # How often the purger service deletes expired trial sites (agentpages purge-expired --loop).
+    purge_interval_seconds: int = 300
 
 
 def _env(name: str, default: str) -> str:
@@ -71,6 +73,7 @@ def load_settings() -> Settings:
         trial_keys_per_ip_per_day=_env_positive_int("TRIAL_KEYS_PER_IP_PER_DAY", 3),
         ip_hash_salt=_env("IP_HASH_SALT", ""),
         client_ip_header=_env("AGENTPAGES_CLIENT_IP_HEADER", "").strip(),
+        purge_interval_seconds=_env_positive_int("PURGE_INTERVAL_SECONDS", 300),
     )
 
 

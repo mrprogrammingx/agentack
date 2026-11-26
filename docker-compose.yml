@@ -92,6 +92,23 @@ services:
       retries: 3
       start_period: 10s
 
+  purger:
+    <<: *service
+    pull_policy: never # Uses the image api builds.
+    # The one runner of the scheduled cleanup: deletes the sites of expired trial keys every
+    # PURGE_INTERVAL_SECONDS. One container, so never two purges at once; never inside the
+    # API workers. Pause it with `docker compose stop purger` (deploy/RUNBOOK.md).
+    command: ["agentpages", "purge-expired", "--loop"]
+    environment: # Explicit settings only, no env_file: no Turnstile secret, no salt.
+      AGENTPAGES_DATA_DIR: /data
+      PURGE_INTERVAL_SECONDS: ${PURGE_INTERVAL_SECONDS:-300}
+    volumes:
+      - agentpages_data:/data # Same volume and kernel as the API: SQLite locking and WAL work across both.
+    # No ports: nothing connects to it.
+    depends_on:
+      api:
+        condition: service_healthy # The API runs the schema migration before the purger starts.
+
 networks:
   agentpages_net:
     name: agentpages_net

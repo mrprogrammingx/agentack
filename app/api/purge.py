@@ -1,0 +1,82 @@
+"""Scheduled cleanup: delete every site of every expired trial key, then mark the key purged.
+
+Run by `agentpages purge-expired` (once, `--dry-run`, or `--loop` in the purger service).
+Which keys qualify is decided from each key's current state (kind trial, expires_at passed,
+not purged yet), and re-checked under the write lock for every site, so standard keys and
+their sites are never touched. Each site is removed with the same code as
+DELETE /v1/sites/{id}. A failure on one site is logged and the run moves on; that key is
+not marked purged, so the next run tries again. Logs carry counts only.
+"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import closing
+from dataclasses import dataclass, field
+
+from app.api.service import SiteService
+from app.storage import db
+
+logger = logging.getLogger("agentpages.purge")
+
+
+@dataclass
+class PlannedKey:
+    key_id: int
+    expires_at: str
+    slugs: list[str]
+
+
+@dataclass
+class PurgeReport:
+    keys_purged: int = 0
+    sites_deleted: int = 0
+    bytes_freed: int = 0
+    failures: int = 0
+    planned: list[PlannedKey] = field(default_factory=list)
+
+
+def plan(service: SiteService) -> list[PlannedKey]:
+    """What a purge would delete now, without deleting anything."""
+    with closing(db.connect(service.layout.db_path)) as conn:
+        keys = db.purgeable_trial_keys(conn, service.now())
+        return [
+            PlannedKey(int(key["id"]), key["expires_at"], [site["slug"] for site in db.list_sites(conn, int(key["id"]))])
+            for key in keys
+        ]
+
+
+def purge_expired(service: SiteService, *, dry_run: bool = False) -> PurgeReport:
+    report = PurgeReport()
+    planned = plan(service)
+    if dry_run:
+        report.planned = planned
+        return report
+    for key in planned:
+        with closing(db.connect(service.layout.db_path)) as conn:
+            site_ids = [site["id"] for site in db.list_sites(conn, key.key_id)]
+        failed = False
+        for site_id in site_ids:
+            try:
+                report.bytes_freed += service.purge_site(key.key_id, site_id)
+                report.sites_deleted += 1
+            except Exception:
+                failed = True
+                report.failures += 1
+                logger.exception("purge: could not delete a site of trial key %d; will retry next run", key.key_id)
+        if not failed:
+            try:
+                if service.mark_key_purged(key.key_id):
+                    report.keys_purged += 1
+            except Exception:
+                report.failures += 1
+                logger.exception("purge: could not mark trial key %d purged; will retry next run", key.key_id)
+    if report.keys_purged or report.sites_deleted or report.failures:
+        logger.info(
+            "purge: %d trial keys purged, %d sites deleted, %d bytes freed, %d failures",
+            report.keys_purged,
+            report.sites_deleted,
+            report.bytes_freed,
+            report.failures,
+        )
+    return report

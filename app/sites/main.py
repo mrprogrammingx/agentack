@@ -27,7 +27,7 @@ from app.config import Settings, get_settings
 from app.storage import mime, paths
 from app.storage.layout import SLUG_RE, Layout
 from app.ui import HOME_JS_BYTES
-from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, sites_landing
+from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXPIRED, sites_landing
 
 logger = logging.getLogger("agentpages.sites")
 
@@ -182,6 +182,10 @@ class SitesApp:
 
         found = await run_in_threadpool(self.lookup, slug, rel)
         if found is None:
+            # A trial site removed by the purge gets its own page; every other miss stays
+            # the one identical 404.
+            if await run_in_threadpool(self.layout.is_expired, slug):
+                return Response(SITES_EXPIRED, status_code=404, media_type=_HTML)
             return _not_found()
         response = OpenFileResponse(*found)
         if _is_not_modified(response.headers, Headers(scope=scope)):

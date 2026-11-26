@@ -95,6 +95,7 @@ docker compose exec api agentpages create-key --name me    # prints the key once
 docker compose exec api agentpages list-keys               # never prints keys
 docker compose exec api agentpages revoke-key 1            # immediate
 docker compose exec api agentpages trial-stats             # how trial keys are used
+docker compose exec api agentpages purge-expired --dry-run # what the purge would delete
 ```
 
 ## Free trial keys
@@ -114,8 +115,8 @@ support can tell them apart.
   `IP_HASH_SALT`, never in the clear; an IPv6 /64 counts as one visitor.
 - Expired keys get 401 `key_expired`, "Trial key expired. Create a new one or keep your site
   (coming soon).", on every endpoint and in the dashboard sign-in, also mid-upload.
-- Sites published with a trial key stay live after it expires. Each site records the kind
-  of key that made it (`sites.key_kind`), so trial sites can be expired later.
+- Sites published with a trial key are deleted after it expires, by the purge below. Each
+  site also records the kind of key that made it (`sites.key_kind`).
 - Existing keys are untouched: the schema migration on startup adds the new columns, and
   existing keys stay `standard`, with no expiry.
 
@@ -126,6 +127,7 @@ support can tell them apart.
 | `IP_HASH_SALT` | API | empty | Salt for the IP hash, at least 16 characters (`openssl rand -hex 32`). Required when the secret is set; the API refuses to start without it. **Secret.** |
 | `TRIAL_KEY_TTL_MINUTES` | both | 60 | How long a trial key works. |
 | `TRIAL_KEYS_PER_IP_PER_DAY` | API | 3 | Trial keys per visitor IP in any 24 hours. |
+| `PURGE_INTERVAL_SECONDS` | purger | 300 | How often expired trial sites are deleted. |
 | `AGENTPAGES_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
 
 Compose passes the secret and the salt to the API only; the sites server gets the public
@@ -145,6 +147,20 @@ always passes) with secret `1x0000000000000000000000000000000AA` (always passes)
 `2x0000000000000000000000000000000AA` (always fails). Use them only locally: a server with
 the passing test secret hands keys to anyone. Set `TRIAL_KEY_TTL_MINUTES=2` to watch a key
 expire.
+
+**Expired trial sites are deleted.** The `purger` service in `docker-compose.yml` runs
+`agentpages purge-expired --loop`: every `PURGE_INTERVAL_SECONDS` (300) it finds trial keys
+past their `expires_at` that aren't purged yet, deletes each of their sites with the same
+code as `DELETE /v1/sites/{id}` (slug file first, so the site goes dark at once, then the
+DB row, then the files), and sets the key's `purged_at`. Key rows are never deleted, so
+`trial-stats` keeps counting them. Which keys qualify is decided by the key's current kind
+and expiry, re-checked under the write lock for every site, so standard keys are never
+touched, and neither is a trial key that a later "Keep it" step turns into a standard one.
+A failure on one site is logged and the run carries on; that key is retried next time. The
+old site URL then answers 404 with a "This demo site has expired" page (noindex), using a
+small marker file in `slugs/expired/`; every other miss keeps the one generic 404. Run it by
+hand with `agentpages purge-expired` (`--dry-run` only lists), and pause it with
+`docker compose stop purger`. Logs carry counts only: keys purged, sites deleted, bytes freed.
 
 **Measuring demand.** `agentpages trial-stats` (add `--json` for one JSON object) prints
 counts only: trial keys created (all time, last 24 hours, last 7 days), still valid,
@@ -341,14 +357,14 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-664 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
+680 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
 trial keys 52, API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17,
-production compose and deploy files 14, boundaries 12, recovery 11, compose file 10,
+purge 15, production compose and deploy files 14, boundaries 12, recovery 11, compose file 11,
 sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
 test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps
-(the trial-key tests use a fake clock and a fake Turnstile). One test reads a local,
+(the trial-key and purge tests use a fake clock and a fake Turnstile). One test reads a local,
 gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
-so a fresh clone (with `node` on PATH) reports 663 passed and 1 skipped.
+so a fresh clone (with `node` on PATH) reports 679 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
 `app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 102 checks of
@@ -382,8 +398,7 @@ on PATH (plain Node, no npm packages) and is skipped without it. To run it on it
 
 ## What I'd do next
 
-- Free trial keys, next steps in order: delete trial sites and keys after expiry, a
-  "demo site" banner and `noindex` on trial sites, size limits and no forms on trial
+- Free trial keys, next steps in order: a "demo site" banner and `noindex` on trial sites, size limits and no forms on trial
   sites, and "Keep it" by email for a permanent key.
 - Rate limiting on the site routes, and per-key storage quotas.
 - Per-site subdomains on a separate registrable domain.

@@ -94,6 +94,16 @@ SITES_404 = _error_page(
     '<p class="muted">Following a link to a folder? Folder links need a trailing slash, '
     "like <code>/s/your-site/docs/</code>.</p>\n",
 )
+# A purged trial site. Static like the other pages, and noindex: it says only that a demo
+# site was here, never which one.
+SITES_EXPIRED = _error_page(
+    404,
+    "This demo site has expired",
+    "It was published with a free trial key, and demo sites are removed when their key expires.",
+    _LOST_PAGE,
+    '<p class="muted">Want your own? You can publish a site in 30 seconds from the AgentPages '
+    "home page.</p>\n",
+)
 SITES_405 = _error_page(
     405,
     "Method not allowed",

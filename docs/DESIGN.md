@@ -72,8 +72,29 @@ files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`
   origin, on the 204 preflight, the 201 and every error; never credentials. No other route
   sends CORS headers.
 - `sites.key_kind` records the kind of key that created a site, and `keys.publish_count`
-  counts its successful `POST /v1/sites`. Trial sites stay live after their key expires;
-  deleting them is a later step.
+  counts its successful `POST /v1/sites`.
+
+### Purging expired trial sites
+
+- `agentpages purge-expired` lists keys with `kind = 'trial'`, `expires_at <= now` and
+  `purged_at IS NULL`, and deletes each of their sites through `SiteService._delete`, the
+  same code as `DELETE /v1/sites/{id}`: under `BEGIN IMMEDIATE`, re-check the key, write
+  the marker `slugs/expired/{slug}`, remove the slug file (the site goes dark), delete the
+  row, commit, then remove `sites/{id}/`. A rollback restores the slug and removes the
+  marker. Then, under the lock again, a key with no sites left gets `purged_at`. Key rows
+  are never deleted.
+- The re-check under the lock reads the key's current state: anything but an expired trial
+  key raises `PurgeRefused`. Standard keys are never purged, whatever their dates, and a
+  trial key later turned standard keeps its sites. An expired key can't publish (auth and
+  the write lock both refuse it), so no site can appear under it during a purge.
+- One site failing is logged and skipped; its key stays unpurged and is retried next run.
+  Runs are idempotent. Logs carry counts only (keys purged, sites deleted, bytes freed).
+- The `purger` Compose service (same image, data volume read-write, no ports, no secrets) is
+  the one runner: `purge-expired --loop`, every `PURGE_INTERVAL_SECONDS` (300). It shares
+  the API's kernel and volume, so SQLite locking works across both containers.
+- The sites server answers a valid slug whose slug file is missing and whose marker exists
+  with a static 404 "This demo site has expired" page (noindex), for any path under it.
+  Markers stay; recovery doesn't count `slugs/expired/` as an orphan.
 - Columns added after the first release are added on startup by `db.migrate()` (inside
   `BEGIN IMMEDIATE`, so the API and the CLI can both run it); existing rows get the
   defaults, so existing keys stay standard with no expiry.
@@ -426,7 +447,8 @@ threat that matters, so the dashboard is built to leave no opening:
 | Compromised sites server reads key hashes | The DB is not mounted there: the sites container gets only `data/sites` and `data/slugs`, read-only. |
 | Tampered or corrupt pointer files | `slugs/*` must be a UUIDv4 and `current` must match `^v[1-9][0-9]*$`, or the result is 404. Unvalidated contents are never joined into a path. |
 | Key leakage via referrer | `Referrer-Policy: no-referrer`. Keys only ever travel in headers. |
-| Abuse through signup | No public signup. Standard keys come only from the CLI. Trial keys need an invisible Turnstile check verified server-side, are limited to 3 per visitor IP per 24 hours (counted under a write lock), and work for an hour. IPs are stored only as salted hashes. Expiring trial sites and limiting their size and content are later steps. |
+| Abuse through signup | No public signup. Standard keys come only from the CLI. Trial keys need an invisible Turnstile check verified server-side, are limited to 3 per visitor IP per 24 hours (counted under a write lock), and work for an hour; their sites are deleted within `PURGE_INTERVAL_SECONDS` after that. IPs are stored only as salted hashes. Limiting trial sites' size and content is a later step. |
+| The purge deleting the wrong sites | Keys are chosen by current kind and expiry, re-checked under the write lock per site; standard keys raise `PurgeRefused`; tests cover old standard keys and a trial key turned standard. |
 | Uploaded JS reading a trial key off the sites home page | The home page is on the sites origin, but uploaded pages are sandboxed into an opaque origin, so they can't script it, frame it (`frame-ancestors 'none'`) or read its storage (it stores nothing). The key is a one-hour trial key. |
 | Half-written site served | New version written fully before the atomic `os.replace` of `current`. |
 | Lost or replaced DB wipes the sites on disk | Startup recovery never deletes anything. It only repairs pointers for sites in the DB and logs a count of orphans. |

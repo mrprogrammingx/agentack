@@ -439,6 +439,22 @@ on, first ship a version that has it (the steps above), then:
 4. Mac: open `$AP_SITES/` in a browser, choose **Get a free 1-hour key**, and run the curl
    command it shows. The reply has a `url` that opens the new site.
 
+The `purger` service deletes the sites of expired trial keys every `PURGE_INTERVAL_SECONDS`
+(300). It starts with `docker compose up -d`, has no ports and logs counts only. VPS:
+
+```sh
+cd /opt/agentpages
+docker compose logs --tail 50 purger
+docker compose exec api agentpages purge-expired --dry-run
+docker compose exec api agentpages purge-expired
+```
+
+The first shows its recent runs (a line only when something was purged), the second lists
+what would be deleted now without deleting it, the third runs one purge by hand. To pause
+it, `docker compose stop purger`; to resume, `docker compose start purger`. A later
+`docker compose up -d` starts it again too. While it is paused, expired keys stay unusable
+but their sites stay live.
+
 To see how trial keys are used (counts only), VPS:
 
 ```sh

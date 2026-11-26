@@ -1,4 +1,5 @@
-"""agentpages CLI: create, list and revoke API keys, and count how trial keys are used.
+"""agentpages CLI: create, list and revoke API keys, count how trial keys are used, and
+purge the sites of expired trial keys.
 
 It opens the SQLite DB directly, so it must run in the same OS and kernel as the API
 (see "Auth" in DESIGN.md). If the DB doesn't exist yet, it creates it with the schema.
@@ -8,13 +9,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import signal
 import sys
+import threading
 from contextlib import closing
 from datetime import UTC, datetime
 
+from app.applog import show_app_logs
 from app.config import get_settings
 from app.storage import db
 from app.storage.layout import Layout
+
+logger = logging.getLogger("agentpages.purge")
 
 
 def _parse_name(value: str) -> str:
@@ -52,6 +59,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "trial-stats", help="count trial keys and what they published (counts only, no personal data)"
     )
     stats.add_argument("--json", action="store_true", help="print one JSON object")
+
+    purge = commands.add_parser(
+        "purge-expired", help="delete every site of every expired trial key, then mark the key purged"
+    )
+    mode = purge.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="only list what would be deleted")
+    mode.add_argument(
+        "--loop", action="store_true", help="run every PURGE_INTERVAL_SECONDS until stopped (the purger service)"
+    )
     return parser
 
 
@@ -112,6 +128,7 @@ _STATS_LINES = (
     ("created_24h", "  in the last 24 hours"),
     ("created_7d", "  in the last 7 days"),
     ("active_now", "Trial keys still valid now"),
+    ("purged", "Expired trial keys purged"),
     ("published_any", "Trial keys that published at least 1 site"),
     ("publishes", "Sites published with trial keys"),
     ("publishes_per_key", "Publishes per trial key"),
@@ -136,6 +153,49 @@ def _trial_stats(conn, as_json: bool) -> int:
     return 0
 
 
+def _purge_service():
+    from app.api.service import SiteService  # the API's delete code; imported only here
+
+    settings = get_settings()
+    return SiteService(Layout(settings.data_dir), settings.sites_base_url)
+
+
+def _purge_once(dry_run: bool) -> int:
+    from app.api.purge import purge_expired
+
+    report = purge_expired(_purge_service(), dry_run=dry_run)
+    if dry_run:
+        if not report.planned:
+            print("Nothing to purge.")
+        for key in report.planned:
+            slugs = ", ".join(key.slugs) if key.slugs else "no sites"
+            print(f"Would purge trial key {key.key_id} (expired {key.expires_at}): {slugs}")
+        return 0
+    print(
+        f"Purged {report.keys_purged} trial keys, deleted {report.sites_deleted} sites, "
+        f"freed {report.bytes_freed} bytes, {report.failures} failures."
+    )
+    return 1 if report.failures else 0
+
+
+def _purge_loop(interval: int) -> int:
+    from app.api.purge import purge_expired
+
+    stop = threading.Event()
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, lambda *_: stop.set())
+    service = _purge_service()
+    logger.info("purger: running every %d seconds", interval)
+    while not stop.is_set():
+        try:
+            purge_expired(service)
+        except Exception:
+            logger.exception("purger: run failed; trying again next interval")
+        stop.wait(interval)
+    logger.info("purger: stopped")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     layout = Layout(get_settings().data_dir)
@@ -149,6 +209,11 @@ def main(argv: list[str] | None = None) -> int:
             return _list_keys(conn)
         if args.command == "trial-stats":
             return _trial_stats(conn, args.json)
+        if args.command == "purge-expired":
+            show_app_logs()
+            if args.loop:
+                return _purge_loop(get_settings().purge_interval_seconds)
+            return _purge_once(args.dry_run)
         return _revoke_key(conn, args.key_id)
 
 

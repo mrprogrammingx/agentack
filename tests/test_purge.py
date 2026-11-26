@@ -1,0 +1,278 @@
+"""The scheduled purge (agentpages purge-expired): expired trial keys lose their sites and
+are marked purged; nothing else is ever touched. Time comes from the fake clock.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from contextlib import closing
+from datetime import UTC, datetime
+
+import pytest
+from helpers import asgi_get, auth, create_site, run_cli, site_payload
+from starlette.testclient import TestClient
+from test_trial_keys import (  # noqa: F401 (fixtures)
+    FakeClock,
+    clock,
+    db_rows,
+    fake_turnstile,
+    trial_api,
+    trial_key,
+    trial_settings,
+)
+
+from app.api.main import create_app as create_api
+from app.api.purge import purge_expired
+from app.api.service import PurgeRefused
+from app.sites.main import create_app as create_sites
+from app.storage import db
+from app.ui.pages import SITES_404, SITES_EXPIRED
+
+
+@pytest.fixture
+def service(trial_api):
+    return trial_api.app.state.service
+
+
+@pytest.fixture
+def sites_app(trial_settings):
+    return create_sites(trial_settings)
+
+
+def key_id(data_dir, key: str) -> int:
+    return int(db_rows(data_dir, "SELECT id FROM keys WHERE key_hash = ?", db.hash_key(key))[0]["id"])
+
+
+def disk_state(data_dir) -> tuple[set[str], set[str], set[str]]:
+    slugs = {p.name for p in (data_dir / "slugs").iterdir() if p.is_file()}
+    expired = {p.name for p in (data_dir / "slugs" / "expired").iterdir()} if (data_dir / "slugs" / "expired").exists() else set()
+    sites = {p.name for p in (data_dir / "sites").iterdir()}
+    return slugs, expired, sites
+
+
+def test_expired_trial_key_loses_its_sites_and_is_marked_purged(trial_api, service, clock, data_dir, sites_app):
+    key = trial_key(trial_api)
+    made = [create_site(trial_api, key, **{"index.html": "<h1>demo</h1>", "a.txt": "x" * 100}) for _ in range(2)]
+    assert asgi_get(sites_app, f"/s/{made[0]['slug']}/").status == 200
+
+    clock.advance(hours=1)
+    report = purge_expired(service)
+    assert (report.keys_purged, report.sites_deleted, report.failures) == (1, 2, 0)
+    # Both files of both sites, plus each site's "current" pointer ("v1").
+    assert report.bytes_freed == 2 * (len("<h1>demo</h1>") + 100 + len("v1"))
+
+    slugs, expired, sites = disk_state(data_dir)
+    assert slugs == set() and sites == set()
+    assert expired == {site["slug"] for site in made}
+    assert db_rows(data_dir, "SELECT * FROM sites") == []
+    [row] = db_rows(data_dir, "SELECT kind, purged_at, publish_count FROM keys")
+    assert (row["kind"], row["purged_at"], row["publish_count"]) == ("trial", "2026-11-27T13:00:00Z", 2)
+
+    # The old URL, and any path under it, is the friendly expired page.
+    for path in (f"/s/{made[0]['slug']}/", f"/s/{made[1]['slug']}/a.txt"):
+        r = asgi_get(sites_app, path)
+        assert (r.status, r.body) == (404, SITES_EXPIRED)
+        assert b"This demo site has expired" in r.body
+        assert b'<meta name="robots" content="noindex">' in r.body
+        assert r.headers["content-security-policy"].startswith("sandbox")
+    # Any other miss is still the one generic 404.
+    assert asgi_get(sites_app, "/s/aaaaaaaaaaaaaaaa/").body == SITES_404
+
+
+def test_trial_stats_keep_counting_purged_keys(trial_api, service, clock):
+    key = trial_key(trial_api)
+    create_site(trial_api, key)
+    clock.advance(hours=2)
+    purge_expired(service)
+    stats = json.loads(run_cli("trial-stats", "--json")[1])
+    assert (stats["created"], stats["published_any"], stats["publishes"], stats["purged"]) == (1, 1, 1, 1)
+    assert stats["live_trial_sites"] == 0
+
+
+def test_unexpired_trial_key_is_untouched(trial_api, service, clock, data_dir):
+    key = trial_key(trial_api)
+    site = create_site(trial_api, key)
+    clock.advance(minutes=59, seconds=59)
+    assert purge_expired(service).sites_deleted == 0
+    assert trial_api.get(f"/v1/sites/{site['id']}", headers=auth(key)).status_code == 200
+    assert db_rows(data_dir, "SELECT purged_at FROM keys")[0]["purged_at"] is None
+
+
+def test_standard_keys_are_never_touched(trial_api, service, clock, make_key, data_dir):
+    standard = make_key("old")
+    site = create_site(trial_api, standard)
+    with closing(db.connect(data_dir / "agentpages.db")) as conn:
+        # Old created_at, and even an expires_at in the past: kind decides.
+        conn.execute("UPDATE keys SET created_at = '2001-01-01T00:00:00Z', expires_at = '2001-01-02T00:00:00Z'")
+    clock.advance(days=3650)
+    report = purge_expired(service)
+    assert (report.sites_deleted, report.keys_purged) == (0, 0)
+    assert db_rows(data_dir, "SELECT id FROM sites")[0]["id"] == site["id"]
+    # The guard under the lock refuses even when asked directly.
+    with pytest.raises(PurgeRefused):
+        service.purge_site(key_id(data_dir, standard), site["id"])
+    assert service.mark_key_purged(key_id(data_dir, standard)) is False
+    assert db_rows(data_dir, "SELECT purged_at FROM keys")[0]["purged_at"] is None
+
+
+def test_a_trial_key_turned_standard_keeps_its_sites(trial_api, service, clock, data_dir):
+    # What a later "Keep it" step will do: the key's current kind protects its sites.
+    key = trial_key(trial_api)
+    site = create_site(trial_api, key)
+    with closing(db.connect(data_dir / "agentpages.db")) as conn:
+        conn.execute("UPDATE keys SET kind = 'standard', expires_at = NULL")
+    clock.advance(hours=5)
+    assert purge_expired(service).sites_deleted == 0
+    assert db_rows(data_dir, "SELECT key_kind FROM sites WHERE id = ?", site["id"])[0]["key_kind"] == "trial"
+
+
+def test_dry_run_deletes_nothing(trial_api, service, clock, data_dir):
+    key = trial_key(trial_api)
+    site = create_site(trial_api, key)
+    clock.advance(hours=1)
+    before = disk_state(data_dir)
+    report = purge_expired(service, dry_run=True)
+    assert [(p.key_id, p.slugs) for p in report.planned] == [(key_id(data_dir, key), [site["slug"]])]
+    assert (report.sites_deleted, report.keys_purged) == (0, 0)
+    assert disk_state(data_dir) == before
+    assert db_rows(data_dir, "SELECT purged_at FROM keys")[0]["purged_at"] is None
+
+
+def test_running_twice_is_safe(trial_api, service, clock):
+    create_site(trial_api, trial_key(trial_api))
+    clock.advance(hours=1)
+    assert purge_expired(service).keys_purged == 1
+    again = purge_expired(service)
+    assert (again.keys_purged, again.sites_deleted, again.failures) == (0, 0, 0)
+
+
+def test_a_key_without_sites_is_still_marked_purged(trial_api, service, clock, data_dir):
+    trial_key(trial_api)
+    clock.advance(hours=1)
+    assert purge_expired(service).keys_purged == 1
+    assert db_rows(data_dir, "SELECT purged_at FROM keys")[0]["purged_at"] is not None
+
+
+def test_a_failing_site_is_logged_and_the_run_goes_on(trial_api, service, clock, data_dir, monkeypatch, caplog):
+    first = trial_key(trial_api)
+    second = trial_key(trial_api, ip="198.51.100.3")
+    broken = create_site(trial_api, first)
+    create_site(trial_api, second)
+    clock.advance(hours=1)
+    real = service.purge_site
+
+    def flaky(kid, site_id):
+        if site_id == broken["id"]:
+            raise OSError("disk trouble")
+        return real(kid, site_id)
+
+    monkeypatch.setattr(service, "purge_site", flaky)
+    caplog.set_level(logging.INFO, logger="agentpages")
+    report = purge_expired(service)
+    assert (report.sites_deleted, report.keys_purged, report.failures) == (1, 1, 1)
+    # The first key keeps its site and stays unpurged, for the next run.
+    assert [row["id"] for row in db_rows(data_dir, "SELECT id FROM sites")] == [broken["id"]]
+    assert "will retry next run" in caplog.text
+    monkeypatch.setattr(service, "purge_site", real)
+    assert purge_expired(service).keys_purged == 1
+    assert db_rows(data_dir, "SELECT * FROM sites") == []
+
+
+def test_logs_hold_counts_only(trial_api, service, clock, caplog):
+    key = trial_key(trial_api)
+    site = create_site(trial_api, key)
+    clock.advance(hours=1)
+    caplog.set_level(logging.INFO, logger="agentpages")
+    purge_expired(service)
+    assert "1 trial keys purged, 1 sites deleted" in caplog.text
+    for secret in (key, site["slug"], site["id"], "203.0.113.7"):
+        assert secret not in caplog.text
+
+
+def test_concurrent_publishes_during_a_purge_stay_consistent(trial_api, service, clock, make_key, data_dir):
+    expired = trial_key(trial_api)
+    for _ in range(5):
+        create_site(trial_api, expired)
+    clock.advance(hours=1)
+    fresh = trial_key(trial_api, ip="198.51.100.8")  # made after the clock moved: still valid
+    standard = make_key()
+    errors: list[BaseException] = []
+
+    def publish(key: str) -> None:
+        try:
+            for _ in range(4):
+                r = trial_api.post("/v1/sites", headers=auth(key), json=site_payload())
+                assert r.status_code == 201, r.text
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=publish, args=(k,)) for k in (fresh, standard)]
+    threads.append(threading.Thread(target=lambda: [purge_expired(service) for _ in range(3)]))
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+
+    rows = db_rows(data_dir, "SELECT id, slug, key_id, version FROM sites")
+    assert len(rows) == 8
+    assert key_id(data_dir, expired) not in {row["key_id"] for row in rows}
+    layout = service.layout
+    for row in rows:
+        assert layout.read_slug(row["slug"]) == row["id"]
+        assert layout.read_current(row["id"]) == row["version"]
+    slugs, expired_markers, sites = disk_state(data_dir)
+    assert slugs == {row["slug"] for row in rows}
+    assert sites == {row["id"] for row in rows}
+    assert len(expired_markers) == 5
+
+
+def test_expired_keys_cannot_publish_after_the_purge(trial_api, service, clock):
+    key = trial_key(trial_api)
+    clock.advance(hours=1)
+    purge_expired(service)
+    r = trial_api.post("/v1/sites", headers=auth(key), json=site_payload())
+    assert r.status_code == 401
+
+
+def test_restart_does_not_count_the_markers_as_orphans(trial_api, service, clock, trial_settings, caplog):
+    create_site(trial_api, trial_key(trial_api))
+    clock.advance(hours=1)
+    purge_expired(service)
+    caplog.set_level(logging.WARNING, logger="agentpages")
+    with TestClient(create_api(trial_settings)):
+        pass
+    assert "orphan" not in caplog.text
+
+
+# The CLI, on the real clock: keys made "in 2020" by the fake clock are long expired.
+
+
+@pytest.fixture
+def old_trial_api(trial_settings, fake_turnstile):
+    old = FakeClock(datetime(2020, 1, 1, tzinfo=UTC))
+    with TestClient(create_api(trial_settings, clock=old, turnstile=fake_turnstile)) as client:
+        yield client
+
+
+def test_cli_dry_run_then_purge(old_trial_api, data_dir):
+    key = trial_key(old_trial_api)
+    site = create_site(old_trial_api, key)
+
+    code, out, err = run_cli("purge-expired", "--dry-run")
+    assert code == 0
+    assert out == f"Would purge trial key 1 (expired 2020-01-01T01:00:00Z): {site['slug']}\n"
+    assert len(db_rows(data_dir, "SELECT * FROM sites")) == 1
+
+    code, out, _ = run_cli("purge-expired")
+    assert code == 0
+    assert out.startswith("Purged 1 trial keys, deleted 1 sites, freed ")
+    assert db_rows(data_dir, "SELECT * FROM sites") == []
+    assert run_cli("purge-expired", "--dry-run")[1] == "Nothing to purge.\n"
+
+
+def test_cli_purge_options(settings):
+    assert run_cli("purge-expired", "--dry-run", "--loop")[0] == 2
+    assert run_cli("purge-expired")[0] == 0

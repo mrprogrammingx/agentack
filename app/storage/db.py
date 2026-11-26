@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS keys (
     kind             TEXT NOT NULL DEFAULT 'standard' CHECK (kind IN ('standard', 'trial')),
     expires_at       TEXT,
     created_ip_hash  TEXT,
-    publish_count    INTEGER NOT NULL DEFAULT 0
+    publish_count    INTEGER NOT NULL DEFAULT 0,
+    purged_at        TEXT
 );
 CREATE TABLE IF NOT EXISTS sites (
     id          TEXT PRIMARY KEY,
@@ -55,6 +56,7 @@ _ADDED_COLUMNS = (
     ("keys", "expires_at", "TEXT"),
     ("keys", "created_ip_hash", "TEXT"),
     ("keys", "publish_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("keys", "purged_at", "TEXT"),
     ("sites", "key_kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial'))"),
 )
 # Indexes on added columns, created once the columns surely exist.
@@ -187,6 +189,31 @@ def get_unrevoked_key(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | No
     ).fetchone()
 
 
+def get_key_state(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | None:
+    """Kind, expiry and purge state of any key, revoked or not (for the purge)."""
+    return conn.execute(
+        "SELECT id, kind, expires_at, purged_at FROM keys WHERE id = ?", (key_id,)
+    ).fetchone()
+
+
+def purgeable_trial_keys(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
+    """Trial keys past their expiry that are not purged yet. Decided by the key's current
+    kind, so a key later turned into a standard key is never listed."""
+    return conn.execute(
+        "SELECT id, expires_at FROM keys"
+        " WHERE kind = 'trial' AND expires_at IS NOT NULL AND expires_at <= ? AND purged_at IS NULL"
+        " ORDER BY id",
+        (now,),
+    ).fetchall()
+
+
+def mark_key_purged(conn: sqlite3.Connection, key_id: int, now: str) -> None:
+    conn.execute(
+        "UPDATE keys SET purged_at = ? WHERE id = ? AND kind = 'trial' AND purged_at IS NULL",
+        (now, key_id),
+    )
+
+
 def is_expired(row: sqlite3.Row, now: str) -> bool:
     return row["expires_at"] is not None and row["expires_at"] <= now
 
@@ -218,6 +245,7 @@ def trial_stats(conn: sqlite3.Connection, now: datetime) -> dict[str, int | floa
             COALESCE(SUM(created_at > ?), 0)                     AS created_24h,
             COALESCE(SUM(created_at > ?), 0)                     AS created_7d,
             COALESCE(SUM(expires_at > ? AND revoked_at IS NULL), 0) AS active_now,
+            COALESCE(SUM(purged_at IS NOT NULL), 0)              AS purged,
             COALESCE(SUM(publish_count >= 1), 0)                 AS published_any,
             COALESCE(SUM(publish_count), 0)                      AS publishes,
             COALESCE(MAX(publish_count), 0)                      AS max_publishes,

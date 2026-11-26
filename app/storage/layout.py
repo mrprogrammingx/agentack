@@ -1,6 +1,7 @@
 """On-disk layout under the data dir, and the pointer-file format.
 
     data/slugs/{slug}              the site id
+    data/slugs/expired/{slug}      empty marker: a trial site that was purged
     data/sites/{site_id}/current   "v{n}"
     data/sites/{site_id}/v{n}/...  the site's files
 
@@ -14,12 +15,16 @@ import contextlib
 import os
 import re
 import shutil
+import stat
 import tempfile
 from pathlib import Path
 
 SLUG_RE = re.compile(r"[a-z2-7]{16}")
 SITE_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 VERSION_RE = re.compile(r"v[1-9][0-9]*")
+# Inside slugs/, so the sites server (which mounts only slugs/ and sites/, read-only) can
+# tell an expired demo site from any other miss. The name can't be a slug (16 chars).
+EXPIRED_DIRNAME = "expired"
 
 DB_FILENAME = "agentpages.db"
 _POINTER_MAX_BYTES = 64
@@ -30,6 +35,7 @@ class Layout:
         self.root = data_dir
         self.sites_dir = data_dir / "sites"
         self.slugs_dir = data_dir / "slugs"
+        self.expired_dir = self.slugs_dir / EXPIRED_DIRNAME
         self.db_path = data_dir / DB_FILENAME
 
     def ensure_dirs(self) -> None:
@@ -84,6 +90,27 @@ class Layout:
     def remove_slug(self, slug: str) -> None:
         self.slug_file(slug).unlink(missing_ok=True)
 
+    def mark_expired(self, slug: str) -> None:
+        """Leave a marker so the sites server answers "this demo site has expired"."""
+        if not SLUG_RE.fullmatch(slug):
+            raise ValueError(f"invalid slug: {slug!r}")
+        self.expired_dir.mkdir(exist_ok=True)
+        _atomic_write(self.expired_dir / slug, "")
+
+    def unmark_expired(self, slug: str) -> None:
+        if SLUG_RE.fullmatch(slug):
+            (self.expired_dir / slug).unlink(missing_ok=True)
+
+    def is_expired(self, slug: str) -> bool:
+        """True for a purged trial site: a marker that is a regular file, and no live slug."""
+        if not SLUG_RE.fullmatch(slug):
+            return False
+        try:
+            st = os.lstat(self.expired_dir / slug)
+        except OSError:
+            return False
+        return stat.S_ISREG(st.st_mode) and self.read_slug(slug) is None
+
     def list_versions(self, site_id: str) -> list[int]:
         """Version numbers of the v{n} folders that exist for a site, ascending."""
         try:
@@ -96,6 +123,20 @@ class Layout:
             if VERSION_RE.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)
         ]
         return sorted(versions)
+
+
+def tree_size(path: Path) -> int:
+    """Bytes in the regular files under path, without following symlinks."""
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(path):
+        for name in filenames:
+            try:
+                st = os.lstat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                total += st.st_size
+    return total
 
 
 def remove_entry(path: Path) -> None:

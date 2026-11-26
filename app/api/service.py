@@ -29,7 +29,7 @@ from pydantic import ValidationError
 from app.api.errors import ApiError, key_expired, site_not_found, unauthorized
 from app.api.schemas import UploadFileIn, UploadIn, describe
 from app.storage import db, paths
-from app.storage.layout import SITE_ID_RE, Layout, remove_entry
+from app.storage.layout import EXPIRED_DIRNAME, SITE_ID_RE, Layout, remove_entry, tree_size
 
 logger = logging.getLogger("agentpages.api")
 
@@ -114,6 +114,10 @@ def _decode(item: UploadFileIn) -> bytes:
 
 
 Clock = Callable[[], datetime]
+
+
+class PurgeRefused(Exception):
+    """The purge was asked to delete a site whose key is not an expired trial key."""
 
 
 def system_clock() -> datetime:
@@ -301,14 +305,38 @@ class SiteService:
         return {"id": site_id, "slug": slug, "url": self._url(slug), "version": n + 1}
 
     def delete_site(self, key_id: int, site_id: str) -> None:
+        self._delete(key_id, site_id, self._require_active_key, mark_expired=False)
+
+    def purge_site(self, key_id: int, site_id: str) -> int:
+        """Delete one site of an expired trial key (the scheduled purge), leaving the
+        "this demo site has expired" marker. Returns the bytes freed."""
+        return self._delete(key_id, site_id, self._require_purgeable_key, mark_expired=True)
+
+    def _require_purgeable_key(self, conn: sqlite3.Connection, key_id: int) -> sqlite3.Row:
+        # Re-checked under the write lock, from the key's current state: a standard key
+        # (or a trial key turned standard by a later "Keep it") is never purged.
+        row = db.get_key_state(conn, key_id)
+        if row is None or row["kind"] != db.KIND_TRIAL:
+            raise PurgeRefused(f"key {key_id} is not a trial key")
+        if row["expires_at"] is None or row["expires_at"] > self.now():
+            raise PurgeRefused(f"key {key_id} has not expired")
+        return row
+
+    def _delete(self, key_id: int, site_id: str, check_key: Callable[..., Any], *, mark_expired: bool) -> int:
+        """The one delete path, for DELETE /v1/sites/{id} and for the purge. Returns the
+        bytes of site files removed."""
         with self._connect() as conn:
             db.begin(conn)
             slug: str | None = None
+            marked = False
             try:
-                self._require_active_key(conn, key_id)
+                check_key(conn, key_id)
                 row = self._owned_site(conn, key_id, site_id)
                 if row is None:
                     raise site_not_found()
+                if mark_expired:
+                    self.layout.mark_expired(row["slug"])
+                    marked = True
                 # Removing the slug file unpublishes the site at once.
                 self.layout.remove_slug(row["slug"])
                 slug = row["slug"]
@@ -319,10 +347,36 @@ class SiteService:
                 try:
                     if slug is not None:
                         self._restore_slug(slug, site_id)
+                    if marked:
+                        self.layout.unmark_expired(row["slug"])
                 finally:
                     db.rollback(conn)
                 raise
-        self._cleanup(self.layout.site_dir(site_id))
+        site_dir = self.layout.site_dir(site_id)
+        freed = tree_size(site_dir)
+        self._cleanup(site_dir)
+        return freed
+
+    def mark_key_purged(self, key_id: int) -> bool:
+        """Mark an expired trial key purged once it owns no sites. The row stays, so
+        trial-stats keeps counting it. False if it still owns sites or isn't purgeable."""
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                try:
+                    self._require_purgeable_key(conn, key_id)
+                except PurgeRefused:
+                    db.rollback(conn)
+                    return False
+                if db.count_sites(conn, key_id) > 0:
+                    db.rollback(conn)
+                    return False
+                db.mark_key_purged(conn, key_id, self.now())
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        return True
 
     def _write_version(self, site_id: str, version: int, files: list[UploadFile]) -> None:
         version_dir = self.layout.version_dir(site_id, version)
@@ -404,4 +458,5 @@ class SiteService:
 
     @staticmethod
     def _count_orphans(directory: Path, known: set[str]) -> int:
-        return sum(1 for entry in os.scandir(directory) if entry.name not in known)
+        # slugs/expired/ holds the purge's markers, not a site.
+        return sum(1 for entry in os.scandir(directory) if entry.name not in known and entry.name != EXPIRED_DIRNAME)

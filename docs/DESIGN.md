@@ -92,6 +92,18 @@ files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`
 - The `purger` Compose service (same image, data volume read-write, no ports, no secrets) is
   the one runner: `purge-expired --loop`, every `PURGE_INTERVAL_SECONDS` (300). It shares
   the API's kernel and volume, so SQLite locking works across both containers.
+- Live trial sites have `slugs/trial/{slug}` holding the key's `expires_at` (written before
+  the slug file on publish, refreshed from the key's current state on update and at
+  startup recovery, removed on delete and purge). While it exists the sites server adds
+  `X-Robots-Tag: noindex, nofollow` to every response of that site (304s included), and to
+  `text/html` pages: meta robots in `<head>` and the demo bar right after `<body>` (or
+  first), with a new `Content-Length`, no `ETag`/`Last-Modified` (no 304 can mix the two
+  versions), and `Cache-Control: no-store` (the middleware keeps a `no-store`). HTML is
+  read whole, bounded by the 1 MiB file limit. Other files are unchanged. Standard sites
+  pay one failed `open()` per request. The bar: Declarative Shadow DOM, `!important`
+  inline host styles, a spacer, no external files; its inline script only counts down
+  and re-attaches the bar. A site's script can still fight it: hard to hide, not
+  impossible.
 - The sites server answers a valid slug whose slug file is missing and whose marker exists
   with a static 404 "This demo site has expired" page (noindex), for any path under it.
   Markers stay; recovery doesn't count `slugs/expired/` as an orphan.

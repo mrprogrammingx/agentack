@@ -305,7 +305,10 @@ def list_sites(conn: sqlite3.Connection, key_id: int) -> list[sqlite3.Row]:
 
 def all_sites(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Every site, for startup recovery only."""
-    return conn.execute("SELECT id, slug, version FROM sites").fetchall()
+    return conn.execute(
+        "SELECT s.id, s.slug, s.version, k.kind, k.expires_at"
+        " FROM sites s JOIN keys k ON k.id = s.key_id"
+    ).fetchall()
 
 
 def set_site_version(conn: sqlite3.Connection, site_id: str, version: int, now: str) -> None:

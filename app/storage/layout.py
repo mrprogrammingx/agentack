@@ -2,6 +2,7 @@
 
     data/slugs/{slug}              the site id
     data/slugs/expired/{slug}      empty marker: a trial site that was purged
+    data/slugs/trial/{slug}        "2026-11-27T13:00:00Z": a live trial site and its key's expiry
     data/sites/{site_id}/current   "v{n}"
     data/sites/{site_id}/v{n}/...  the site's files
 
@@ -25,6 +26,11 @@ VERSION_RE = re.compile(r"v[1-9][0-9]*")
 # Inside slugs/, so the sites server (which mounts only slugs/ and sites/, read-only) can
 # tell an expired demo site from any other miss. The name can't be a slug (16 chars).
 EXPIRED_DIRNAME = "expired"
+# Live trial sites: the sites server adds the demo banner and noindex while this exists.
+# A later "Keep it" (trial key turned standard) only has to remove the marker.
+TRIAL_DIRNAME = "trial"
+MARKER_DIRNAMES = frozenset({EXPIRED_DIRNAME, TRIAL_DIRNAME})
+EXPIRES_AT_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 DB_FILENAME = "agentpages.db"
 _POINTER_MAX_BYTES = 64
@@ -36,6 +42,7 @@ class Layout:
         self.sites_dir = data_dir / "sites"
         self.slugs_dir = data_dir / "slugs"
         self.expired_dir = self.slugs_dir / EXPIRED_DIRNAME
+        self.trial_dir = self.slugs_dir / TRIAL_DIRNAME
         self.db_path = data_dir / DB_FILENAME
 
     def ensure_dirs(self) -> None:
@@ -100,6 +107,23 @@ class Layout:
     def unmark_expired(self, slug: str) -> None:
         if SLUG_RE.fullmatch(slug):
             (self.expired_dir / slug).unlink(missing_ok=True)
+
+    def write_trial(self, slug: str, expires_at: str) -> None:
+        if not SLUG_RE.fullmatch(slug) or not EXPIRES_AT_RE.fullmatch(expires_at):
+            raise ValueError("invalid trial marker")
+        self.trial_dir.mkdir(exist_ok=True)
+        _atomic_write(self.trial_dir / slug, expires_at)
+
+    def remove_trial(self, slug: str) -> None:
+        if SLUG_RE.fullmatch(slug):
+            (self.trial_dir / slug).unlink(missing_ok=True)
+
+    def read_trial(self, slug: str) -> str | None:
+        """The expiry of a live trial site, or None for every other site. One failed
+        open for a standard site."""
+        if not SLUG_RE.fullmatch(slug):
+            return None
+        return _read_pointer(self.trial_dir / slug, EXPIRES_AT_RE)
 
     def is_expired(self, slug: str) -> bool:
         """True for a purged trial site: a marker that is a regular file, and no live slug."""

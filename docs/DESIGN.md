@@ -24,7 +24,7 @@ from the `AGENTPAGES_*` environment variables in `.env.example`.
 ## Stack
 
 Python 3.12, FastAPI (served by uvicorn), SQLite (stdlib `sqlite3`, WAL mode), plain
-files on disk, pytest with httpx for tests. Dependencies are pinned in `uv.lock`.
+files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependencies are pinned in `uv.lock`.
 
 ## Auth
 

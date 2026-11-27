@@ -90,6 +90,7 @@ def test_key_input_is_a_password_and_remembering_is_opt_in(page):
     assert inputs == [
         {
             "id": "api-key",
+            "data-clarity-mask": "True",
             "type": "password",
             "autocomplete": "off",
             "autocapitalize": "off",
@@ -109,8 +110,8 @@ def test_key_input_is_a_password_and_remembering_is_opt_in(page):
 
 def test_page_has_live_regions_and_real_buttons(page):
     tags = parse_page(page).tags
-    assert ("p", {"id": "status", "class": "status", "role": "status", "aria-live": "polite"}) in tags
-    assert ("p", {"id": "error", "class": "error", "role": "alert"}) in tags
+    assert ("p", {"id": "status", "data-clarity-mask": "True", "class": "status", "role": "status", "aria-live": "polite"}) in tags
+    assert ("p", {"id": "error", "data-clarity-mask": "True", "class": "error", "role": "alert"}) in tags
     buttons = [attrs for tag, attrs in tags if tag == "button"]
     assert {b.get("id") for b in buttons} >= {"refresh", "sign-out"}
     assert any(b.get("type") == "submit" for b in buttons)
@@ -130,7 +131,7 @@ def test_page_inputs_are_the_key_the_box_and_a_labelled_folder_picker(page):
 
 def test_page_presents_a_sign_in_card_a_publish_card_and_an_empty_state(page):
     tags = parse_page(page).tags
-    assert ("form", {"id": "signin-form", "class": "card signin-card", "novalidate": None}) in tags
+    assert ("form", {"id": "signin-form", "data-clarity-mask": "True", "class": "card signin-card", "novalidate": None}) in tags
     assert ("div", {"id": "publish", "class": "publish-card"}) in tags
     assert ("p", {"id": "empty", "class": "empty", "hidden": None}) in tags
     assert all(attrs.get("aria-hidden") == "true" for tag, attrs in tags if tag == "svg")

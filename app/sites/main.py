@@ -29,7 +29,7 @@ from app.config import Settings, get_settings
 from app.sites import banner
 from app.storage import mime, paths
 from app.storage.layout import KEPT_MARKER, SLUG_RE, Layout
-from app.ui import HOME_JS_BYTES
+from app.ui import ANALYTICS_JS_BYTES, ANALYTICS_SCRIPT, HOME_JS_BYTES, NO_ANALYTICS, Analytics, analytics_sources
 from app.ui.pages import TrialInfo
 from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXPIRED, sites_landing
 
@@ -48,8 +48,10 @@ TURNSTILE_ORIGIN = "https://challenges.cloudflare.com"
 TRIAL_CSP = banner.trial_csp()
 
 
-def home_page_headers(page: bytes, api_base_url: str) -> dict[str, str]:
-    """Headers for the home page when it carries the "Try it free" card.
+def home_page_headers(
+    page: bytes, api_base_url: str, analytics: Analytics = NO_ANALYTICS, turnstile: bool = True
+) -> dict[str, str]:
+    """Headers for the home page when it carries the "Try it free" card or analytics.
 
     Cloudflare Turnstile can't run inside the sandbox every other response gets, so this
     one fixed page (never user content: that lives only under /s/) gets a strict CSP
@@ -62,13 +64,15 @@ def home_page_headers(page: bytes, api_base_url: str) -> dict[str, str]:
         "'sha256-" + base64.b64encode(hashlib.sha256(style).digest()).decode() + "'" for style in styles
     )
     api = urlsplit(api_base_url)
+    extra = analytics_sources(analytics)
+    turnstile_src = f" {TURNSTILE_ORIGIN}" if turnstile else ""
     csp = (
         "default-src 'none'; "
-        f"script-src 'self' {TURNSTILE_ORIGIN}; "
-        f"frame-src {TURNSTILE_ORIGIN}; "
-        f"connect-src {api.scheme}://{api.netloc}; "
+        f"script-src 'self'{turnstile_src}{extra['script-src']}; "
+        + (f"frame-src {TURNSTILE_ORIGIN}; " if turnstile else "")
+        + f"connect-src {api.scheme}://{api.netloc}{extra['connect-src']}; "
         f"style-src {hashes or "'none'"}; "
-        "img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        f"img-src data:{extra['img-src']}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
     return {**SECURITY_HEADERS, "Content-Security-Policy": csp, "X-Frame-Options": "DENY"}
 
@@ -164,12 +168,15 @@ class SitesApp:
         sites_base_url: str = "",
         abuse_email: str = "",
         keep_enabled: bool = True,
+        analytics: bool = False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.layout = layout
         self.home_page = home_page
         # /home.js exists only when the home page uses it (trial keys on).
         self.home_script = home_script
+        # /static/analytics.js exists only when analytics is configured.
+        self.analytics = analytics
         self.sites_base_url = sites_base_url.rstrip("/")
         self.abuse_email = abuse_email
         self.keep_enabled = keep_enabled
@@ -196,6 +203,8 @@ class SitesApp:
             return Response(self.home_page, media_type=_HTML)
         if path == HOME_SCRIPT and self.home_script:
             return Response(HOME_JS_BYTES, media_type=_JS)
+        if path == ANALYTICS_SCRIPT and self.analytics:
+            return Response(ANALYTICS_JS_BYTES, media_type=_JS)
         if not path.startswith("/s/"):
             return _not_found()
         # Encoded separators are rejected before anything else, the redirect included.
@@ -381,6 +390,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
     """clock is for tests: trial expiry is checked against it on every request."""
     settings = settings or get_settings()
     trial = bool(settings.turnstile_site_key)
+    analytics = Analytics.from_settings(settings)
     home_page = sites_landing(
         settings.api_base_url,
         settings.sites_base_url,
@@ -388,8 +398,15 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         trial_key_minutes=settings.trial_key_ttl_minutes,
         abuse_email=settings.abuse_email,
         trial_info=TrialInfo.from_settings(settings) if settings.turnstile_site_key else None,
+        analytics=analytics,
     )
-    home_headers = home_page_headers(home_page, settings.api_base_url) if trial else None
+    # The home page leaves the sandbox only when it needs to run scripts with its own
+    # origin: Turnstile, or analytics (whose cookie a sandboxed page can't set).
+    home_headers = (
+        home_page_headers(home_page, settings.api_base_url, analytics, turnstile=trial)
+        if trial or analytics.enabled
+        else None
+    )
     app = SitesApp(
         Layout(settings.data_dir),
         home_page,
@@ -397,6 +414,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         sites_base_url=settings.sites_base_url,
         abuse_email=settings.abuse_email,
         keep_enabled=settings.keep_enabled,
+        analytics=analytics.enabled,
         **({"clock": clock} if clock else {}),
     )
     return SecurityHeadersMiddleware(app, home_headers)

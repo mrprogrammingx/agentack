@@ -67,6 +67,9 @@ def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_tri
         "TRIAL_KEYS_PER_IP_PER_DAY",
         "AGENTPAGES_KEEP_ENABLED",
         "AGENTPAGES_CONTACT_EMAIL",
+        "AGENTPAGES_GA_ID",
+        "AGENTPAGES_CLARITY_ID",
+        "AGENTPAGES_PRIVACY_URL",
     }
     assert env["AGENTPAGES_DATA_DIR"] == "/data"
 
@@ -126,3 +129,10 @@ def test_purger_is_one_service_with_no_ports_no_secrets_and_the_data_volume():
     assert any("agentpages_data:/data" in yaml_code(line) for line in purger)
     # Exactly one runner: no other service runs the purge.
     assert sum("purge-expired" in yaml_code(line) for line in LINES) == 1
+
+
+def test_analytics_settings_reach_api_and_sites_empty_by_default():
+    for service in ("api", "sites"):
+        env = _environment(service)
+        for name in ("AGENTPAGES_GA_ID", "AGENTPAGES_CLARITY_ID", "AGENTPAGES_PRIVACY_URL"):
+            assert env[name] == "${" + name + ":-}"

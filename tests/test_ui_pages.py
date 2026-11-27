@@ -200,10 +200,10 @@ def test_home_pages_share_the_hero_terminal_and_steps(sites, api):
         assert text.count('<span class="t-line') == 4 and '<span class="caret"></span>' in text
         assert all(attrs.get("aria-hidden") == "true" for tag, attrs in tags if tag == "svg")
     home = asgi_get(sites.app, "/").body.decode()
-    assert '<a class="button" href="http://localhost:8000/dashboard">Open the dashboard</a>' in home
-    assert '<a class="button ghost" href="http://localhost:8000/">Read the API</a>' in home
+    assert '<a class="button" href="http://localhost:8000/dashboard" data-track="open_dashboard_click">Open the dashboard</a>' in home
+    assert '<a class="button ghost" href="http://localhost:8000/" data-track="read_api_click">Read the API</a>' in home
     api_home = api.get("/").text
-    assert '<a class="button ghost" href="#reference">Read the API</a>' in api_home
+    assert '<a class="button ghost" href="#reference" data-track="read_api_click">Read the API</a>' in api_home
     assert 'id="reference"' in api_home
 
 
@@ -329,7 +329,7 @@ def test_sites_home_page(sites):
     assert "curl -X POST http://localhost:8000/v1/sites" in text
     assert "Authorization: Bearer $AGENTPAGES_API_KEY" in text
     assert "agentpages create-key --name &lt;label&gt;" in text
-    assert '<a href="http://localhost:8000/dashboard">dashboard</a>' in text
+    assert '<a href="http://localhost:8000/dashboard" data-track="open_dashboard_click">dashboard</a>' in text
     assert "<script" not in text
     assert offsite_references(text) == []
     head = asgi_get(sites.app, "/", method="HEAD")
@@ -344,7 +344,7 @@ def test_sites_home_page_uses_the_configured_urls(settings):
     custom = replace(settings, api_base_url="https://api.example.test/", sites_base_url="https://pages.example.test")
     text = asgi_get(create_app(custom), "/").body.decode()
     assert "curl -X POST https://api.example.test/v1/sites" in text
-    assert '<a href="https://api.example.test/dashboard">' in text
+    assert '<a href="https://api.example.test/dashboard" data-track="open_dashboard_click">' in text
     assert "https://pages.example.test/s/&lt;slug&gt;/" in text
 
 

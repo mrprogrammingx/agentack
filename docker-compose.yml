@@ -53,6 +53,11 @@ services:
       AGENTPAGES_CLIENT_IP_HEADER: ${AGENTPAGES_CLIENT_IP_HEADER:-}
       # The read-only /admin stats page (a secret: only in .env, only the API). Empty: no /admin.
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Analytics on the home pages and /dashboard (README "Analytics"); public ids, not
+      # secrets. Empty AGENTPAGES_GA_ID: no analytics. Users' sites never get it.
+      AGENTPAGES_GA_ID: ${AGENTPAGES_GA_ID:-}
+      AGENTPAGES_CLARITY_ID: ${AGENTPAGES_CLARITY_ID:-}
+      AGENTPAGES_PRIVACY_URL: ${AGENTPAGES_PRIVACY_URL:-}
     volumes:
       - agentpages_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
     ports:
@@ -87,6 +92,11 @@ services:
       TRIAL_KEYS_PER_IP_PER_DAY: ${TRIAL_KEYS_PER_IP_PER_DAY:-3}
       AGENTPAGES_KEEP_ENABLED: ${AGENTPAGES_KEEP_ENABLED:-true}
       AGENTPAGES_CONTACT_EMAIL: ${AGENTPAGES_CONTACT_EMAIL:-}
+      # Analytics on the home pages and /dashboard (README "Analytics"); public ids, not
+      # secrets. Empty AGENTPAGES_GA_ID: no analytics. Users' sites never get it.
+      AGENTPAGES_GA_ID: ${AGENTPAGES_GA_ID:-}
+      AGENTPAGES_CLARITY_ID: ${AGENTPAGES_CLARITY_ID:-}
+      AGENTPAGES_PRIVACY_URL: ${AGENTPAGES_PRIVACY_URL:-}
     volumes: # DESIGN.md overview: only data/sites and data/slugs, read-only; agentpages.db is never mounted here.
       - type: volume
         source: agentpages_data

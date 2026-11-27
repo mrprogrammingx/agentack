@@ -27,6 +27,7 @@ from app.api.turnstile import TurnstileVerifier, Verifier
 from app.config import Settings, get_settings
 from app.storage import mime
 from app.storage.layout import Layout
+from app.ui import Analytics
 from app.ui.pages import TrialInfo, api_landing, dashboard_page
 
 
@@ -74,6 +75,10 @@ def create_app(
         if settings.admin_password
         else None
     )
+    analytics = Analytics.from_settings(settings)
+    app.state.analytics = analytics
+    app.state.home_csp = pages.page_csp(analytics)
+    app.state.dashboard_csp = pages.page_csp(analytics, ga_only=True)
     # HTML pages are built once here, from settings and the real limits.
     app.state.home_page = api_landing(
         settings.api_base_url,
@@ -85,8 +90,9 @@ def create_app(
         extensions=mime.CONTENT_TYPES,
         trial_key_minutes=settings.trial_key_ttl_minutes if trial_keys else None,
         trial_info=TrialInfo.from_settings(settings) if trial_keys else None,
+        analytics=analytics,
     )
-    app.state.dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled)
+    app.state.dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled, analytics)
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

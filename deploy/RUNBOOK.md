@@ -1,14 +1,15 @@
 # AgentPages production runbook (Cloudflare Tunnel)
 
-This deploys AgentPages to a shared VPS behind a Cloudflare Tunnel. It is a plan: the steps
-below have been written and reviewed, not yet run against the server. No real hostname,
+This deploys AgentPages to a shared VPS behind a Cloudflare Tunnel. It has been run against
+the server: the first deploy used the archive of step d; updates now use `git pull` (step
+d2 sets it up once, step j uses it). No real hostname,
 domain or other app is named here: they live in the Mac shell variables below, the
 server's `.env` and the gitignored `deploy/local/`.
 
 | | |
 |---|---|
 | Server | Shared VPS that runs other apps. |
-| AgentPages | `/opt/agentpages`, Compose project `agentpages`, network `agentpages_net`, volume `agentpages_agentpages_data`, image `agentpages:local`, containers `agentpages-api-1`, `agentpages-sites-1`, `agentpages-cloudflared-1`. |
+| AgentPages | `/opt/agentpages`, Compose project `agentpages`, network `agentpages_net`, volume `agentpages_agentpages_data`, image `agentpages:local`, containers `agentpages-api-1`, `agentpages-sites-1`, `agentpages-purger-1`, `agentpages-cloudflared-1`. |
 | Host ports | None. `deploy/docker-compose.prod.yml` resets the base file's ports. |
 | Public URLs | `$AP_API` → `http://api:8000`, `$AP_SITES` → `http://sites:8001`, both inside `agentpages_net`. TLS ends at Cloudflare. |
 | Tunnel | Remotely managed, token-based, run by the `cloudflared` service. |
@@ -168,6 +169,50 @@ app  deploy  docker-compose.yml  docs  examples  pyproject.toml  tests  uv.lock
 ```
 
 No `.git`, no `.env`.
+
+## d2. Switch the server to git (once)
+
+After the first deploy, the server pulls the code from GitHub instead of receiving
+archives. It gets a **read-only deploy key** for this repository only, under its own SSH
+host alias. Never add a `Host github.com` block on the server: other apps there may use
+GitHub over SSH, and a deploy key opens only one repository, so it would break their pulls.
+
+VPS:
+
+```sh
+ssh-keygen -t ed25519 -N "" -f /root/.ssh/agentpages_deploy -C "agentpages-server-readonly"
+cat /root/.ssh/agentpages_deploy.pub
+```
+
+GitHub → the repository → **Settings** → **Deploy keys** → **Add deploy key**: paste that
+one line (the `.pub` file, never the private key). Leave **Allow write access** unticked.
+
+VPS (appends the alias; check the file first with `cat -n /root/.ssh/config` and leave
+other apps' entries alone):
+
+```sh
+printf '\nHost github-agentpages\n  HostName github.com\n  User git\n  IdentityFile /root/.ssh/agentpages_deploy\n  IdentitiesOnly yes\n' >> /root/.ssh/config
+chmod 600 /root/.ssh/config
+ssh -T github-agentpages
+```
+
+Expected: `Hi <owner>/<repo>! You've successfully authenticated…`. Then put a `.git` into
+the existing directory, without touching `.env`:
+
+```sh
+git clone github-agentpages:<owner>/<repo>.git /opt/agentpages-git
+mv /opt/agentpages-git/.git /opt/agentpages/.git
+rm -rf /opt/agentpages-git
+cd /opt/agentpages
+git status --short
+```
+
+Expected: only `M` and `D` lines (the deployed code is older than `main`), no `??`
+lines: `.env` is ignored. Nothing changes for the running services yet. Step j's
+`git checkout -- .` brings the files to `main`.
+
+Rules from now on: never commit or edit tracked files on the server (`git pull --ff-only`
+refuses if you do), and secrets stay in `.env`, which git ignores.
 
 ## e. The server's .env
 
@@ -363,31 +408,70 @@ socket appeared, roll back (step k) and report.
 
 ## j. Updating later
 
-Mac: commit, then run the Mac commands of step d again (archive and `scp`).
+Mac: merge the change into `main` on GitHub.
 
-VPS:
+VPS. If the change touches the database (a migration, new tables or columns), take a
+backup first (see "Backup and restore" below). Then:
 
 ```sh
 cd /opt/agentpages
+git log --oneline -1
 OLD_IMAGE=$(docker image ls -q agentpages:local)
-tar -tzf /tmp/agentpages.tgz >/dev/null && find /opt/agentpages -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf -- {} + && (umask 022 && tar -xzf /tmp/agentpages.tgz -C /opt/agentpages) && rm /tmp/agentpages.tgz
+git pull --ff-only
 docker compose up -d --build --wait
 docker compose ps
 [ "$OLD_IMAGE" = "$(docker image ls -q agentpages:local)" ] || docker image rm "$OLD_IMAGE"
 ```
 
-The long line first checks that the new archive is there and reads cleanly; only then does
-it clear the old code in `/opt/agentpages` (keeping `.env`, so files removed from the repo
-don't linger), extract the new code and delete the archive. If it prints an error, nothing
-was removed: run step d's Mac commands again and repeat the block. The data lives in the
-Docker volume, not in `/opt/agentpages`, and survives. The last line removes the previous
-AgentPages image if the build replaced it; Docker refuses (without `-f`) while a container
-still uses it.
+Write down the commit the first line prints: it is what a rollback returns to. The
+first update after step d2 runs `git checkout -- .` instead of `git pull --ff-only`, to
+replace the archive's files with `main`.
 
-Expected: api and sites rebuilt, recreated and Healthy, `docker compose ps` as in step g,
-and an `Untagged`/`Deleted` line for the old image if there was a new build. Then the
-`curl` checks of step h. To retry a failed `up`, run only
-`docker compose up -d --build --wait`: the archive is already gone.
+Expected: `git pull` lists the changed files; api, sites and purger rebuilt, recreated
+and Healthy; an `Untagged`/`Deleted` line for the old image if there was a new build.
+Then the `curl` checks of step h. If `git pull --ff-only` refuses, a tracked file was
+edited on the server: show it with `git status --short` and `git diff`, and don't
+discard it before you know what it is. To retry a failed `up`, run only
+`docker compose up -d --build --wait`.
+
+### Backup and restore
+
+The data (database, sites, trial markers) lives in the volume
+`agentpages_agentpages_data`, not in git. The backup stops the two writers (api and
+purger) for a few seconds; published sites stay online.
+
+VPS:
+
+```sh
+cd /opt/agentpages
+docker compose stop api purger
+docker run --rm --user 0 --entrypoint sh -v agentpages_agentpages_data:/data:ro -v /root:/backup agentpages:local -c 'tar --numeric-owner -czf /backup/agentpages-data-$(date +%F).tgz -C /data .'
+docker compose start api purger
+ls -lh /root/agentpages-data-*.tgz
+tar -tzf /root/agentpages-data-$(date +%F).tgz | grep -E '^\./(agentpages\.db|sites/$|slugs/$)'
+```
+
+Expected: api and purger `Stopped`, then `Started` (api Healthy), one `.tgz` per backup
+day, and the three lines `./agentpages.db`, `./sites/`, `./slugs/`. The archive holds
+keys' hashes and kept-key emails: keep it private, and delete old ones.
+
+Mac, to keep a copy off the server:
+
+```sh
+scp "$AP_HOST":/root/agentpages-data-YYYY-MM-DD.tgz ~/agentpages-deploy/
+```
+
+Restore (replaces everything in the volume with the archive), VPS:
+
+```sh
+cd /opt/agentpages
+docker compose stop api sites purger
+docker run --rm --user 0 --entrypoint sh -v agentpages_agentpages_data:/data -v /root:/backup agentpages:local -c 'find /data -mindepth 1 -delete && tar --numeric-owner -xzf /backup/agentpages-data-YYYY-MM-DD.tgz -C /data'
+docker compose up -d --wait
+```
+
+Restore with the code version the backup was taken with (see "Rolling back an update"
+below): an older version can't read a database that a newer one has migrated.
 
 To move cloudflared to a newer release, VPS:
 
@@ -510,6 +594,28 @@ expire.
 
 ## k. Rollback
 
+### Rolling back an update
+
+Fastest, if the problem is the free trial: turn trial keys off at once with
+`docker compose exec -T api agentpages trial-disable --yes` (it revokes every trial key,
+and their sites show the expired page), and stop new ones by emptying the two Turnstile
+keys in `.env`, then `docker compose up -d --wait`.
+
+To go back to the previous code, VPS (the commit step j wrote down):
+
+```sh
+cd /opt/agentpages
+git checkout <previous-commit>
+docker compose up -d --build --wait
+docker compose ps
+```
+
+If the bad version migrated or damaged the database, restore the backup taken before the
+update (see "Backup and restore"), with the old code checked out. When the fix is on
+`main`, return with `git checkout main && git pull --ff-only` and step j's `up`.
+
+### Removing AgentPages
+
 VPS, in `/opt/agentpages`. Keep the data:
 
 ```sh
@@ -605,7 +711,46 @@ key, the ID was wrong: run `list-keys` again. Sites the reviewer published stay 
 after the revoke but can't be managed any more; delete them with the key first if they
 should go.
 
+## m. Watching the free trial (first week: daily; then weekly)
+
+VPS, in `/opt/agentpages`. None of these print keys or emails.
+
+```sh
+docker compose exec -T api agentpages trial-stats
+docker compose logs --since 24h purger | grep -E 'purge:|ERROR|Traceback'
+docker compose logs --since 24h api | grep -E 'POST /v1/trial-keys ' | grep -oE '" [0-9]{3}' | sort | uniq -c
+df -h /
+docker run --rm -v agentpages_agentpages_data:/data:ro --entrypoint du agentpages:local -sh /data
+```
+
+What to look for:
+
+- **trial-stats:** keys per day and the keep rate are the demand signal. Many keys with 0
+  publishes, or one key at its limits, is someone probing; many rejections of one reason
+  (`script`, `redirect`, `credentials`) is someone trying to host what trials forbid.
+- **Purger:** a `purge:` line every `PURGE_INTERVAL_SECONDS` and `0 failures`. No lines,
+  or failures, means expired sites stay online: check `docker compose ps`.
+- **Key requests:** `201` is a key handed out, `429` the per-IP limit. `trial-stats` doesn't
+  count `429`s; this line does. Many `429`s is a script, and Turnstile should be stopping it.
+- **Disk:** `df` keeps its usual headroom, and `/data` grows with sites, not without bound.
+- **Abuse inbox** (`AGENTPAGES_ABUSE_EMAIL`): answer and act on reports the same day (see
+  "Abuse reports").
+- **Reputation:** check the sites hostname in Google's Safe Browsing site status page and,
+  if the zone is in Google Search Console, its Security issues report. A flag there hurts
+  every site on the hostname: find the slug, `delete-site`, and `trial-disable --yes` if it
+  keeps happening.
+
 ## Troubleshooting
+
+- **A command works on the Mac but not on the VPS, or the other way round:** `$AP_API`,
+  `$AP_SITES` and keys read with `read -rs` exist only in the Mac terminal where you set
+  them; `docker compose …` runs only on the VPS, inside `/opt/agentpages`. An HTML
+  `405 Not Allowed` from `curl` means the URL points at another app, not AgentPages.
+- **`invalid API key` for a key in the right format:** the key isn't in this server's
+  database (a local or revoked key). `key_expired` is the expired case.
+- **CLI commands take ids, not keys:** `delete-key`, `revoke-key` and `upgrade-key` want the
+  number from `site-info` or `list-kept`. Never paste a key into a command line or a
+  screenshot.
 
 - **A Cloudflare error page (502, 1033) at the public URLs:** cloudflared is not
   connected, or can't reach the services. Check `docker compose ps` and

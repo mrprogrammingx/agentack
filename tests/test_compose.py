@@ -60,6 +60,13 @@ def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_tri
         "TURNSTILE_SITE_KEY",
         "TRIAL_KEY_TTL_MINUTES",
         "AGENTPAGES_ABUSE_EMAIL",
+        "TRIAL_MAX_SITES",
+        "TRIAL_MAX_FILES",
+        "TRIAL_MAX_SITE_BYTES",
+        "TRIAL_MAX_FILE_BYTES",
+        "TRIAL_KEYS_PER_IP_PER_DAY",
+        "AGENTPAGES_KEEP_ENABLED",
+        "AGENTPAGES_CONTACT_EMAIL",
     }
     assert env["AGENTPAGES_DATA_DIR"] == "/data"
 
@@ -70,16 +77,18 @@ TRIAL_ENV = {
     "TURNSTILE_SECRET_KEY": ({"api"}, ""),
     "IP_HASH_SALT": ({"api"}, ""),
     "TRIAL_KEY_TTL_MINUTES": ({"api", "sites"}, "60"),
-    "TRIAL_KEYS_PER_IP_PER_DAY": ({"api"}, "3"),
+    "TRIAL_KEYS_PER_IP_PER_DAY": ({"api", "sites"}, "3"),
     "AGENTPAGES_CLIENT_IP_HEADER": ({"api"}, ""),
     "AGENTPAGES_ABUSE_EMAIL": ({"sites"}, ""),
-    "TRIAL_MAX_SITES": ({"api"}, "3"),
-    "TRIAL_MAX_FILES": ({"api"}, "20"),
-    "TRIAL_MAX_SITE_BYTES": ({"api"}, "2097152"),
-    "TRIAL_MAX_FILE_BYTES": ({"api"}, "524288"),
+    "TRIAL_MAX_SITES": ({"api", "sites"}, "3"),
+    "TRIAL_MAX_FILES": ({"api", "sites"}, "20"),
+    "TRIAL_MAX_SITE_BYTES": ({"api", "sites"}, "2097152"),
+    "TRIAL_MAX_FILE_BYTES": ({"api", "sites"}, "524288"),
     "TRIAL_MAX_UPDATES": ({"api"}, "10"),
     "KEEPS_PER_IP_PER_DAY": ({"api"}, "3"),
     "KEPT_KEYS_PER_EMAIL": ({"api"}, "1"),
+    "AGENTPAGES_KEEP_ENABLED": ({"api", "sites"}, "true"),
+    "AGENTPAGES_CONTACT_EMAIL": ({"api", "sites"}, ""),
 }
 
 

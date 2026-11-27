@@ -107,7 +107,7 @@ def report_href(abuse_email: str, site_url: str) -> str:
     return f"mailto:{abuse_email}?subject={subject}&body={body}"
 
 
-def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = None) -> bytes:
+def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = None, keep: bool = True) -> bytes:
     report_link = (
         f'<a class="report" href="{escape(report)}" target="_top">Report abuse</a>' if report else ""
     )
@@ -118,8 +118,8 @@ def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = 
         '<div class="bar" role="note" aria-label="Demo site notice">'
         '<span class="msg">Demo site<span class="long"> · made with AgentPages</span> · '
         f'<span id="t">{escape(static_expiry(expires_at))}</span></span>'
-        '<a class="keep" href="/#keep" target="_top">Keep this site →</a>'
-        f'<a class="make" href="{escape(home_href)}" target="_top">Make your own →</a>'
+        + ('<a class="keep" href="/#keep" target="_top">Keep this site →</a>' if keep else "")
+        + f'<a class="make" href="{escape(home_href)}" target="_top">Make your own →</a>'
         f"{report_link}"
         "</div></template></agentpages-demo>"
         f'<div aria-hidden="true" style="{_SPACER_STYLE}"></div>'
@@ -127,14 +127,14 @@ def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = 
     ).encode("utf-8")
 
 
-def inject(page: bytes, expires_at: str, report: str | None = None) -> bytes:
+def inject(page: bytes, expires_at: str, report: str | None = None, keep: bool = True) -> bytes:
     """The page with meta robots and the banner, placed by the HTML tokenizer:
     - the banner right after the real <body> start tag, so it is body's first element;
     - without one, right after </head>, else right after the doctype, else first; never
       before <!DOCTYPE>, which would put the page in quirks mode;
     - meta robots right after <head>, or just before the banner when there is no <head>."""
     found = htmlscan.scan(page)
-    banner = banner_html(expires_at, report=report)
+    banner = banner_html(expires_at, report=report, keep=keep)
     meta = _META_ROBOTS
     if found.body_start_end is not None:
         at = found.body_start_end

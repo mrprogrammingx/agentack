@@ -126,7 +126,7 @@ support can tell them apart.
 | `TURNSTILE_SECRET_KEY` | API | empty | Turnstile secret. Empty: `POST /v1/trial-keys` is 503 `trial_keys_disabled`. **Secret.** |
 | `IP_HASH_SALT` | API | empty | Salt for the IP hash, at least 16 characters (`openssl rand -hex 32`). Required when the secret is set; the API refuses to start without it. **Secret.** |
 | `TRIAL_KEY_TTL_MINUTES` | both | 60 | How long a trial key works. |
-| `TRIAL_KEYS_PER_IP_PER_DAY` | API | 3 | Trial keys per visitor IP in any 24 hours. |
+| `TRIAL_KEYS_PER_IP_PER_DAY` | both | 3 | Trial keys per visitor IP in any 24 hours. |
 | `PURGE_INTERVAL_SECONDS` | purger | 300 | How often expired trial sites are deleted. |
 | `AGENTPAGES_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
 
@@ -205,6 +205,18 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
   valid trial key and shows its sites as expired at once), `agentpages site-info SLUG`,
   `agentpages delete-site SLUG --yes`. The purger also removes "expired" markers older
   than 30 days. See deploy/RUNBOOK.md, "Abuse reports".
+
+**The rules, shown before trying.** The "Try it free" card on the sites home page and a
+"Limits for free trial keys" section on the API page (next to "Limits for full keys")
+list what a trial allows: sites, files and sizes, file types, the demo bar and the TTL,
+what's not allowed, how to keep a site, and the daily key limit. Both are rendered by one
+helper from the same settings and constants the API enforces (`app/trial_rules.py`), so
+the pages and the server can't disagree. The block has `id="trial-rules"`, and every
+trial 422 upload rejection carries `"docs": "<sites base URL>/#trial-rules"` in its error
+JSON. `AGENTPAGES_KEEP_ENABLED` (true) turns "Keep it" off everywhere: the pages then say
+"(coming soon)" and the keep endpoint answers 503 `keep_disabled`.
+`AGENTPAGES_CONTACT_EMAIL` (or else `AGENTPAGES_ABUSE_EMAIL`) adds "Need JavaScript or
+forms? Ask for a full key."
 
 **Keep it.** Before a trial key expires, its owner can keep their sites: the "Keep your
 site" card on the sites home page (linked from every demo banner as "Keep this site →",
@@ -422,15 +434,16 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-835 tests: upload validation 168, trial abuse protection 90, serving 75, path rules 73,
+868 tests: upload validation 168, trial abuse protection 90, serving 75, path rules 73,
 UI pages and error pages 65, trial keys 52, API pages and headers 44, keep it 39, auth 39,
-ownership 35, dashboard assets 22, compose file 19, trial banner 18, CLI 17, purge 15,
-production compose and deploy files 14, boundaries 12, recovery 11, sample site and
-publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
+ownership 35, trial rules on the pages 31, dashboard assets 22, compose file 21, trial
+banner 18, CLI 17, purge 15, production compose and deploy files 14, boundaries 12,
+recovery 11, sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard
+logic 1. Every
 test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps
 (the trial-key and purge tests use a fake clock and a fake Turnstile). One test reads a local,
 gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
-so a fresh clone (with `node` on PATH) reports 834 passed and 1 skipped.
+so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
 `app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 107 checks of

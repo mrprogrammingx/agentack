@@ -30,6 +30,7 @@ from app.sites import banner
 from app.storage import mime, paths
 from app.storage.layout import KEPT_MARKER, SLUG_RE, Layout
 from app.ui import HOME_JS_BYTES
+from app.ui.pages import TrialInfo
 from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXPIRED, sites_landing
 
 logger = logging.getLogger("agentpages.sites")
@@ -162,6 +163,7 @@ class SitesApp:
         *,
         sites_base_url: str = "",
         abuse_email: str = "",
+        keep_enabled: bool = True,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.layout = layout
@@ -170,6 +172,7 @@ class SitesApp:
         self.home_script = home_script
         self.sites_base_url = sites_base_url.rstrip("/")
         self.abuse_email = abuse_email
+        self.keep_enabled = keep_enabled
         # Trial expiry is checked against this clock on every request; tests swap it.
         self.clock = clock
 
@@ -259,7 +262,7 @@ class SitesApp:
         report = None
         if self.abuse_email:
             report = banner.report_href(self.abuse_email, f"{self.sites_base_url}/s/{slug}/")
-        body = banner.inject(page, expires_at, report=report)
+        body = banner.inject(page, expires_at, report=report, keep=self.keep_enabled)
         return Response(body, media_type=media_type, headers={**trial_headers, "Cache-Control": "no-store"})
 
     def kept_response(self, found: tuple[int, os.stat_result, str], scope: Scope) -> Response:
@@ -384,6 +387,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         turnstile_site_key=settings.turnstile_site_key,
         trial_key_minutes=settings.trial_key_ttl_minutes,
         abuse_email=settings.abuse_email,
+        trial_info=TrialInfo.from_settings(settings) if settings.turnstile_site_key else None,
     )
     home_headers = home_page_headers(home_page, settings.api_base_url) if trial else None
     app = SitesApp(
@@ -392,6 +396,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         trial,
         sites_base_url=settings.sites_base_url,
         abuse_email=settings.abuse_email,
+        keep_enabled=settings.keep_enabled,
         **({"clock": clock} if clock else {}),
     )
     return SecurityHeadersMiddleware(app, home_headers)

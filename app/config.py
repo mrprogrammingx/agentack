@@ -43,6 +43,11 @@ class Settings:
     trial_max_file_bytes: int = 512 * 1024
     trial_max_updates: int = 10
     # "Keep it": a trial key becomes a kept key (still restricted) for an email address.
+    # Off: no "Keep your site" card or banner link, the keep endpoint answers 503, and the
+    # pages say "(coming soon)".
+    keep_enabled: bool = True
+    # "Need JavaScript or forms? Ask for a full key." links here (else the abuse address).
+    contact_email: str = ""
     keeps_per_ip_per_day: int = 3
     kept_keys_per_email: int = 1
     # How often the purger service deletes expired trial sites (agentpages purge-expired --loop).
@@ -69,6 +74,15 @@ def _env_positive_int(name: str, default: int) -> int:
     return value
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = _env(name, "1" if default else "0").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be true or false, got {raw!r}")
+
+
 def load_settings() -> Settings:
     return Settings(
         data_dir=Path(_env("AGENTPAGES_DATA_DIR", "./data")).expanduser().resolve(),
@@ -91,6 +105,8 @@ def load_settings() -> Settings:
         trial_max_site_bytes=_env_positive_int("TRIAL_MAX_SITE_BYTES", 2 * 1024 * 1024),
         trial_max_file_bytes=_env_positive_int("TRIAL_MAX_FILE_BYTES", 512 * 1024),
         trial_max_updates=_env_positive_int("TRIAL_MAX_UPDATES", 10),
+        keep_enabled=_env_bool("AGENTPAGES_KEEP_ENABLED", True),
+        contact_email=_env("AGENTPAGES_CONTACT_EMAIL", "").strip(),
         keeps_per_ip_per_day=_env_positive_int("KEEPS_PER_IP_PER_DAY", 3),
         kept_keys_per_email=_env_positive_int("KEPT_KEYS_PER_EMAIL", 1),
     )

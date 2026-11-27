@@ -47,6 +47,8 @@ services:
       # "Keep it" (README): keeps per visitor IP per day, kept keys per email address.
       KEEPS_PER_IP_PER_DAY: ${KEEPS_PER_IP_PER_DAY:-3}
       KEPT_KEYS_PER_EMAIL: ${KEPT_KEYS_PER_EMAIL:-1}
+      AGENTPAGES_KEEP_ENABLED: ${AGENTPAGES_KEEP_ENABLED:-true}
+      AGENTPAGES_CONTACT_EMAIL: ${AGENTPAGES_CONTACT_EMAIL:-}
       # The header the proxy puts the visitor's IP in (CF-Connecting-IP behind Cloudflare).
       AGENTPAGES_CLIENT_IP_HEADER: ${AGENTPAGES_CLIENT_IP_HEADER:-}
     volumes:
@@ -75,6 +77,14 @@ services:
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TRIAL_KEY_TTL_MINUTES: ${TRIAL_KEY_TTL_MINUTES:-60}
       AGENTPAGES_ABUSE_EMAIL: ${AGENTPAGES_ABUSE_EMAIL:-} # "Report abuse" in the trial banner; public.
+      # The trial rules shown on the home page: the same values the API enforces.
+      TRIAL_MAX_SITES: ${TRIAL_MAX_SITES:-3}
+      TRIAL_MAX_FILES: ${TRIAL_MAX_FILES:-20}
+      TRIAL_MAX_SITE_BYTES: ${TRIAL_MAX_SITE_BYTES:-2097152}
+      TRIAL_MAX_FILE_BYTES: ${TRIAL_MAX_FILE_BYTES:-524288}
+      TRIAL_KEYS_PER_IP_PER_DAY: ${TRIAL_KEYS_PER_IP_PER_DAY:-3}
+      AGENTPAGES_KEEP_ENABLED: ${AGENTPAGES_KEEP_ENABLED:-true}
+      AGENTPAGES_CONTACT_EMAIL: ${AGENTPAGES_CONTACT_EMAIL:-}
     volumes: # DESIGN.md overview: only data/sites and data/slugs, read-only; agentpages.db is never mounted here.
       - type: volume
         source: agentpages_data

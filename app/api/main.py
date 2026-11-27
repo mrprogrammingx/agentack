@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
 from app.api import pages, trial
+from app import trial_rules
 from app.applog import show_app_logs
 from app.api.errors import install_error_handlers
 from app.api.routes import MAX_BODY_BYTES, router
@@ -26,7 +27,7 @@ from app.api.turnstile import TurnstileVerifier, Verifier
 from app.config import Settings, get_settings
 from app.storage import mime
 from app.storage.layout import Layout
-from app.ui.pages import api_landing, dashboard_page
+from app.ui.pages import TrialInfo, api_landing, dashboard_page
 
 
 def create_app(
@@ -39,13 +40,7 @@ def create_app(
     Cloudflare. Trial keys are on only when TURNSTILE_SECRET_KEY is set."""
     settings = settings or get_settings()
     show_app_logs()
-    limits = TrialLimits(
-        max_sites=settings.trial_max_sites,
-        max_files=settings.trial_max_files,
-        max_site_bytes=settings.trial_max_site_bytes,
-        max_file_bytes=settings.trial_max_file_bytes,
-        max_updates=settings.trial_max_updates,
-    )
+    limits = trial_rules.limits_from(settings)
     service = SiteService(Layout(settings.data_dir), settings.sites_base_url, clock, limits)
     trial_keys = None
     if settings.turnstile_secret_key:
@@ -77,8 +72,9 @@ def create_app(
         max_sites_per_key=MAX_SITES_PER_KEY,
         extensions=mime.CONTENT_TYPES,
         trial_key_minutes=settings.trial_key_ttl_minutes if trial_keys else None,
+        trial_info=TrialInfo.from_settings(settings) if trial_keys else None,
     )
-    app.state.dashboard_page = dashboard_page(settings.sites_base_url)
+    app.state.dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled)
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

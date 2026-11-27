@@ -25,6 +25,7 @@ from test_trial_keys import (  # noqa: F401 (fixtures)
     trial_settings,
 )
 
+from app import cli
 from app.api.purge import purge_expired
 from app.sites import banner
 from app.sites.main import SECURITY_HEADERS, TRIAL_CSP
@@ -260,7 +261,17 @@ def test_tokenizer_rules(html, reasons):
 # 5. Operator tools
 
 
-def test_trial_disable_takes_trial_sites_down_at_once(trial_api, sites_app, make_key, data_dir):
+def test_trial_disable_takes_trial_sites_down_at_once(trial_api, sites_app, make_key, data_dir, clock, monkeypatch):
+    # The CLI builds its own service on the real clock; give it the test's fake clock too,
+    # so the trial key is still valid when trial-disable runs, whatever the real time is.
+    real = cli._purge_service
+
+    def on_fake_clock():
+        service = real()
+        service.clock = clock
+        return service
+
+    monkeypatch.setattr(cli, "_purge_service", on_fake_clock)
     trial_site = create_site(trial_api, trial_key(trial_api), **{"index.html": PAGE})
     standard = make_key()
     standard_site = create_site(trial_api, standard)

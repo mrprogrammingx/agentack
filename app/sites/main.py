@@ -29,7 +29,16 @@ from app.config import Settings, get_settings
 from app.sites import banner
 from app.storage import mime, paths
 from app.storage.layout import KEPT_MARKER, SLUG_RE, Layout
-from app.ui import ANALYTICS_JS_BYTES, ANALYTICS_SCRIPT, HOME_JS_BYTES, NO_ANALYTICS, Analytics, analytics_sources
+from app.ui import (
+    ANALYTICS_JS_BYTES,
+    ANALYTICS_SCRIPT,
+    FAVICON_CACHE,
+    FAVICONS,
+    HOME_JS_BYTES,
+    NO_ANALYTICS,
+    Analytics,
+    analytics_sources,
+)
 from app.ui.pages import TrialInfo
 from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXPIRED, sites_landing
 
@@ -72,9 +81,15 @@ def home_page_headers(
         + (f"frame-src {TURNSTILE_ORIGIN}; " if turnstile else "")
         + f"connect-src {api.scheme}://{api.netloc}{extra['connect-src']}; "
         f"style-src {hashes or "'none'"}; "
-        f"img-src data:{extra['img-src']}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        f"img-src 'self' data:{extra['img-src']}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
     return {**SECURITY_HEADERS, "Content-Security-Policy": csp, "X-Frame-Options": "DENY"}
+
+
+def _favicon(path: str) -> Response:
+    """The default AgentPages icon. Fixed bytes, never user content."""
+    body, media_type = FAVICONS[path]
+    return Response(body, media_type=media_type, headers={"Cache-Control": FAVICON_CACHE})
 
 
 def _not_found() -> Response:
@@ -205,6 +220,8 @@ class SitesApp:
             return Response(HOME_JS_BYTES, media_type=_JS)
         if path == ANALYTICS_SCRIPT and self.analytics:
             return Response(ANALYTICS_JS_BYTES, media_type=_JS)
+        if path in FAVICONS:
+            return _favicon(path)
         if not path.startswith("/s/"):
             return _not_found()
         # Encoded separators are rejected before anything else, the redirect included.
@@ -222,6 +239,10 @@ class SitesApp:
             rel += "index.html"
 
         found = await run_in_threadpool(self.lookup, slug, rel)
+        if found is None and rel == "favicon.ico":
+            # A site without its own icon gets the default one instead of a 404. Same
+            # answer for every slug, so it reveals nothing about which sites exist.
+            return _favicon("/favicon.ico")
         if found is None:
             # A trial site removed by the purge gets its own page; every other miss stays
             # the one identical 404.
@@ -354,7 +375,8 @@ class SecurityHeadersMiddleware:
                 # A trial page's "no-store" is stricter than "no-cache", and its CSP is the
                 # sandbox plus more: keep both. (Only this server's code sets headers;
                 # uploaded files can't.)
-                keep_no_store = headers.get("cache-control") == "no-store"
+                # The default favicon keeps its long public cache.
+                keep_no_store = headers.get("cache-control") in ("no-store", FAVICON_CACHE)
                 keep_csp = headers.get("content-security-policy") == TRIAL_CSP
                 for name, value in chosen.items():
                     if name == "Cache-Control" and keep_no_store:

@@ -62,7 +62,7 @@ def test_other_methods_get_the_json_405(api, path, method):
 
 @pytest.mark.parametrize(
     "path",
-    ["/dashboard/", "/docs", "/redoc", "/openapi.json", "/favicon.ico", "/v1/nope", "/ui.css/", "/index.html"],
+    ["/dashboard/", "/docs", "/redoc", "/openapi.json", "/favicon.gif", "/v1/nope", "/ui.css/", "/index.html"],
 )
 def test_everything_else_is_still_the_json_404(api, path):
     r = api.get(path)

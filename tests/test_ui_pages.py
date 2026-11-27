@@ -9,7 +9,7 @@ import pytest
 from helpers import SECURITY_HEADERS, asgi_get, create_site, offsite_references, parse_page
 
 from app.storage.layout import Layout
-from app.ui import FAVICON_HREF, LOGO_SVG, UI_CSS, render_page
+from app.ui import FAVICON_LINKS, FAVICONS, LOGO_SVG, UI_CSS, render_page
 from app.ui.pages import SITES_404, SITES_405, SITES_500, api_landing, sites_landing
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -31,7 +31,6 @@ def slug(api, make_key):
 
 MISSES = [
     "/nope",
-    "/favicon.ico",
     "/dashboard",
     "/ui.css",
     "/s/",
@@ -178,7 +177,9 @@ def test_error_pages_are_self_contained(page):
     assert ('html', {'lang': 'en'}) in parts.tags
     assert ("meta", {"charset": "utf-8"}) in parts.tags
     assert ("meta", {"name": "viewport", "content": "width=device-width, initial-scale=1"}) in parts.tags
-    assert ("link", {"rel": "icon", "href": FAVICON_HREF}) in parts.tags
+    assert ("link", {"rel": "icon", "href": "/favicon.svg", "type": "image/svg+xml"}) in parts.tags
+    assert ("link", {"rel": "icon", "href": "/favicon.png", "sizes": "96x96", "type": "image/png"}) in parts.tags
+    assert ("link", {"rel": "apple-touch-icon", "href": "/apple-touch-icon.png"}) in parts.tags
     assert parts.styles == [f"\n{UI_CSS}"]
 
 
@@ -362,3 +363,74 @@ def test_landing_pages_escape_every_interpolated_value():
         assert "<script>alert" not in text and "<img src=x" not in text and "<b>" not in text
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in text
         assert not [tag for tag, attrs in parse_page(text).tags if any(a.startswith("on") for a in attrs)]
+
+
+# Favicons: real root URLs (search engines ignore data: URIs), on both hosts.
+
+FAVICON_TYPES = {
+    "/favicon.svg": "image/svg+xml",
+    "/favicon.png": "image/png",
+    "/favicon.ico": "image/x-icon",
+    "/apple-touch-icon.png": "image/png",
+}
+
+
+def test_favicon_links_point_at_the_served_files():
+    page = render_page("T", "", "link")
+    for link in FAVICON_LINKS:
+        assert link in page
+    assert "data:image" not in page
+    hrefs = {attrs["href"] for tag, attrs in parse_page(page).tags if tag == "link"}
+    assert {"/favicon.svg", "/favicon.png", "/apple-touch-icon.png"} <= hrefs <= {*FAVICONS, "/ui.css"}
+
+
+def test_favicon_files_are_what_they_claim():
+    assert FAVICONS["/favicon.svg"][0].startswith(b"<svg")
+    for path in ("/favicon.png", "/apple-touch-icon.png"):
+        assert FAVICONS[path][0].startswith(b"\x89PNG\r\n\x1a\n")
+    # PNG width/height from IHDR: at least 48 and a multiple of 48 for the search favicon.
+    width = int.from_bytes(FAVICONS["/favicon.png"][0][16:20], "big")
+    assert width >= 48 and width % 48 == 0
+    assert FAVICONS["/favicon.ico"][0][:4] == b"\0\0\1\0"
+
+
+@pytest.mark.parametrize(("path", "content_type"), FAVICON_TYPES.items())
+def test_favicons_on_the_sites_host(sites, path, content_type):
+    r = sites.get(path)
+    assert r.status_code == 200
+    assert r.headers["content-type"] == content_type
+    assert r.headers["cache-control"] == "public, max-age=604800"
+    assert r.content == FAVICONS[path][0]
+
+
+@pytest.mark.parametrize(("path", "content_type"), FAVICON_TYPES.items())
+def test_favicons_on_the_api_host(api, path, content_type):
+    r = api.get(path)
+    assert r.status_code == 200
+    assert r.headers["content-type"] == content_type
+    assert r.headers["cache-control"] == "public, max-age=604800"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.content == FAVICONS[path][0]
+    head = api.head(path)
+    assert head.status_code == 200 and head.content == b""
+
+
+def test_a_site_without_a_favicon_gets_the_default(sites, slug):
+    r = sites.get(f"/s/{slug}/favicon.ico")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/x-icon"
+    assert r.content == FAVICONS["/favicon.ico"][0]
+
+
+def test_a_sites_own_favicon_wins(api, sites, make_key):
+    own = b"\0\0\1\0own-icon"
+    site = create_site(api, make_key(), **{"index.html": "<h1>hi</h1>", "favicon.ico": own})
+    r = sites.get(f"/s/{site['slug']}/favicon.ico")
+    assert r.status_code == 200
+    assert r.content == own
+    assert r.headers["cache-control"] == "no-cache"
+
+
+def test_the_fallback_is_only_for_favicon_ico(sites, slug):
+    assert sites.get(f"/s/{slug}/sub/favicon.ico").status_code == 404
+    assert sites.get(f"/s/{slug}/favicon.png").status_code == 404

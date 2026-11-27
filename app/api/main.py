@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
-from app.api import pages, trial
+from app.api import admin, pages, trial
 from app import trial_rules
 from app.applog import show_app_logs
 from app.api.errors import install_error_handlers
@@ -62,6 +62,18 @@ def create_app(
     )
     app.state.service = service
     app.state.trial_keys = trial_keys
+    # /admin exists only when ADMIN_PASSWORD is set (and long enough).
+    app.state.admin = (
+        admin.AdminAuth(
+            settings.admin_password,
+            settings.api_base_url,
+            settings.client_ip_header,
+            clock,
+            settings.data_dir,
+        )
+        if settings.admin_password
+        else None
+    )
     # HTML pages are built once here, from settings and the real limits.
     app.state.home_page = api_landing(
         settings.api_base_url,
@@ -79,4 +91,5 @@ def create_app(
     app.include_router(router)
     app.include_router(trial.router)
     app.include_router(pages.router)
+    app.include_router(admin.router)
     return app

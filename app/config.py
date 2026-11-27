@@ -52,6 +52,9 @@ class Settings:
     kept_keys_per_email: int = 1
     # How often the purger service deletes expired trial sites (agentpages purge-expired --loop).
     purge_interval_seconds: int = 300
+    # The read-only /admin stats page. Empty: /admin doesn't exist (404). Must be at least
+    # ADMIN_PASSWORD_MIN_LENGTH characters (try: openssl rand -base64 24).
+    admin_password: str = ""
 
 
 def _env(name: str, default: str) -> str:
@@ -109,6 +112,7 @@ def load_settings() -> Settings:
         contact_email=_env("AGENTPAGES_CONTACT_EMAIL", "").strip(),
         keeps_per_ip_per_day=_env_positive_int("KEEPS_PER_IP_PER_DAY", 3),
         kept_keys_per_email=_env_positive_int("KEPT_KEYS_PER_EMAIL", 1),
+        admin_password=_env("ADMIN_PASSWORD", "").strip(),
     )
 
 

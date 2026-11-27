@@ -144,29 +144,7 @@ def _revoke_key(conn, key_id: int) -> int:
     return 0
 
 
-_STATS_LINES = (
-    ("created", "Trial keys created"),
-    ("created_24h", "  in the last 24 hours"),
-    ("created_7d", "  in the last 7 days"),
-    ("active_now", "Trial keys still valid now"),
-    ("purged", "Expired trial keys purged"),
-    ("published_any", "Trial keys that published at least 1 site"),
-    ("publishes", "Sites published with trial keys"),
-    ("publishes_per_key", "Publishes per trial key"),
-    ("publishes_per_publishing_key", "Publishes per trial key that published"),
-    ("max_publishes", "Most publishes by one trial key"),
-    ("bucket_0", "Trial keys with 0 publishes"),
-    ("bucket_1", "  with 1 publish"),
-    ("bucket_2_3", "  with 2-3 publishes"),
-    ("bucket_4_plus", "  with 4 or more"),
-    ("live_trial_sites", "Trial sites live now"),
-    ("rejected_total", "Trial uploads rejected"),
-    ("keeps", "Trials kept (Keep it)"),
-    ("keeps_24h", "  in the last 24 hours"),
-    ("keeps_7d", "  in the last 7 days"),
-    ("keep_rate", "Keep rate (keeps / trials that published)"),
-    ("keep_rejected_total", "Keeps rejected"),
-)
+_STATS_LINES = db.TRIAL_STATS_LABELS
 
 
 def _trial_stats(conn, as_json: bool) -> int:

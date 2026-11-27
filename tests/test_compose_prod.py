@@ -210,9 +210,10 @@ def test_prod_env_example_has_placeholders_only():
         "AGENTPAGES_KEEP_ENABLED",
         "AGENTPAGES_CONTACT_EMAIL",
         "AGENTPAGES_CLIENT_IP_HEADER",
+        "ADMIN_PASSWORD",
     ]
     # Trial keys are optional: their secrets are left empty here, never filled in.
-    assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == ""
+    assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == env["ADMIN_PASSWORD"] == ""
     assert (env["TRIAL_KEY_TTL_MINUTES"], env["TRIAL_KEYS_PER_IP_PER_DAY"], env["PURGE_INTERVAL_SECONDS"]) == ("60", "3", "300")
     assert env["AGENTPAGES_CLIENT_IP_HEADER"] == "CF-Connecting-IP"
     assert env["COMPOSE_FILE"] == "docker-compose.yml:deploy/docker-compose.prod.yml"

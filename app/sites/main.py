@@ -14,6 +14,8 @@ import logging
 import os
 import re
 import stat
+from collections.abc import Callable
+from datetime import UTC, datetime
 from email.utils import formatdate, parsedate
 from urllib.parse import urlsplit
 
@@ -42,6 +44,7 @@ _ENCODED_SEPARATORS = (b"%2f", b"%5c", b"%00")
 _HTML = "text/html; charset=utf-8"
 _JS = "text/javascript; charset=utf-8"
 TURNSTILE_ORIGIN = "https://challenges.cloudflare.com"
+TRIAL_CSP = banner.trial_csp()
 
 
 def home_page_headers(page: bytes, api_base_url: str) -> dict[str, str]:
@@ -151,11 +154,24 @@ def _is_not_modified(response_headers: Headers, request_headers: Headers) -> boo
 
 
 class SitesApp:
-    def __init__(self, layout: Layout, home_page: bytes, home_script: bool = False) -> None:
+    def __init__(
+        self,
+        layout: Layout,
+        home_page: bytes,
+        home_script: bool = False,
+        *,
+        sites_base_url: str = "",
+        abuse_email: str = "",
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self.layout = layout
         self.home_page = home_page
         # /home.js exists only when the home page uses it (trial keys on).
         self.home_script = home_script
+        self.sites_base_url = sites_base_url.rstrip("/")
+        self.abuse_email = abuse_email
+        # Trial expiry is checked against this clock on every request; tests swap it.
+        self.clock = clock
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -202,27 +218,35 @@ class SitesApp:
             return _not_found()
         expires_at = await run_in_threadpool(self.layout.read_trial, slug)
         if expires_at is not None:
-            return await self.trial_response(found, expires_at, scope)
+            # Expired by time: the expired page at once, without waiting for the purger.
+            if expires_at <= self.clock().strftime("%Y-%m-%dT%H:%M:%SZ"):
+                os.close(found[0])
+                return Response(SITES_EXPIRED, status_code=404, media_type=_HTML)
+            return await self.trial_response(found, expires_at, scope, slug)
         response = OpenFileResponse(*found)
         if _is_not_modified(response.headers, Headers(scope=scope)):
             response.close()
             return NotModifiedResponse(response.headers)
         return response
 
-    async def trial_response(self, found: tuple[int, os.stat_result, str], expires_at: str, scope: Scope) -> Response:
-        """A trial site: X-Robots-Tag on every file. HTML pages get the banner and meta
-        robots, a new Content-Length, no ETag or Last-Modified (so no 304 can mix the
-        injected page with the original) and Cache-Control: no-store. Range is ignored,
-        as everywhere on this server. Other files are served unchanged."""
+    async def trial_response(
+        self, found: tuple[int, os.stat_result, str], expires_at: str, scope: Scope, slug: str
+    ) -> Response:
+        """A trial site: X-Robots-Tag and the locked-down trial CSP on every file (304s
+        too). HTML pages get the banner and meta robots, a new Content-Length, no ETag or
+        Last-Modified (so no 304 can mix the injected page with the original) and
+        Cache-Control: no-store. Range is ignored, as everywhere on this server. Other
+        files are served unchanged."""
         fd, st, media_type = found
+        trial_headers = {"X-Robots-Tag": banner.ROBOTS, "Content-Security-Policy": TRIAL_CSP}
         if not media_type.startswith("text/html"):
             response = OpenFileResponse(fd, st, media_type)
-            response.headers["X-Robots-Tag"] = banner.ROBOTS
+            response.headers.update(trial_headers)
             if _is_not_modified(response.headers, Headers(scope=scope)):
                 response.close()
                 not_modified = NotModifiedResponse(response.headers)
-                # NotModifiedResponse keeps only a few headers; a 304 is noindexed too.
-                not_modified.headers["X-Robots-Tag"] = banner.ROBOTS
+                # NotModifiedResponse keeps only a few headers; a 304 gets them too.
+                not_modified.headers.update(trial_headers)
                 return not_modified
             return response
         try:
@@ -230,12 +254,11 @@ class SitesApp:
             page = await run_in_threadpool(_read_all, fd, st.st_size)
         finally:
             os.close(fd)
-        body = banner.inject(page, expires_at)
-        return Response(
-            body,
-            media_type=media_type,
-            headers={"X-Robots-Tag": banner.ROBOTS, "Cache-Control": "no-store"},
-        )
+        report = None
+        if self.abuse_email:
+            report = banner.report_href(self.abuse_email, f"{self.sites_base_url}/s/{slug}/")
+        body = banner.inject(page, expires_at, report=report)
+        return Response(body, media_type=media_type, headers={**trial_headers, "Cache-Control": "no-store"})
 
     def lookup(self, slug: str, rel: str) -> tuple[int, os.stat_result, str] | None:
         """Slug file → current pointer → path rules → resolve → open. Any failure is None (404).
@@ -301,10 +324,15 @@ class SecurityHeadersMiddleware:
                 chosen = SECURITY_HEADERS
                 if self.home_headers and scope.get("path") == "/" and message["status"] == 200:
                     chosen = self.home_headers
-                # A trial page's "no-store" is stricter than "no-cache": keep it.
+                # A trial page's "no-store" is stricter than "no-cache", and its CSP is the
+                # sandbox plus more: keep both. (Only this server's code sets headers;
+                # uploaded files can't.)
                 keep_no_store = headers.get("cache-control") == "no-store"
+                keep_csp = headers.get("content-security-policy") == TRIAL_CSP
                 for name, value in chosen.items():
                     if name == "Cache-Control" and keep_no_store:
+                        continue
+                    if name == "Content-Security-Policy" and keep_csp:
                         continue
                     headers[name] = value
             elif head and message["type"] == "http.response.body" and message.get("body"):
@@ -331,7 +359,8 @@ async def _lifespan(receive: Receive, send: Send) -> None:
             return
 
 
-def create_app(settings: Settings | None = None) -> ASGIApp:
+def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime] | None = None) -> ASGIApp:
+    """clock is for tests: trial expiry is checked against it on every request."""
     settings = settings or get_settings()
     trial = bool(settings.turnstile_site_key)
     home_page = sites_landing(
@@ -341,4 +370,12 @@ def create_app(settings: Settings | None = None) -> ASGIApp:
         trial_key_minutes=settings.trial_key_ttl_minutes,
     )
     home_headers = home_page_headers(home_page, settings.api_base_url) if trial else None
-    return SecurityHeadersMiddleware(SitesApp(Layout(settings.data_dir), home_page, trial), home_headers)
+    app = SitesApp(
+        Layout(settings.data_dir),
+        home_page,
+        trial,
+        sites_base_url=settings.sites_base_url,
+        abuse_email=settings.abuse_email,
+        **({"clock": clock} if clock else {}),
+    )
+    return SecurityHeadersMiddleware(app, home_headers)

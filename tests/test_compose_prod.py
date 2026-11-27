@@ -199,6 +199,12 @@ def test_prod_env_example_has_placeholders_only():
         "TRIAL_KEY_TTL_MINUTES",
         "TRIAL_KEYS_PER_IP_PER_DAY",
         "PURGE_INTERVAL_SECONDS",
+        "AGENTPAGES_ABUSE_EMAIL",
+        "TRIAL_MAX_SITES",
+        "TRIAL_MAX_FILES",
+        "TRIAL_MAX_SITE_BYTES",
+        "TRIAL_MAX_FILE_BYTES",
+        "TRIAL_MAX_UPDATES",
         "AGENTPAGES_CLIENT_IP_HEADER",
     ]
     # Trial keys are optional: their secrets are left empty here, never filled in.

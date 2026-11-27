@@ -26,12 +26,12 @@ from app.ui.pages import SITES_EXPIRED
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==")
 PAGE = "<!doctype html><html><head><title>t</title></head><body><h1>Hi</h1></body></html>"
-FILES = {"index.html": PAGE, "bare.html": "<p>no body tag</p>", "style.css": "h1{color:red}", "app.js": "1", "dot.png": PNG}
+FILES = {"index.html": PAGE, "bare.html": "<p>no body tag</p>", "style.css": "h1{color:red}", "data.json": "{}", "dot.png": PNG}
 
 
 @pytest.fixture
-def sites_app(trial_settings):
-    return create_sites(trial_settings)
+def sites_app(trial_settings, clock):
+    return create_sites(trial_settings, clock=clock)
 
 
 @pytest.fixture
@@ -72,7 +72,7 @@ def test_page_without_a_body_tag_gets_the_banner_first(sites_app, trial_site):
     assert body.endswith("<p>no body tag</p>")
 
 
-@pytest.mark.parametrize("path", ["style.css", "app.js", "dot.png"])
+@pytest.mark.parametrize("path", ["style.css", "data.json", "dot.png"])
 def test_other_files_are_unchanged_but_noindexed(sites_app, trial_site, path, data_dir):
     r = get(sites_app, trial_site, path)
     assert r.status == 200

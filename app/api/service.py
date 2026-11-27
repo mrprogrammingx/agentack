@@ -28,7 +28,7 @@ from pydantic import ValidationError
 
 from app.api.errors import ApiError, key_expired, site_not_found, unauthorized
 from app.api.schemas import UploadFileIn, UploadIn, describe
-from app.storage import db, paths
+from app.storage import db, htmlscan, mime, paths
 from app.storage.layout import MARKER_DIRNAMES, SITE_ID_RE, Layout, remove_entry, tree_size
 
 logger = logging.getLogger("agentpages.api")
@@ -116,6 +116,57 @@ def _decode(item: UploadFileIn) -> bytes:
 Clock = Callable[[], datetime]
 
 
+# Upload rules for trial keys only: types that can't carry script or phishing tricks.
+# (Every key is also bound by the global list in app.storage.mime.)
+TRIAL_EXTENSIONS = frozenset({"html", "css", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"})
+NOT_FOR_PERMANENT = "Permanent keys don't have this limit."
+
+
+@dataclass(frozen=True)
+class TrialLimits:
+    max_sites: int = 3
+    max_files: int = 20
+    max_site_bytes: int = 2 * 1024 * 1024
+    max_file_bytes: int = 512 * 1024
+    max_updates: int = 10
+
+
+class TrialRejected(Exception):
+    """A trial upload breaks a rule. Raised under the write lock; turned into a 422 (and
+    counted) by the caller once the transaction is rolled back."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.message = message
+
+
+def _kib(n: int) -> str:
+    return f"{n // (1024 * 1024)} MB" if n % (1024 * 1024) == 0 else f"{n // 1024} KB"
+
+
+def check_trial_files(files: list[UploadFile], limits: TrialLimits) -> None:
+    """The content rules for trial uploads, in a fixed order. Raises TrialRejected."""
+    if len(files) > limits.max_files:
+        raise TrialRejected("too_many_files", f"trial sites can have at most {limits.max_files} files; this upload has {len(files)}.")
+    for f in files:
+        ext = mime.extension(f.path)
+        if ext not in TRIAL_EXTENSIONS:
+            allowed = ", ".join(f".{e}" for e in sorted(TRIAL_EXTENSIONS))
+            raise TrialRejected("file_type", f"{f.path!r}: trial sites can only hold {allowed} files.")
+        if len(f.data) > limits.max_file_bytes:
+            raise TrialRejected("file_too_large", f"{f.path!r} is {len(f.data)} bytes; trial sites allow at most {_kib(limits.max_file_bytes)} per file.")
+    total = sum(len(f.data) for f in files)
+    if total > limits.max_site_bytes:
+        raise TrialRejected("site_too_large", f"this upload is {total} bytes; trial sites allow at most {_kib(limits.max_site_bytes)} in all.")
+    for f in files:
+        if mime.extension(f.path) == "html":
+            violations = htmlscan.scan(f.data).violations
+            if violations:
+                reason, message = violations[0]
+                raise TrialRejected(reason, f"{f.path!r}: {message}.")
+
+
 class PurgeRefused(Exception):
     """The purge was asked to delete a site whose key is not an expired trial key."""
 
@@ -125,8 +176,15 @@ def system_clock() -> datetime:
 
 
 class SiteService:
-    def __init__(self, layout: Layout, sites_base_url: str, clock: Clock = system_clock) -> None:
+    def __init__(
+        self,
+        layout: Layout,
+        sites_base_url: str,
+        clock: Clock = system_clock,
+        trial_limits: TrialLimits = TrialLimits(),
+    ) -> None:
         self.layout = layout
+        self.trial_limits = trial_limits
         self.sites_base_url = sites_base_url.rstrip("/")
         # Every timestamp and every expiry check reads this clock; tests swap it.
         self.clock = clock
@@ -223,7 +281,34 @@ class SiteService:
 
     # Writes
 
+    def _trial_rule(self, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        try:
+            return call()
+        except TrialRejected as exc:
+            # The write transaction is rolled back by now; count the reason on its own.
+            self._count_rejection(exc.reason)
+            raise ApiError(422, "trial_limit", f"{exc.message} {NOT_FOR_PERMANENT}") from None
+
+    def _count_rejection(self, reason: str) -> None:
+        try:
+            with self._connect() as conn:
+                db.begin(conn)
+                try:
+                    db.record_rejection(conn, reason)
+                    db.commit(conn)
+                except BaseException:
+                    db.rollback(conn)
+                    raise
+        except sqlite3.Error:
+            logger.exception("could not count a rejected trial upload")
+
     def create_site(self, key_id: int, files: list[UploadFile]) -> dict[str, Any]:
+        return self._trial_rule(lambda: self._create_site(key_id, files))
+
+    def replace_site(self, key_id: int, site_id: str, files: list[UploadFile]) -> dict[str, Any]:
+        return self._trial_rule(lambda: self._replace_site(key_id, site_id, files))
+
+    def _create_site(self, key_id: int, files: list[UploadFile]) -> dict[str, Any]:
         site_id = str(uuid.uuid4())
         slug = new_slug()
         with self._connect() as conn:
@@ -231,6 +316,11 @@ class SiteService:
             db.begin(conn)
             try:
                 key = self._require_active_key(conn, key_id)
+                if key["kind"] == db.KIND_TRIAL:
+                    limits = self.trial_limits
+                    if db.count_sites(conn, key_id) >= limits.max_sites:
+                        raise TrialRejected("site_limit", f"a trial key can publish at most {limits.max_sites} sites.")
+                    check_trial_files(files, limits)
                 if db.count_sites(conn, key_id) >= MAX_SITES_PER_KEY:
                     raise ApiError(
                         422,
@@ -260,7 +350,7 @@ class SiteService:
             logger.info("trial key %d published a site", key_id)
         return {"id": site_id, "slug": slug, "url": self._url(slug), "version": 1}
 
-    def replace_site(self, key_id: int, site_id: str, files: list[UploadFile]) -> dict[str, Any]:
+    def _replace_site(self, key_id: int, site_id: str, files: list[UploadFile]) -> dict[str, Any]:
         with self._connect() as conn:
             db.begin(conn)
             new_dir: Path | None = None
@@ -271,6 +361,11 @@ class SiteService:
                 if row is None:
                     raise site_not_found()
                 slug, n = row["slug"], row["version"]
+                if key["kind"] == db.KIND_TRIAL:
+                    limits = self.trial_limits
+                    if key["update_count"] >= limits.max_updates:
+                        raise TrialRejected("update_limit", f"a trial key can update its sites at most {limits.max_updates} times.")
+                    check_trial_files(files, limits)
                 # Refresh the marker from the key as it is now (before the switch).
                 self._sync_trial_marker(slug, key)
                 for k in self.layout.list_versions(site_id):
@@ -293,6 +388,7 @@ class SiteService:
             # 4. Record the new version and commit; on failure, switch back, then delete v{n+1}.
             try:
                 db.set_site_version(conn, site_id, n + 1, self.now())
+                db.record_update(conn, key_id)
                 db.commit(conn)
             except BaseException:
                 try:
@@ -362,6 +458,55 @@ class SiteService:
         freed = tree_size(site_dir)
         self._cleanup(site_dir)
         return freed
+
+    # Operator actions (CLI only)
+
+    def operator_delete_site(self, slug: str) -> sqlite3.Row | None:
+        """Delete any site by slug, whatever its key (an abuse report). Same delete path as
+        the API; the URL then gives the plain 404. Returns the site's row, or None."""
+        with self._connect() as conn:
+            row = db.get_site_by_slug(conn, slug)
+        if row is None:
+            return None
+        self._delete(int(row["key_id"]), row["id"], lambda conn, key_id: None, mark_expired=False)
+        return row
+
+    def disable_trials(self) -> tuple[int, int]:
+        """Emergency stop: revoke every still-valid trial key, set its expiry to now, and
+        point its sites' markers at now, so the sites server shows them as expired at once.
+        The purger deletes the files on its next run. Returns (keys, sites)."""
+        now = self.now()
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                rows = db.disable_trial_keys(conn, now)
+                keys = conn.execute(
+                    "SELECT COUNT(*) AS n FROM keys WHERE kind = 'trial' AND revoked_at = ?", (now,)
+                ).fetchone()["n"]
+                for row in rows:
+                    self.layout.write_trial(row["slug"], now)
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        return int(keys), len(rows)
+
+    def prune_expired_markers(self, max_age_days: int = 30) -> int:
+        """Remove slugs/expired/{slug} markers older than max_age_days. Returns how many."""
+        cutoff = self.clock().timestamp() - max_age_days * 86400
+        removed = 0
+        try:
+            entries = list(os.scandir(self.layout.expired_dir))
+        except FileNotFoundError:
+            return 0
+        for entry in entries:
+            try:
+                if entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
+                    os.unlink(entry.path)
+                    removed += 1
+            except OSError:
+                logger.exception("could not remove an old expired-site marker")
+        return removed
 
     def _sync_trial_marker(self, slug: str, key: sqlite3.Row) -> None:
         """Trial key: write slugs/trial/{slug} with its expiry. Any other key: remove it."""

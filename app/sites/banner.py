@@ -1,25 +1,31 @@
-"""The "Demo site" banner and noindex for trial sites. Stdlib only; no DB.
+"""The "Demo site" banner, noindex and the locked-down CSP for trial sites. Stdlib only.
 
 The banner is a fixed bar inside a Declarative Shadow DOM (<template shadowrootmode>), so
-the HTML parser builds it with no script: a CSP that blocks inline script, or a JS error,
-can't make it disappear, and the site's CSS can't reach inside it. The host element's
-own inline styles are all !important, which beat any !important rule in the site's
-stylesheets. A tiny inline script turns "expires at 14:05 UTC" into a live "expires in
-47 min" and puts the bar back if the site's own script removes or restyles it; without
-it the static text and the bar stay. A determined site script can still fight it (for
-example by hiding <html>): the banner is hard to hide, not impossible.
+the HTML parser builds it with no script, and the site's CSS can't reach inside it; the
+host's inline styles are all !important. Its place in the page comes from a real HTML
+tokenizer (app.storage.htmlscan), not a regex, so "<body>" inside a script string, a
+comment or a template can't move it.
+
+The real protection is the CSP header on every trial-site response (trial_csp): no
+script runs except the banner's own inline script, allowed by its SHA-256 hash, so page
+scripts can't replace MutationObserver, empty the shadow root or remove the bar; and no
+form can submit, nothing can be fetched or framed. Pure CSS can still cover the bar (a
+later fixed element with the same z-index); the bar is a visible warning, the CSP and
+the upload rules are the protection.
 """
 
 from __future__ import annotations
 
-import re
+import base64
+import hashlib
 from datetime import UTC, datetime
 from html import escape
+from urllib.parse import quote
+
+from app.storage import htmlscan
 
 ROBOTS = "noindex, nofollow"
 BANNER_HEIGHT_PX = 36
-_BODY_OPEN = re.compile(rb"<body\b[^>]*>", re.I)
-_HEAD_OPEN = re.compile(rb"<head\b[^>]*>", re.I)
 _META_ROBOTS = f'<meta name="robots" content="{ROBOTS}">'.encode()
 
 # Every property that could hide or move the host, pinned with !important.
@@ -45,6 +51,7 @@ _SHADOW_CSS = (
     "a{color:#fdba74;font-weight:700;text-decoration:none;flex:none}"
     "a:hover,a:focus-visible{text-decoration:underline}"
     "a:focus-visible{outline:2px solid #fdba74;outline-offset:2px}"
+    "a.report{color:#cbc3d9;font-weight:500}"
     "@media (max-width:480px){.long{display:none}}"
 ) % BANNER_HEIGHT_PX
 # Counts down from data-expires, and puts the bar (and its spacer) back if the site's own
@@ -67,6 +74,26 @@ _SCRIPT = (
     "attributes:true,attributeFilter:['style','hidden']});"
     "u();setInterval(u,30000);}catch(x){}})();"
 )
+# Computed from the script itself, so editing the script can never silently break the CSP.
+SCRIPT_HASH = "sha256-" + base64.b64encode(hashlib.sha256(_SCRIPT.encode("utf-8")).digest()).decode()
+
+
+def trial_csp() -> str:
+    """The sandbox every site gets (minus forms), plus: only the banner's script, no
+    forms, fetches, frames, workers or plugins, and no embedding. Static content (images,
+    CSS including inline styles, fonts, media) may come from the site or any https URL."""
+    return (
+        "sandbox allow-scripts allow-popups; "
+        "default-src 'none'; "
+        f"script-src '{SCRIPT_HASH}'; "
+        "style-src 'self' 'unsafe-inline' https:; "
+        "img-src 'self' data: https:; "
+        "font-src 'self' data: https:; "
+        "media-src 'self' https:; "
+        "form-action 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; "
+        "frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; "
+        "frame-ancestors 'none'"
+    )
 
 
 def static_expiry(expires_at: str) -> str:
@@ -74,7 +101,16 @@ def static_expiry(expires_at: str) -> str:
     return f"expires at {moment:%H:%M} UTC"
 
 
-def banner_html(expires_at: str, home_href: str = "/#try") -> bytes:
+def report_href(abuse_email: str, site_url: str) -> str:
+    subject = quote(f"Abuse report: {site_url}")
+    body = quote(f"Site: {site_url}\n\nWhat is wrong with it:\n")
+    return f"mailto:{abuse_email}?subject={subject}&body={body}"
+
+
+def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = None) -> bytes:
+    report_link = (
+        f'<a class="report" href="{escape(report)}" target="_top">Report abuse</a>' if report else ""
+    )
     return (
         f'<agentpages-demo id="agentpages-demo" data-expires="{escape(expires_at)}" style="{_HOST_STYLE}">'
         '<template shadowrootmode="open">'
@@ -83,24 +119,29 @@ def banner_html(expires_at: str, home_href: str = "/#try") -> bytes:
         '<span class="msg">Demo site<span class="long"> · made with AgentPages</span> · '
         f'<span id="t">{escape(static_expiry(expires_at))}</span></span>'
         f'<a href="{escape(home_href)}" target="_top">Make your own →</a>'
+        f"{report_link}"
         "</div></template></agentpages-demo>"
         f'<div aria-hidden="true" style="{_SPACER_STYLE}"></div>'
         f"<script>{_SCRIPT}</script>"
     ).encode("utf-8")
 
 
-def inject(page: bytes, expires_at: str) -> bytes:
-    """The page with meta robots in <head> and the banner right after <body>. Without a
-    <body> tag the banner goes first; without a <head> tag the meta goes before it."""
-    banner = banner_html(expires_at)
-    body = _BODY_OPEN.search(page)
-    head = _HEAD_OPEN.search(page)
-    if head is not None and (body is None or head.end() <= body.start()):
-        page = page[: head.end()] + _META_ROBOTS + page[head.end() :]
-        body = _BODY_OPEN.search(page)
-        meta = b""
+def inject(page: bytes, expires_at: str, report: str | None = None) -> bytes:
+    """The page with meta robots and the banner, placed by the HTML tokenizer:
+    - the banner right after the real <body> start tag, so it is body's first element;
+    - without one, right after </head>, else right after the doctype, else first; never
+      before <!DOCTYPE>, which would put the page in quirks mode;
+    - meta robots right after <head>, or just before the banner when there is no <head>."""
+    found = htmlscan.scan(page)
+    banner = banner_html(expires_at, report=report)
+    meta = _META_ROBOTS
+    if found.body_start_end is not None:
+        at = found.body_start_end
+    elif found.head_end_end is not None:
+        at = found.head_end_end
     else:
-        meta = _META_ROBOTS
-    if body is not None:
-        return page[: body.end()] + meta + banner + page[body.end() :]
-    return meta + banner + page
+        at = found.doctype_end
+    if found.head_start_end is not None and found.head_start_end <= at:
+        head = found.head_start_end
+        return page[:head] + meta + page[head:at] + banner + page[at:]
+    return page[:at] + meta + banner + page[at:]

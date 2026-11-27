@@ -12,7 +12,15 @@ from app.api import pages, trial
 from app.applog import show_app_logs
 from app.api.errors import install_error_handlers
 from app.api.routes import MAX_BODY_BYTES, router
-from app.api.service import MAX_FILE_BYTES, MAX_FILES, MAX_SITES_PER_KEY, Clock, SiteService, system_clock
+from app.api.service import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
+    MAX_SITES_PER_KEY,
+    Clock,
+    SiteService,
+    TrialLimits,
+    system_clock,
+)
 from app.api.trial import TrialKeys
 from app.api.turnstile import TurnstileVerifier, Verifier
 from app.config import Settings, get_settings
@@ -31,7 +39,14 @@ def create_app(
     Cloudflare. Trial keys are on only when TURNSTILE_SECRET_KEY is set."""
     settings = settings or get_settings()
     show_app_logs()
-    service = SiteService(Layout(settings.data_dir), settings.sites_base_url, clock)
+    limits = TrialLimits(
+        max_sites=settings.trial_max_sites,
+        max_files=settings.trial_max_files,
+        max_site_bytes=settings.trial_max_site_bytes,
+        max_file_bytes=settings.trial_max_file_bytes,
+        max_updates=settings.trial_max_updates,
+    )
+    service = SiteService(Layout(settings.data_dir), settings.sites_base_url, clock, limits)
     trial_keys = None
     if settings.turnstile_secret_key:
         verifier = turnstile or TurnstileVerifier(settings.turnstile_secret_key)

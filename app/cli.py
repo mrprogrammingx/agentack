@@ -68,6 +68,18 @@ def _build_parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--loop", action="store_true", help="run every PURGE_INTERVAL_SECONDS until stopped (the purger service)"
     )
+
+    disable = commands.add_parser(
+        "trial-disable", help="emergency stop: revoke every valid trial key and show its sites as expired now"
+    )
+    disable.add_argument("--yes", action="store_true", help="required: confirms the emergency stop")
+
+    info = commands.add_parser("site-info", help="show which key owns a site (by slug), for abuse reports")
+    info.add_argument("slug", metavar="SLUG", help="the part after /s/ in the site's URL")
+
+    delete = commands.add_parser("delete-site", help="delete any site by slug, at once (abuse reports)")
+    delete.add_argument("slug", metavar="SLUG", help="the part after /s/ in the site's URL")
+    delete.add_argument("--yes", action="store_true", help="required: confirms the deletion")
     return parser
 
 
@@ -139,6 +151,7 @@ _STATS_LINES = (
     ("bucket_2_3", "  with 2-3 publishes"),
     ("bucket_4_plus", "  with 4 or more"),
     ("live_trial_sites", "Trial sites live now"),
+    ("rejected_total", "Trial uploads rejected"),
 )
 
 
@@ -150,6 +163,8 @@ def _trial_stats(conn, as_json: bool) -> int:
     width = max(len(label) for _, label in _STATS_LINES)
     for name, label in _STATS_LINES:
         print(f"{label.ljust(width)}  {stats[name]}")
+    for name in sorted(k for k in stats if k.startswith("rejected_") and k != "rejected_total"):
+        print(f"{('  ' + name.removeprefix('rejected_')).ljust(width)}  {stats[name]}")
     return 0
 
 
@@ -196,6 +211,39 @@ def _purge_loop(interval: int) -> int:
     return 0
 
 
+def _trial_disable(yes: bool) -> int:
+    if not yes:
+        print("This revokes every valid trial key and takes their sites down. Run again with --yes.", file=sys.stderr)
+        return 2
+    keys, sites = _purge_service().disable_trials()
+    print(f"Revoked {keys} trial keys; {sites} sites now show as expired. The purger deletes their files next run.")
+    print("New trial keys are still issued until TURNSTILE_SECRET_KEY is emptied and the API restarted.")
+    return 0
+
+
+def _site_info(conn, slug: str) -> int:
+    row = db.get_site_by_slug(conn, slug)
+    if row is None:
+        print(f"error: no live site with slug {slug!r}", file=sys.stderr)
+        return 1
+    print(f"Site {row['id']} (slug {row['slug']}), created {row['created_at']}")
+    print(f"Owned by key {row['key_id']} ({row['key_name']}), kind {row['current_kind']}")
+    return 0
+
+
+def _delete_site(slug: str, yes: bool) -> int:
+    if not yes:
+        print(f"This deletes site {slug!r} and its files at once. Run again with --yes.", file=sys.stderr)
+        return 2
+    row = _purge_service().operator_delete_site(slug)
+    if row is None:
+        print(f"error: no live site with slug {slug!r}", file=sys.stderr)
+        return 1
+    print(f"Deleted site {row['id']} (slug {row['slug']}) of key {row['key_id']}.")
+    print(f"To stop that key too: agentpages revoke-key {row['key_id']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     layout = Layout(get_settings().data_dir)
@@ -209,6 +257,12 @@ def main(argv: list[str] | None = None) -> int:
             return _list_keys(conn)
         if args.command == "trial-stats":
             return _trial_stats(conn, args.json)
+        if args.command == "trial-disable":
+            return _trial_disable(args.yes)
+        if args.command == "site-info":
+            return _site_info(conn, args.slug)
+        if args.command == "delete-site":
+            return _delete_site(args.slug, args.yes)
         if args.command == "purge-expired":
             show_app_logs()
             if args.loop:

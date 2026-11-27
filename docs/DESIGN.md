@@ -104,6 +104,17 @@ files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependenc
   inline host styles, a spacer, no external files; its inline script only counts down
   and re-attaches the bar. A site's script can still fight it: hard to hide, not
   impossible.
+- Abuse protection for trial sites (never standard ones): every response carries
+  `TRIAL_CSP` (app/sites/banner.py: sandbox without forms, `script-src` only the banner
+  script's SHA-256, `'none'` for forms, fetches, frames, workers, plugins, base and
+  embedding); the middleware keeps that exact header. The banner's place comes from
+  `app.storage.htmlscan` (stdlib `html.parser`, Latin-1 so offsets are bytes; ignores
+  scripts, styles, comments, templates and attributes). A marker whose expiry has passed
+  gets the expired page at once. The API applies the trial upload rules under the write
+  lock on publish and update (`check_trial_files`, `TrialLimits`); a rejection rolls the
+  transaction back, then is counted by reason in `trial_rejections`. Global limits and the
+  global extension list still apply to every key; `.htm`, `.gif` and fonts stay out
+  because the global list doesn't allow them.
 - The sites server answers a valid slug whose slug file is missing and whose marker exists
   with a static 404 "This demo site has expired" page (noindex), for any path under it.
   Markers stay; recovery doesn't count `slugs/expired/` as an orphan.

@@ -37,8 +37,8 @@ def service(trial_api):
 
 
 @pytest.fixture
-def sites_app(trial_settings):
-    return create_sites(trial_settings)
+def sites_app(trial_settings, clock):
+    return create_sites(trial_settings, clock=clock)
 
 
 def key_id(data_dir, key: str) -> int:
@@ -193,22 +193,23 @@ def test_logs_hold_counts_only(trial_api, service, clock, caplog):
 
 def test_concurrent_publishes_during_a_purge_stay_consistent(trial_api, service, clock, make_key, data_dir):
     expired = trial_key(trial_api)
-    for _ in range(5):
+    for _ in range(3):
         create_site(trial_api, expired)
     clock.advance(hours=1)
     fresh = trial_key(trial_api, ip="198.51.100.8")  # made after the clock moved: still valid
     standard = make_key()
     errors: list[BaseException] = []
 
-    def publish(key: str) -> None:
+    def publish(key: str, times: int) -> None:
         try:
-            for _ in range(4):
+            for _ in range(times):
                 r = trial_api.post("/v1/sites", headers=auth(key), json=site_payload())
                 assert r.status_code == 201, r.text
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
 
-    threads = [threading.Thread(target=publish, args=(k,)) for k in (fresh, standard)]
+    # A trial key may own 3 sites; a standard key 10.
+    threads = [threading.Thread(target=publish, args=(fresh, 3)), threading.Thread(target=publish, args=(standard, 4))]
     threads.append(threading.Thread(target=lambda: [purge_expired(service) for _ in range(3)]))
     for t in threads:
         t.start()
@@ -217,7 +218,7 @@ def test_concurrent_publishes_during_a_purge_stay_consistent(trial_api, service,
     assert errors == []
 
     rows = db_rows(data_dir, "SELECT id, slug, key_id, version FROM sites")
-    assert len(rows) == 8
+    assert len(rows) == 7
     assert key_id(data_dir, expired) not in {row["key_id"] for row in rows}
     layout = service.layout
     for row in rows:
@@ -226,7 +227,7 @@ def test_concurrent_publishes_during_a_purge_stay_consistent(trial_api, service,
     slugs, expired_markers, sites = disk_state(data_dir)
     assert slugs == {row["slug"] for row in rows}
     assert sites == {row["id"] for row in rows}
-    assert len(expired_markers) == 5
+    assert len(expired_markers) == 3
 
 
 def test_expired_keys_cannot_publish_after_the_purge(trial_api, service, clock):

@@ -18,6 +18,7 @@ from app.api.service import SiteService
 from app.storage import db
 
 logger = logging.getLogger("agentpages.purge")
+MARKER_DAYS = 30
 
 
 @dataclass
@@ -33,6 +34,7 @@ class PurgeReport:
     sites_deleted: int = 0
     bytes_freed: int = 0
     failures: int = 0
+    markers_pruned: int = 0
     planned: list[PlannedKey] = field(default_factory=list)
 
 
@@ -71,12 +73,19 @@ def purge_expired(service: SiteService, *, dry_run: bool = False) -> PurgeReport
             except Exception:
                 report.failures += 1
                 logger.exception("purge: could not mark trial key %d purged; will retry next run", key.key_id)
-    if report.keys_purged or report.sites_deleted or report.failures:
+    # "This demo site has expired" is shown for 30 days, then the URL is a plain 404.
+    try:
+        report.markers_pruned = service.prune_expired_markers(MARKER_DAYS)
+    except Exception:
+        report.failures += 1
+        logger.exception("purge: could not prune old expired-site markers")
+    if report.keys_purged or report.sites_deleted or report.failures or report.markers_pruned:
         logger.info(
-            "purge: %d trial keys purged, %d sites deleted, %d bytes freed, %d failures",
+            "purge: %d trial keys purged, %d sites deleted, %d bytes freed, %d old markers removed, %d failures",
             report.keys_purged,
             report.sites_deleted,
             report.bytes_freed,
+            report.markers_pruned,
             report.failures,
         )
     return report

@@ -8,6 +8,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from html import escape
 
+from dataclasses import dataclass
+
+from app import trial_rules
+from app.trial_rules import TrialLimits
 from app.ui import render_page
 
 
@@ -182,7 +186,67 @@ def duration_words(minutes: int) -> tuple[str, str]:
     return f"{n} {unit}{'' if n == 1 else 's'}", f"{n}-{unit}"
 
 
-def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int) -> str:
+@dataclass(frozen=True)
+class TrialInfo:
+    """Everything the pages say about free trial keys, from the same settings and constants
+    the API enforces (app.trial_rules), so pages and server can't disagree."""
+
+    limits: TrialLimits
+    ttl_minutes: int
+    keys_per_day: int
+    keep_enabled: bool
+    contact_email: str = ""
+
+    @classmethod
+    def from_settings(cls, settings) -> "TrialInfo":
+        return cls(
+            limits=trial_rules.limits_from(settings),
+            ttl_minutes=settings.trial_key_ttl_minutes,
+            keys_per_day=settings.trial_keys_per_ip_per_day,
+            keep_enabled=settings.keep_enabled,
+            contact_email=settings.contact_email or settings.abuse_email,
+        )
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def trial_rules_html(info: TrialInfo, keep_href: str, heading: str = "h3") -> str:
+    """The free trial's limits and rules (id="trial-rules", where trial upload errors link).
+    Shared by the sites home page and the API page."""
+    limits = info.limits
+    lasting = duration_words(info.ttl_minutes)[0]
+    chips = "".join(f"<li><code>.{escape(ext)}</code></li>" for ext in trial_rules.extensions())
+    not_allowed = ", ".join(trial_rules.NOT_ALLOWED[:-1]) + " and " + trial_rules.NOT_ALLOWED[-1]
+    if info.keep_enabled:
+        keep = f'<a href="{escape(keep_href)}">Keep your site</a>'
+    else:
+        keep = "(coming soon)"
+    contact = ""
+    if info.contact_email:
+        mail = escape(info.contact_email)
+        contact = f'<p>Need JavaScript or forms? <a href="mailto:{mail}">Ask for a full key</a>.</p>\n'
+    return (
+        f'<div id="{trial_rules.RULES_ANCHOR}" class="trial-rules">\n'
+        f"<{heading}>The free trial includes:</{heading}>\n"
+        "<ul>\n"
+        f"<li>Up to {_plural(limits.max_sites, 'site')}, {_plural(limits.max_files, 'file')} and "
+        f"{trial_rules.size_words(limits.max_site_bytes)} per site "
+        f"({trial_rules.size_words(limits.max_file_bytes)} per file)</li>\n"
+        f'<li>File types: <ul class="chips chips-inline">{chips}</ul></li>\n'
+        f"<li>A small \u201cDemo site\u201d bar on top; your site is removed after {lasting}</li>\n"
+        "</ul>\n"
+        f"<p><strong>Not allowed on trial sites:</strong> {not_allowed}. These rules keep the free "
+        "service safe from scams.</p>\n"
+        f"<p>Want to keep your site? Add your email before your key expires and it stays online. {keep}</p>\n"
+        f"{contact}"
+        f'<p class="hint">{_plural(info.keys_per_day, "free key")} per day.</p>\n'
+        "</div>\n"
+    )
+
+
+def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int, info: TrialInfo | None = None) -> str:
     """"Try it free": /home.js turns the button into a key. Without a Turnstile site key
     the card falls back to how operators make keys."""
     if not turnstile_site_key:
@@ -222,12 +286,12 @@ def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int) -> st
         '<a class="button" id="trial-dashboard" href="#" target="_blank" rel="noopener noreferrer">'
         "Open the dashboard</a></p>\n"
         "</div>\n"
-        '<p class="hint">Want to keep your sites? <a href="#keep">Keep them</a> before the key expires.</p>\n'
-        "</section>\n"
+        + (trial_rules_html(info, "#keep") if info else "")
+        + "</section>\n"
     )
 
 
-def _keep_card(abuse_email: str) -> str:
+def _keep_card(abuse_email: str, trial_key_minutes: int = 60) -> str:
     """"Keep your site": trial key + email → a kept key. /home.js does the work."""
     if abuse_email:
         delete = f'To have it deleted, write to <a href="mailto:{escape(abuse_email)}">{escape(abuse_email)}</a>.'
@@ -236,8 +300,8 @@ def _keep_card(abuse_email: str) -> str:
     return (
         '<section id="keep" class="card keep section" aria-labelledby="keep-title">\n'
         '<h2 id="keep-title">Keep your site</h2>\n'
-        "<p>A free key and its sites disappear after an hour. Keep them: you get a new key that "
-        "never expires, and your sites stay where they are.</p>\n"
+        f"<p>A free key and its sites disappear after {duration_words(trial_key_minutes)[0]}. Keep them: "
+        "you get a new key that never expires, and your sites stay where they are.</p>\n"
         '<label for="keep-trial">Your free key</label>\n'
         '<input id="keep-trial" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" '
         'placeholder="ap_trial_…">\n'
@@ -276,6 +340,7 @@ def sites_landing(
     turnstile_site_key: str = "",
     trial_key_minutes: int = 60,
     abuse_email: str = "",
+    trial_info: TrialInfo | None = None,
 ) -> bytes:
     """The sites server's home page. Built once at app creation. Its only script is
     /home.js, and only when trial keys are on (a Turnstile site key is set)."""
@@ -298,7 +363,7 @@ def sites_landing(
         )
         + _steps()
         + '<div class="duo">\n'
-        + _trial_card(api, turnstile_site_key, trial_key_minutes)
+        + _trial_card(api, turnstile_site_key, trial_key_minutes, trial_info)
         + '<section class="card" aria-labelledby="manage-title">\n'
         '<h2 id="manage-title">Manage your sites</h2>\n'
         f'<p>Use the <a href="{api}/dashboard">dashboard</a> to publish, update, open and delete your '
@@ -306,7 +371,7 @@ def sites_landing(
         '<p class="hint">You sign in there with your API key, and it stays in that browser tab only.</p>\n'
         "</section>\n"
         "</div>\n"
-        + (_keep_card(abuse_email) if turnstile_site_key else "")
+        + (_keep_card(abuse_email, trial_key_minutes) if turnstile_site_key and (trial_info is None or trial_info.keep_enabled) else "")
     )
     scripts = (HOME_SCRIPT,) if turnstile_site_key else ()
     return render_page("Static websites, published by AI agents", body, "inline", scripts=scripts).encode("utf-8")
@@ -326,6 +391,7 @@ def api_landing(
     max_sites_per_key: int,
     extensions: Iterable[str],
     trial_key_minutes: int | None = None,
+    trial_info: TrialInfo | None = None,
 ) -> bytes:
     """The API server's home page. Built once at app creation; no JavaScript, no inline styles."""
     api = escape(api_base_url.rstrip("/"))
@@ -398,14 +464,22 @@ def api_landing(
         'errors always look like <code>{"error": {"code": "…", "message": "…"}}</code>.</p>\n'
         "</section>\n"
         '<section class="section" aria-labelledby="limits-title">\n'
-        '<h2 id="limits-title">Limits</h2>\n'
+        '<h2 id="limits-title">Limits for full keys</h2>\n'
         f'<ul class="stats">\n{stats}\n</ul>\n'
         "<p class=\"hint\">Images and other binary files travel as base64 text; the per-file limit "
         "counts their decoded size.</p>\n"
         '<p id="extensions-title"><strong>Allowed extensions</strong></p>\n'
         f'<ul class="chips" aria-labelledby="extensions-title">\n{chips}\n</ul>\n'
         "</section>\n"
-        '<section class="section card" aria-labelledby="dashboard-title">\n'
+        + (
+            '<section class="section" aria-labelledby="trial-limits-title">\n'
+            '<h2 id="trial-limits-title">Limits for free trial keys</h2>\n'
+            + trial_rules_html(trial_info, f"{sites}/#keep")
+            + "</section>\n"
+            if trial_info is not None
+            else ""
+        )
+        + '<section class="section card" aria-labelledby="dashboard-title">\n'
         '<h2 id="dashboard-title">Dashboard</h2>\n'
         "<p>Publish, update, open and delete your sites in the browser.</p>\n"
         '<p class="actions"><a class="button" href="/dashboard">Open the dashboard</a> '
@@ -434,7 +508,7 @@ _SEEDLING = (
 )
 
 
-def dashboard_page(sites_base_url: str = "") -> bytes:
+def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True) -> bytes:
     """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline."""
     body = (
         '<section class="hero hero-compact">\n'
@@ -472,10 +546,14 @@ def dashboard_page(sites_base_url: str = "") -> bytes:
         '<button type="button" id="sign-out" class="secondary">Sign out</button>\n'
         "</div>\n"
         # Shown only for a free trial key; opens the sites home page's "Keep your site" card.
-        f'<p id="keep-row" class="status" hidden>This is a free key: it and its sites expire soon. '
-        f'<button type="button" id="keep-sites" data-sites="{escape(sites_base_url.rstrip("/"))}">'
-        "Keep my sites</button></p>\n"
-        '<div id="publish" class="publish-card">\n'
+        + (
+            '<p id="keep-row" class="status" hidden>This is a free key: it and its sites expire soon. '
+            f'<button type="button" id="keep-sites" data-sites="{escape(sites_base_url.rstrip("/"))}">'
+            "Keep my sites</button></p>\n"
+            if keep_enabled
+            else ""
+        )
+        + '<div id="publish" class="publish-card">\n'
         f'<span class="tile-icon">{ICON_FOLDER}</span>\n'
         "<h3>Publish a folder</h3>\n"
         '<p class="hint">Pick a folder on your computer and it becomes a new site. It needs an '

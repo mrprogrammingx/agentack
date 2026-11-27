@@ -33,21 +33,33 @@ _CODES = {
 
 class ApiError(Exception):
     def __init__(
-        self, status_code: int, code: str, message: str, headers: dict[str, str] | None = None
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+        docs: str | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.headers = headers
+        # A page that explains the rule (trial upload rules); added to the error JSON.
+        self.docs = docs
 
 
 def error_response(
-    status_code: int, code: str, message: str, headers: dict[str, str] | None = None
+    status_code: int,
+    code: str,
+    message: str,
+    headers: dict[str, str] | None = None,
+    docs: str | None = None,
 ) -> JSONResponse:
-    return JSONResponse(
-        {"error": {"code": code, "message": message}}, status_code=status_code, headers=headers
-    )
+    error = {"code": code, "message": message}
+    if docs:
+        error["docs"] = docs
+    return JSONResponse({"error": error}, status_code=status_code, headers=headers)
 
 
 def site_not_found() -> ApiError:
@@ -76,7 +88,7 @@ def _phrase(status_code: int) -> str:
 
 
 async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
-    return error_response(exc.status_code, exc.code, exc.message, exc.headers)
+    return error_response(exc.status_code, exc.code, exc.message, exc.headers, exc.docs)
 
 
 async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:

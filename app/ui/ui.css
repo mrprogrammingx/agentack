@@ -854,6 +854,33 @@ td {
   background: var(--surface);
 }
 
+/* The free trial's rules (sites home "Try it free", API page). */
+.trial-rules {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.trial-rules h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.trial-rules ul:not(.chips) {
+  margin: 0 0 0.75rem;
+  padding-left: 1.2rem;
+}
+
+.trial-rules li {
+  margin-bottom: 0.35rem;
+}
+
+.chips.chips-inline {
+  display: inline-flex;
+  margin: 0.25rem 0 0;
+  vertical-align: middle;
+}
+
 /* Error pages: one illustration that floats, one sentence, one way home. */
 .oops {
   max-width: 42rem;

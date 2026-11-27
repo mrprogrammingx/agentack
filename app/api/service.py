@@ -29,6 +29,7 @@ from pydantic import ValidationError
 from app.api.errors import ApiError, key_expired, site_not_found, unauthorized
 from app.api.schemas import UploadFileIn, UploadIn, describe
 from app.storage import db, htmlscan, mime, paths
+from app.trial_rules import TRIAL_EXTENSIONS, TrialLimits, rules_url, size_words
 from app.storage.layout import KEPT_MARKER, MARKER_DIRNAMES, SITE_ID_RE, Layout, remove_entry, tree_size
 
 logger = logging.getLogger("agentpages.api")
@@ -116,23 +117,13 @@ def _decode(item: UploadFileIn) -> bytes:
 Clock = Callable[[], datetime]
 
 
-# Upload rules for trial keys only: types that can't carry script or phishing tricks.
-# (Every key is also bound by the global list in app.storage.mime.)
-TRIAL_EXTENSIONS = frozenset({"html", "css", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"})
+# Upload rules for trial keys: limits, types and wording live in app.trial_rules, shared
+# with the pages that explain them.
 NOT_FOR_PERMANENT = "Permanent keys don't have this limit."
 # A kept key is the visitor's "permanent" key, but it keeps the demo rules.
 KEPT_SUFFIX = "Kept keys keep the demo-site rules; ask the operator to lift them."
 # UTF-32 first: its little-endian BOM starts with the UTF-16 one.
 _FOREIGN_BOMS = (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff", b"\xff\xfe", b"\xfe\xff")
-
-
-@dataclass(frozen=True)
-class TrialLimits:
-    max_sites: int = 3
-    max_files: int = 20
-    max_site_bytes: int = 2 * 1024 * 1024
-    max_file_bytes: int = 512 * 1024
-    max_updates: int = 10
 
 
 class TrialRejected(Exception):
@@ -146,8 +137,7 @@ class TrialRejected(Exception):
         self.kind = db.KIND_TRIAL
 
 
-def _kib(n: int) -> str:
-    return f"{n // (1024 * 1024)} MB" if n % (1024 * 1024) == 0 else f"{n // 1024} KB"
+_kib = size_words
 
 
 def check_trial_files(files: list[UploadFile], limits: TrialLimits) -> None:
@@ -302,7 +292,9 @@ class SiteService:
             # The write transaction is rolled back by now; count the reason on its own.
             self._count_rejection(exc.reason)
             suffix = KEPT_SUFFIX if exc.kind == db.KIND_KEPT else NOT_FOR_PERMANENT
-            raise ApiError(422, "trial_limit", f"{exc.message} {suffix}") from None
+            raise ApiError(
+                422, "trial_limit", f"{exc.message} {suffix}", docs=rules_url(self.sites_base_url)
+            ) from None
 
     @staticmethod
     def _check_restricted(key: sqlite3.Row, check: Callable[[], None]) -> None:

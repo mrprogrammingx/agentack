@@ -86,6 +86,7 @@ class TrialKeys:
         self.ip_header = settings.client_ip_header
         self.keeps_per_day = settings.keeps_per_ip_per_day
         self.per_email = settings.kept_keys_per_email
+        self.keep_enabled = settings.keep_enabled
         self.sites_base_url = settings.sites_base_url.rstrip("/")
         self.allowed_origin = origin_of(settings.sites_base_url)
         self.api_base_url = settings.api_base_url.rstrip("/")
@@ -261,6 +262,7 @@ def normalize_email(raw: str) -> str | None:
     return email
 
 
+KEEP_DISABLED = ApiError(503, "keep_disabled", "Keeping trial sites is not available yet on this server.")
 DISABLED = ApiError(503, "trial_keys_disabled", "Free trial keys are not enabled on this server.")
 
 
@@ -329,6 +331,8 @@ async def keep_trial_key(request: Request) -> Response:
     try:
         if trial is None:
             raise DISABLED
+        if not trial.keep_enabled:
+            raise KEEP_DISABLED
         try:
             trial_id = await require_key(request)
         except ApiError as exc:

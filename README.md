@@ -128,6 +128,7 @@ support can tell them apart.
 | `TRIAL_KEY_TTL_MINUTES` | both | 60 | How long a trial key works. |
 | `TRIAL_KEYS_PER_IP_PER_DAY` | both | 3 | Trial keys per visitor IP in any 24 hours. |
 | `PURGE_INTERVAL_SECONDS` | purger | 300 | How often expired trial sites are deleted. |
+| `ADMIN_PASSWORD` | API | empty | Turns on the read-only `/admin` stats page; at least 16 characters. Empty: `/admin` is a 404. A secret: only in `.env`. |
 | `AGENTPAGES_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
 
 Compose passes the secret and the salt to the API only; the sites server gets the public
@@ -336,9 +337,25 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 | `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
 | `http://localhost:8000/` | API home: base URL, auth header, endpoints and limits. |
 | `http://localhost:8000/dashboard` | The owner dashboard: sign in with your key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
+| `http://localhost:8000/admin` | Operator stats, read-only, behind `ADMIN_PASSWORD`; a 404 when it isn't set. See below. |
 
-The API server serves exactly four HTML routes (`/`, `/dashboard`, `/ui.css`,
-`/dashboard.js`); everything else on it, `/v1` included, stays JSON as before.
+The API server serves these HTML routes: `/`, `/dashboard`, `/ui.css`, `/dashboard.js`,
+and `/admin` when it's turned on. Everything else on it, `/v1` included, stays JSON as
+before.
+
+**Admin page.** Set `ADMIN_PASSWORD` (at least 16 characters; try
+`openssl rand -base64 24`) to get `/admin`: the numbers of `agentpages trial-stats`
+as tiles and charts (trial keys per day, keeps, publishes per key, rejected uploads by
+reason), key and site counts by kind, disk use and the last purge. It is read-only and
+shows counts only: no keys, hashes, emails or addresses.
+
+- The password is compared in constant time. After 5 wrong passwords from one IP in
+  15 minutes, that IP gets 429 even for the right one until the window passes.
+- Signing in sets an `HttpOnly`, `SameSite=Strict` cookie (`Secure` over https) for 12
+  hours, signed with a key that is random per process: a restart signs you out, and no
+  session is stored.
+- Sign-in and sign-out must come from the API's own origin. The pages send
+  `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` and a CSP with no scripts.
 
 **Dashboard security model.** The dashboard lives on the API origin on purpose: the sites
 origin serves untrusted, agent-written pages and must never see a key. On the API origin

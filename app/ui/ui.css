@@ -1411,3 +1411,79 @@ td {
     scroll-behavior: auto !important;
   }
 }
+
+/* /admin: read-only stats. Charts are inline SVG; colours come from the tokens. */
+.admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.admin-head h1 {
+  margin: 0;
+}
+
+.admin h2 {
+  margin: 2rem 0 0.75rem;
+}
+
+.admin h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+}
+
+.admin .stat-value {
+  font-size: clamp(1.4rem, 1.2rem + 1vw, 2rem);
+  overflow-wrap: anywhere;
+}
+
+.admin-login {
+  max-width: 28rem;
+  margin: 3rem auto;
+}
+
+.admin-chart {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+}
+
+.chart-bar {
+  fill: var(--accent);
+}
+
+.chart-bar-alt {
+  fill: var(--link);
+}
+
+.chart-label,
+.chart-value {
+  fill: var(--muted);
+  font: 12px var(--font);
+}
+
+.chart-value {
+  fill: var(--text);
+  font-weight: 600;
+}
+
+.legend {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: 0 0.25rem 0 0.5rem;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+
+.legend-main {
+  background: var(--accent);
+}
+
+.legend-alt {
+  background: var(--link);
+}

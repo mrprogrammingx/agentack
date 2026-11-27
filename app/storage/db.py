@@ -422,6 +422,65 @@ def trial_stats(conn: sqlite3.Connection, now: datetime) -> dict[str, int | floa
     return stats
 
 
+def admin_overview(conn: sqlite3.Connection, now: datetime, days: int = 14) -> dict[str, object]:
+    """For the /admin page. Counts only, like trial_stats: no names, hashes, emails or
+    addresses."""
+    keys = {
+        row["kind"]: {"all": int(row["n"]), "active": int(row["active"])}
+        for row in conn.execute(
+            "SELECT kind, COUNT(*) AS n,"
+            " COALESCE(SUM(revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)), 0) AS active"
+            " FROM keys GROUP BY kind",
+            (iso(now),),
+        )
+    }
+    sites = {
+        row["key_kind"]: int(row["n"])
+        for row in conn.execute("SELECT key_kind, COUNT(*) AS n FROM sites GROUP BY key_kind")
+    }
+    first = (now - timedelta(days=days - 1)).date()
+    since = first.isoformat()
+    per_day: dict[str, dict[str, int]] = {
+        (first + timedelta(days=i)).isoformat(): {"trials": 0, "keeps": 0} for i in range(days)
+    }
+    for column, name in (("created_at", "trials"), ("kept_at", "keeps")):
+        where = "kind = 'trial'" if name == "trials" else "kept_at IS NOT NULL"
+        for row in conn.execute(
+            f"SELECT substr({column}, 1, 10) AS day, COUNT(*) AS n FROM keys"
+            f" WHERE ({where}) AND substr({column}, 1, 10) >= ? GROUP BY day",
+            (since,),
+        ):
+            if row["day"] in per_day:
+                per_day[row["day"]][name] = int(row["n"])
+    last_purge = conn.execute("SELECT MAX(purged_at) AS t FROM keys").fetchone()["t"]
+    return {"keys": keys, "sites": sites, "per_day": per_day, "last_purge": last_purge}
+
+
+TRIAL_STATS_LABELS = (
+    ("created", "Trial keys created"),
+    ("created_24h", "  in the last 24 hours"),
+    ("created_7d", "  in the last 7 days"),
+    ("active_now", "Trial keys still valid now"),
+    ("purged", "Expired trial keys purged"),
+    ("published_any", "Trial keys that published at least 1 site"),
+    ("publishes", "Sites published with trial keys"),
+    ("publishes_per_key", "Publishes per trial key"),
+    ("publishes_per_publishing_key", "Publishes per trial key that published"),
+    ("max_publishes", "Most publishes by one trial key"),
+    ("bucket_0", "Trial keys with 0 publishes"),
+    ("bucket_1", "  with 1 publish"),
+    ("bucket_2_3", "  with 2-3 publishes"),
+    ("bucket_4_plus", "  with 4 or more"),
+    ("live_trial_sites", "Trial sites live now"),
+    ("rejected_total", "Trial uploads rejected"),
+    ("keeps", "Trials kept (Keep it)"),
+    ("keeps_24h", "  in the last 24 hours"),
+    ("keeps_7d", "  in the last 7 days"),
+    ("keep_rate", "Keep rate (keeps / trials that published)"),
+    ("keep_rejected_total", "Keeps rejected"),
+)
+
+
 # Sites. Every per-site query a caller can reach filters by key_id.
 
 

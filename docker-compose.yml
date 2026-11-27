@@ -51,6 +51,8 @@ services:
       AGENTPAGES_CONTACT_EMAIL: ${AGENTPAGES_CONTACT_EMAIL:-}
       # The header the proxy puts the visitor's IP in (CF-Connecting-IP behind Cloudflare).
       AGENTPAGES_CLIENT_IP_HEADER: ${AGENTPAGES_CLIENT_IP_HEADER:-}
+      # The read-only /admin stats page (a secret: only in .env, only the API). Empty: no /admin.
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - agentpages_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
     ports:

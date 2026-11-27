@@ -539,6 +539,24 @@ it, `docker compose stop purger`; to resume, `docker compose start purger`. A la
 `docker compose up -d` starts it again too. While it is paused, expired keys stay unusable
 but their sites stay live.
 
+### Admin page
+
+The read-only stats page at `$AP_API/admin` (the same numbers as `trial-stats`, as charts,
+plus disk use). To turn it on, VPS:
+
+```sh
+cd /opt/agentpages
+openssl rand -base64 24
+nano .env
+docker compose up -d --wait
+```
+
+Put the generated value in `.env` as `ADMIN_PASSWORD=…` (at least 16 characters; keep it
+in your password manager, never in a chat or screenshot). Expected: the api container is
+recreated and Healthy, and `$AP_API/admin` shows a sign-in form. Empty the value and run
+the same `up` to turn the page off again (`/admin` becomes a 404). Five wrong passwords
+from one IP lock that IP out for 15 minutes; a restart of the api signs everyone out.
+
 ### Abuse reports
 
 If someone reports a trial site (phishing, malware, spam), take the slug from the URL
@@ -713,7 +731,8 @@ should go.
 
 ## m. Watching the free trial (first week: daily; then weekly)
 
-VPS, in `/opt/agentpages`. None of these print keys or emails.
+The admin page (see "Admin page") shows most of this at a glance. VPS, in
+`/opt/agentpages`. None of these print keys or emails.
 
 ```sh
 docker compose exec -T api agentpages trial-stats

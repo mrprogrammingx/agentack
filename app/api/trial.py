@@ -70,6 +70,16 @@ def normalize_ip(raw: str | None) -> str | None:
     return str(address)
 
 
+def client_ip(request: Request, ip_header: str) -> str | None:
+    """The proxy's header when one is configured (first entry, for X-Forwarded-For style
+    lists), else the TCP peer."""
+    if ip_header:
+        value = request.headers.get(ip_header)
+        if value:
+            return normalize_ip(value.split(",", 1)[0])
+    return normalize_ip(request.client.host if request.client else None)
+
+
 class TrialKeys:
     """Issues trial keys. Blocking methods run through run_in_threadpool."""
 
@@ -95,13 +105,7 @@ class TrialKeys:
     # The visitor
 
     def client_ip(self, request: Request) -> str | None:
-        """The proxy's header when one is configured (first entry, for X-Forwarded-For
-        style lists), else the TCP peer."""
-        if self.ip_header:
-            value = request.headers.get(self.ip_header)
-            if value:
-                return normalize_ip(value.split(",", 1)[0])
-        return normalize_ip(request.client.host if request.client else None)
+        return client_ip(request, self.ip_header)
 
     def ip_hash(self, ip: str | None) -> str:
         return hmac.new(self._salt, (ip or "unknown").encode("utf-8"), hashlib.sha256).hexdigest()

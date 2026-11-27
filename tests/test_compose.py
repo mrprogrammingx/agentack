@@ -89,6 +89,7 @@ TRIAL_ENV = {
     "KEPT_KEYS_PER_EMAIL": ({"api"}, "1"),
     "AGENTPAGES_KEEP_ENABLED": ({"api", "sites"}, "true"),
     "AGENTPAGES_CONTACT_EMAIL": ({"api", "sites"}, ""),
+    "ADMIN_PASSWORD": ({"api"}, ""),
 }
 
 

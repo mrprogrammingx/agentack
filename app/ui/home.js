@@ -1,4 +1,4 @@
-// AgentPages sites home page: the "Try it free" card. Served from the sites origin as
+// AgentPages sites home page: the "Try it free" and "Keep your site" cards. Served from the sites origin as
 // /home.js, the page's only script. Cloudflare Turnstile is loaded only when the visitor
 // asks for a key, so nobody else loads a third-party script. The key is shown once, in
 // this page only: it is never stored, and it reaches the dashboard in the URL fragment,
@@ -8,6 +8,8 @@
 
   const TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
   const KEY_FORMAT = /^ap_(trial_)?[A-Za-z0-9_-]{43}$/;
+  const TRIAL_FORMAT = /^ap_trial_[A-Za-z0-9_-]{43}$/;
+  const KEPT_FORMAT = /^ap_kept_[A-Za-z0-9_-]{43}$/;
   const CHALLENGE_TIMEOUT_MS = 120 * 1000;
 
   const card = document.getElementById("try");
@@ -32,7 +34,7 @@
   };
 
   let loading = null;
-  let widgetId = null;
+  const widgets = new Map(); // container → Turnstile widget id
   let timer = null;
   let busy = false;
   let countdownTick = null;
@@ -75,20 +77,22 @@
     return loading;
   }
 
-  function removeWidget(turnstile) {
-    if (widgetId !== null) {
+  function removeWidget(turnstile, container) {
+    const id = widgets.get(container || els.widget);
+    if (id !== undefined) {
       try {
-        turnstile.remove(widgetId);
+        turnstile.remove(id);
       } catch (err) {
         // already gone
       }
-      widgetId = null;
+      widgets.delete(container || els.widget);
     }
   }
 
   // One fresh widget per attempt: a token can be spent only once.
-  function challenge(turnstile) {
-    removeWidget(turnstile);
+  function challenge(turnstile, container, action) {
+    container = container || els.widget;
+    removeWidget(turnstile, container);
     return new Promise(function (resolve, reject) {
       const giveUp = setTimeout(function () {
         reject(new Error("timeout"));
@@ -97,9 +101,9 @@
         clearTimeout(giveUp);
         fn(value);
       }
-      widgetId = turnstile.render(els.widget, {
+      widgets.set(container, turnstile.render(container, {
         sitekey: sitekey,
-        action: "trial-key",
+        action: action || "trial-key",
         retry: "never",
         "response-field": false,
         callback: function (token) {
@@ -118,7 +122,7 @@
         "unsupported-callback": function () {
           settle(reject, new Error("browser not supported"));
         },
-      });
+      }));
     });
   }
 
@@ -199,6 +203,9 @@
     els.key.value = issued.key;
     els.curl.textContent = typeof issued.example_curl === "string" ? issued.example_curl : "";
     els.dashboard.href = api + "/dashboard#key=" + encodeURIComponent(issued.key);
+    if (keep.trial && !keep.trial.value) {
+      keep.trial.value = issued.key;
+    }
     els.result.hidden = false;
     els.start.hidden = true;
     say("Your key is ready.");
@@ -242,12 +249,13 @@
 
   // Copying
 
-  async function copy(text, done) {
+  async function copy(text, done, status) {
+    const show = status ? function (t) { status.textContent = t; } : say;
     try {
       await navigator.clipboard.writeText(text);
-      say(done);
+      show(done);
     } catch (err) {
-      say("Could not copy. Select the text and copy it yourself.");
+      show("Could not copy. Select the text and copy it yourself.");
     }
   }
 
@@ -257,6 +265,160 @@
       countdownTick();
     }
   });
+  // Keep your site: trial key + email → a permanent (kept) key. The sites move to it, and
+  // the trial key stops working.
+
+  const keep = {
+    trial: document.getElementById("keep-trial"),
+    email: document.getElementById("keep-email"),
+    widget: document.getElementById("keep-widget"),
+    button: document.getElementById("keep-button"),
+    status: document.getElementById("keep-status"),
+    error: document.getElementById("keep-error"),
+    result: document.getElementById("keep-result"),
+    key: document.getElementById("keep-key"),
+    copy: document.getElementById("keep-copy"),
+    sites: document.getElementById("keep-sites"),
+  };
+  let keeping = false;
+
+  function keepFail(text) {
+    keep.status.textContent = "";
+    keep.error.textContent = text;
+  }
+
+  async function keepSites() {
+    if (keeping) {
+      return;
+    }
+    keep.error.textContent = "";
+    const trialKey = keep.trial.value.trim();
+    const email = keep.email.value.trim();
+    if (!TRIAL_FORMAT.test(trialKey)) {
+      keepFail("Paste the free key you got above. It starts with ap_trial_.");
+      keep.trial.focus();
+      return;
+    }
+    if (!email || email.indexOf("@") < 1) {
+      keepFail("Enter your email address.");
+      keep.email.focus();
+      return;
+    }
+    keeping = true;
+    keep.button.disabled = true;
+    keep.status.textContent = "Checking that you are not a bot…";
+    let turnstile = null;
+    try {
+      turnstile = await loadTurnstile();
+      const token = await challenge(turnstile, keep.widget, "keep");
+      keep.status.textContent = "Keeping your sites…";
+      let response;
+      try {
+        response = await fetch(api + "/v1/trial-keys/keep", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + trialKey },
+          body: JSON.stringify({ email: email, turnstile_token: token }),
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+        });
+      } catch (err) {
+        keepFail("Could not reach the API. Check your connection and try again.");
+        return;
+      }
+      let body = null;
+      try {
+        body = await response.json();
+      } catch (err) {
+        body = null;
+      }
+      if (response.status !== 201 || !body || typeof body.key !== "string" || !KEPT_FORMAT.test(body.key)) {
+        keepFail(friendlyError(response.status, body));
+        return;
+      }
+      showKept(body);
+    } catch (err) {
+      keepFail("The bot check could not finish. Reload the page and try again; an ad blocker can also stop it.");
+    } finally {
+      if (turnstile) {
+        removeWidget(turnstile, keep.widget);
+      }
+      keeping = false;
+      keep.button.disabled = false;
+    }
+  }
+
+  function showKept(kept) {
+    keep.key.value = kept.key;
+    keep.sites.replaceChildren();
+    const urls = Array.isArray(kept.sites) ? kept.sites : [];
+    for (const url of urls) {
+      if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
+        continue;
+      }
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.textContent = url;
+      link.setAttribute("href", url);
+      link.setAttribute("target", "_blank");
+      link.setAttribute("rel", "noopener noreferrer");
+      item.append(link);
+      keep.sites.append(item);
+    }
+    if (!urls.length) {
+      const item = document.createElement("li");
+      item.textContent = "No sites yet: publish with your new key.";
+      keep.sites.append(item);
+    }
+    keep.trial.value = "";
+    keep.result.hidden = false;
+    keep.status.textContent = "Your sites are kept.";
+    // The free key in the card above no longer works.
+    clearInterval(timer);
+    els.result.hidden = true;
+    els.key.value = "";
+    els.curl.textContent = "";
+    els.start.hidden = false;
+    keep.key.focus();
+    keep.key.select();
+  }
+
+  // "#keep=ap_trial_..." from the dashboard: fill the field, then wipe the fragment.
+  function takeKeepFragment() {
+    const hash = String(location.hash || "");
+    if (hash.indexOf("#keep=") !== 0) {
+      return;
+    }
+    let candidate = "";
+    try {
+      candidate = decodeURIComponent(hash.slice("#keep=".length)).trim();
+    } catch (err) {
+      candidate = "";
+    }
+    try {
+      history.replaceState(null, "", location.pathname + location.search + "#keep");
+    } catch (err) {
+      location.hash = "keep";
+    }
+    if (TRIAL_FORMAT.test(candidate)) {
+      keep.trial.value = candidate;
+    }
+    const target = document.getElementById("keep");
+    if (target) {
+      target.scrollIntoView();
+    }
+    keep.email.focus();
+  }
+
+  if (keep.button) {
+    keep.button.addEventListener("click", keepSites);
+    keep.copy.addEventListener("click", function () {
+      copy(keep.key.value, "Key copied. Keep it somewhere safe.", keep.status);
+    });
+    takeKeepFragment();
+  }
+
   els.button.addEventListener("click", getKey);
   els.copyKey.addEventListener("click", function () {
     copy(els.key.value, "Key copied.");

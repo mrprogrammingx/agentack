@@ -16,59 +16,79 @@ from pathlib import Path
 KEY_PREFIX = "ap_"
 # Trial keys carry their own prefix so logs and support can tell them apart at a glance.
 TRIAL_KEY_PREFIX = "ap_trial_"
-KEY_RE = re.compile(r"ap_(?:trial_)?[A-Za-z0-9_-]{43}")
+KEPT_KEY_PREFIX = "ap_kept_"
+KEY_RE = re.compile(r"ap_(?:trial_|kept_)?[A-Za-z0-9_-]{43}")
 
 KIND_STANDARD = "standard"
 KIND_TRIAL = "trial"
+# A trial key kept with an (unverified) email: no expiry, but every trial restriction.
+KIND_KEPT = "kept"
+# The kinds every trial restriction applies to: upload rules, the trial CSP, noindex.
+RESTRICTED_KINDS = frozenset({KIND_TRIAL, KIND_KEPT})
+_KINDS_SQL = "('standard', 'trial', 'kept')"
 
 # Fresh databases get every column here. Databases made before a column existed get it
 # from migrate(), which init_schema() runs after this script.
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS keys (
+KEYS_DDL = """CREATE TABLE IF NOT EXISTS {name} (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     name             TEXT NOT NULL,
     key_hash         TEXT NOT NULL UNIQUE,
     created_at       TEXT NOT NULL,
     revoked_at       TEXT,
-    kind             TEXT NOT NULL DEFAULT 'standard' CHECK (kind IN ('standard', 'trial')),
+    kind             TEXT NOT NULL DEFAULT 'standard' CHECK (kind IN ('standard', 'trial', 'kept')),
     expires_at       TEXT,
     created_ip_hash  TEXT,
     publish_count    INTEGER NOT NULL DEFAULT 0,
     purged_at        TEXT,
-    update_count     INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS sites (
+    update_count     INTEGER NOT NULL DEFAULT 0,
+    email            TEXT,
+    kept_at          TEXT
+)"""
+SITES_DDL = """CREATE TABLE IF NOT EXISTS {name} (
     id          TEXT PRIMARY KEY,
     slug        TEXT NOT NULL UNIQUE,
     key_id      INTEGER NOT NULL REFERENCES keys(id),
     version     INTEGER NOT NULL,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    key_kind    TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial'))
-);
+    key_kind    TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial', 'kept'))
+)"""
+KEYS_COLUMNS = (
+    "id", "name", "key_hash", "created_at", "revoked_at", "kind", "expires_at", "created_ip_hash",
+    "publish_count", "purged_at", "update_count", "email", "kept_at",
+)
+SITES_COLUMNS = ("id", "slug", "key_id", "version", "created_at", "updated_at", "key_kind")
+
+SCHEMA = (
+    KEYS_DDL.format(name="keys") + ";\n" + SITES_DDL.format(name="sites") + ";\n" + """
 CREATE INDEX IF NOT EXISTS sites_key_id ON sites(key_id);
 CREATE TABLE IF NOT EXISTS trial_rejections (
     reason  TEXT PRIMARY KEY,
     count   INTEGER NOT NULL
 );
 """
+)
 
 # Columns added after the first release: (table, column, definition). ADD COLUMN gives
 # existing rows the default, so keys made before trial keys existed stay standard keys
 # with no expiry, and their sites stay standard sites.
 _ADDED_COLUMNS = (
-    ("keys", "kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (kind IN ('standard', 'trial'))"),
+    ("keys", "kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (kind IN ('standard', 'trial', 'kept'))"),
     ("keys", "expires_at", "TEXT"),
     ("keys", "created_ip_hash", "TEXT"),
     ("keys", "publish_count", "INTEGER NOT NULL DEFAULT 0"),
     ("keys", "purged_at", "TEXT"),
     ("keys", "update_count", "INTEGER NOT NULL DEFAULT 0"),
-    ("sites", "key_kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial'))"),
+    ("keys", "email", "TEXT"),
+    ("keys", "kept_at", "TEXT"),
+    ("sites", "key_kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial', 'kept'))"),
 )
 # Indexes on added columns, created once the columns surely exist.
 _INDEXES = """
 CREATE INDEX IF NOT EXISTS keys_trial_ip ON keys(created_ip_hash, created_at) WHERE kind = 'trial';
 CREATE INDEX IF NOT EXISTS sites_key_kind ON sites(key_kind);
+CREATE INDEX IF NOT EXISTS keys_email ON keys(email) WHERE email IS NOT NULL;
+CREATE INDEX IF NOT EXISTS keys_kept_ip ON keys(created_ip_hash, kept_at) WHERE kept_at IS NOT NULL;
 """
 
 
@@ -83,7 +103,7 @@ def utc_now() -> str:
 
 
 def generate_key(kind: str = KIND_STANDARD) -> str:
-    prefix = TRIAL_KEY_PREFIX if kind == KIND_TRIAL else KEY_PREFIX
+    prefix = {KIND_TRIAL: TRIAL_KEY_PREFIX, KIND_KEPT: KEPT_KEY_PREFIX}.get(kind, KEY_PREFIX)
     return prefix + secrets.token_urlsafe(32)
 
 
@@ -112,6 +132,40 @@ def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
 
 
+def _allows_kept(conn: sqlite3.Connection, table: str) -> bool:
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
+    return row is not None and "'kept'" in row["sql"]
+
+
+def _rebuild_for_kept(conn: sqlite3.Connection) -> None:
+    """Widen the kind CHECKs to include 'kept'. SQLite can't alter a CHECK, so each table
+    is copied into a new one and renamed (SQLite's documented 12-step procedure), all
+    under one write lock, with foreign keys checked at the end."""
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        begin(conn)
+        try:
+            if _allows_kept(conn, "keys") and _allows_kept(conn, "sites"):
+                rollback(conn)
+                return
+            for table, ddl, columns in (("keys", KEYS_DDL, KEYS_COLUMNS), ("sites", SITES_DDL, SITES_COLUMNS)):
+                cols = ", ".join(columns)
+                conn.execute(f"DROP TABLE IF EXISTS {table}_new")
+                conn.execute(ddl.format(name=f"{table}_new"))
+                conn.execute(f"INSERT INTO {table}_new ({cols}) SELECT {cols} FROM {table}")
+                conn.execute(f"DROP TABLE {table}")
+                conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
+            conn.execute("CREATE INDEX IF NOT EXISTS sites_key_id ON sites(key_id)")
+            if conn.execute("PRAGMA foreign_key_check").fetchall():
+                raise sqlite3.IntegrityError("foreign key check failed while widening key kinds")
+            commit(conn)
+        except BaseException:
+            rollback(conn)
+            raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
 def migrate(conn: sqlite3.Connection) -> None:
     """Add any missing columns and indexes. Safe to run on every start, and from the API
     and the CLI at once: the check and the ALTERs share one write lock."""
@@ -120,6 +174,15 @@ def migrate(conn: sqlite3.Connection) -> None:
         for table, column, definition in _ADDED_COLUMNS:
             if column not in _columns(conn, table):
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        commit(conn)
+    except BaseException:
+        rollback(conn)
+        raise
+    # Tables made before 'kept' existed: rebuilt once (this drops their indexes).
+    if not (_allows_kept(conn, "keys") and _allows_kept(conn, "sites")):
+        _rebuild_for_kept(conn)
+    begin(conn)
+    try:
         for statement in filter(None, (part.strip() for part in _INDEXES.split(";"))):
             conn.execute(statement)
         commit(conn)
@@ -195,6 +258,32 @@ def get_unrevoked_key(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | No
     ).fetchone()
 
 
+def keeps_since(conn: sqlite3.Connection, ip_hash: str, since: str) -> tuple[int, str | None]:
+    row = conn.execute(
+        "SELECT COUNT(*) AS n, MIN(kept_at) AS oldest FROM keys"
+        " WHERE kept_at IS NOT NULL AND created_ip_hash = ? AND kept_at > ?",
+        (ip_hash, since),
+    ).fetchone()
+    return int(row["n"]), row["oldest"]
+
+
+def count_keys_with_email(conn: sqlite3.Connection, email: str) -> int:
+    return int(conn.execute("SELECT COUNT(*) AS n FROM keys WHERE email = ?", (email,)).fetchone()["n"])
+
+
+def keep_trial_key(
+    conn: sqlite3.Connection, trial_id: int, key_hash: str, email: str, ip_hash: str, now: str
+) -> tuple[int, list[str]]:
+    """Inside the caller's write lock: a new kept key with the email, the trial key's sites
+    moved to it, the trial key revoked. Returns (new key id, moved slugs)."""
+    new_id = create_key(conn, "kept", key_hash, now, kind=KIND_KEPT, created_ip_hash=ip_hash)
+    conn.execute("UPDATE keys SET email = ?, kept_at = ? WHERE id = ?", (email, now, new_id))
+    slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at", (trial_id,))]
+    conn.execute("UPDATE sites SET key_id = ?, key_kind = 'kept' WHERE key_id = ?", (new_id, trial_id))
+    revoke_key(conn, trial_id, now)
+    return new_id, slugs
+
+
 def record_update(conn: sqlite3.Connection, key_id: int) -> None:
     conn.execute("UPDATE keys SET update_count = update_count + 1 WHERE id = ?", (key_id,))
 
@@ -205,6 +294,14 @@ def record_rejection(conn: sqlite3.Connection, reason: str) -> None:
         " ON CONFLICT(reason) DO UPDATE SET count = count + 1",
         (reason,),
     )
+
+
+def list_kept(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """For the operator CLI only: kept keys with their email and site count."""
+    return conn.execute(
+        "SELECT k.id, k.email, k.kept_at, k.revoked_at, COUNT(s.id) AS sites FROM keys k"
+        " LEFT JOIN sites s ON s.key_id = k.id WHERE k.kind = 'kept' GROUP BY k.id ORDER BY k.id"
+    ).fetchall()
 
 
 def get_site_by_slug(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
@@ -303,8 +400,21 @@ def trial_stats(conn: sqlite3.Connection, now: datetime) -> dict[str, int | floa
     stats: dict[str, int | float] = {name: int(row[name]) for name in row.keys()}
     stats["live_trial_sites"] = int(live["n"])
     for reason, count in conn.execute("SELECT reason, count FROM trial_rejections ORDER BY reason"):
-        stats[f"rejected_{reason}"] = int(count)
+        if reason.startswith("keep:"):
+            stats[f"keep_rejected_{reason.removeprefix('keep:')}"] = int(count)
+        else:
+            stats[f"rejected_{reason}"] = int(count)
     stats["rejected_total"] = sum(v for k, v in stats.items() if k.startswith("rejected_") and k != "rejected_total")
+    keeps = conn.execute(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(kept_at > ?), 0) AS d, COALESCE(SUM(kept_at > ?), 0) AS w"
+        " FROM keys WHERE kept_at IS NOT NULL",
+        (day, week),
+    ).fetchone()
+    stats["keeps"], stats["keeps_24h"], stats["keeps_7d"] = int(keeps["n"]), int(keeps["d"]), int(keeps["w"])
+    # Of the trial keys that published something, how many were kept.
+    published = stats["published_any"]
+    stats["keep_rate"] = round(stats["keeps"] / published, 3) if published else 0.0
+    stats["keep_rejected_total"] = sum(v for k, v in stats.items() if k.startswith("keep_rejected_") and k != "keep_rejected_total")
     created = stats["created"]
     stats["publishes_per_key"] = round(stats["publishes"] / created, 2) if created else 0.0
     publishing = stats["published_any"]

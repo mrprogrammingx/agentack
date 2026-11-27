@@ -9,7 +9,7 @@
 (function () {
   "use strict";
 
-  const KEY_FORMAT = /^ap_(trial_)?[A-Za-z0-9_-]{43}$/;
+  const KEY_FORMAT = /^ap_(trial_|kept_)?[A-Za-z0-9_-]{43}$/;
   const INVALID_KEY = "That key is invalid or was revoked.";
   const UNREACHABLE = "Could not reach the API.";
   const STORED_KEY_NAME = "agentpages.dashboard.key";
@@ -42,6 +42,8 @@
     publishSummary: document.getElementById("publish-summary"),
     publishButton: document.getElementById("publish-button"),
     publishResult: document.getElementById("publish-result"),
+    keepRow: document.getElementById("keep-row"),
+    keepSites: document.getElementById("keep-sites"),
   };
 
   // Messages
@@ -187,6 +189,9 @@
       }
       els.signin.hidden = true;
       els.sites.hidden = false;
+      if (els.keepRow) {
+        els.keepRow.hidden = candidate.indexOf("ap_trial_") !== 0;
+      }
       els.heading.focus();
     } else if (apiKey !== null) {
       // Not verified (network or server error): don't keep it.
@@ -738,6 +743,18 @@
     }
     els.remember.checked = true;
     useKey(remembered);
+  }
+
+  // "Keep my sites": the sites home page's keep card, with the key in the URL fragment
+  // (never sent to a server). The key never goes into this page's DOM.
+  if (els.keepSites) {
+    els.keepSites.addEventListener("click", function () {
+      const sites = els.keepSites.getAttribute("data-sites") || "";
+      if (apiKey === null || !sites || typeof window === "undefined" || typeof window.open !== "function") {
+        return;
+      }
+      window.open(sites + "/#keep=" + encodeURIComponent(apiKey), "_blank", "noopener,noreferrer");
+    });
   }
 
   els.form.addEventListener("submit", signIn);

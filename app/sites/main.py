@@ -28,7 +28,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.config import Settings, get_settings
 from app.sites import banner
 from app.storage import mime, paths
-from app.storage.layout import SLUG_RE, Layout
+from app.storage.layout import KEPT_MARKER, SLUG_RE, Layout
 from app.ui import HOME_JS_BYTES
 from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXPIRED, sites_landing
 
@@ -217,6 +217,8 @@ class SitesApp:
                 return Response(SITES_EXPIRED, status_code=404, media_type=_HTML)
             return _not_found()
         expires_at = await run_in_threadpool(self.layout.read_trial, slug)
+        if expires_at == KEPT_MARKER:
+            return self.kept_response(found, scope)
         if expires_at is not None:
             # Expired by time: the expired page at once, without waiting for the purger.
             if expires_at <= self.clock().strftime("%Y-%m-%dT%H:%M:%SZ"):
@@ -259,6 +261,19 @@ class SitesApp:
             report = banner.report_href(self.abuse_email, f"{self.sites_base_url}/s/{slug}/")
         body = banner.inject(page, expires_at, report=report)
         return Response(body, media_type=media_type, headers={**trial_headers, "Cache-Control": "no-store"})
+
+    def kept_response(self, found: tuple[int, os.stat_result, str], scope: Scope) -> Response:
+        """A kept site: every trial restriction (the trial CSP, noindex), but no banner and
+        no expiry. Files are served unchanged, so ETags and 304s work as usual."""
+        restricted = {"X-Robots-Tag": banner.ROBOTS, "Content-Security-Policy": TRIAL_CSP}
+        response = OpenFileResponse(*found)
+        response.headers.update(restricted)
+        if _is_not_modified(response.headers, Headers(scope=scope)):
+            response.close()
+            not_modified = NotModifiedResponse(response.headers)
+            not_modified.headers.update(restricted)
+            return not_modified
+        return response
 
     def lookup(self, slug: str, rel: str) -> tuple[int, os.stat_result, str] | None:
         """Slug file → current pointer → path rules → resolve → open. Any failure is None (404).
@@ -368,6 +383,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         settings.sites_base_url,
         turnstile_site_key=settings.turnstile_site_key,
         trial_key_minutes=settings.trial_key_ttl_minutes,
+        abuse_email=settings.abuse_email,
     )
     home_headers = home_page_headers(home_page, settings.api_base_url) if trial else None
     app = SitesApp(

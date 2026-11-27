@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import ipaddress
 import logging
+import re
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
@@ -29,7 +30,9 @@ from app.api.schemas import describe
 from app.api.service import SiteService
 from app.api.turnstile import MAX_TOKEN_LENGTH, TurnstileUnavailable, Verifier
 from app.config import Settings
+from app.api.auth import require_key
 from app.storage import db
+from app.storage.layout import KEPT_MARKER
 
 logger = logging.getLogger("agentpages.api")
 
@@ -81,6 +84,9 @@ class TrialKeys:
         self.ttl = timedelta(minutes=settings.trial_key_ttl_minutes)
         self.per_day = settings.trial_keys_per_ip_per_day
         self.ip_header = settings.client_ip_header
+        self.keeps_per_day = settings.keeps_per_ip_per_day
+        self.per_email = settings.kept_keys_per_email
+        self.sites_base_url = settings.sites_base_url.rstrip("/")
         self.allowed_origin = origin_of(settings.sites_base_url)
         self.api_base_url = settings.api_base_url.rstrip("/")
         self._salt = settings.ip_hash_salt.encode("utf-8")
@@ -165,12 +171,94 @@ class TrialKeys:
             "  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hello from my agent</h1>\"}]}'"
         )
 
+    # "Keep it": trial key + email → a new kept key (no expiry, still restricted)
+
+    def check_keep_quota(self, ip_hash: str) -> None:
+        now = self.service.clock()
+        with self.service._connect() as conn:
+            count, oldest = db.keeps_since(conn, ip_hash, self._window_start(now))
+        if count >= self.keeps_per_day:
+            raise KeepRejected("rate_limited", self._keep_limit_error(oldest, now))
+
+    def _keep_limit_error(self, oldest: str | None, now: datetime) -> ApiError:
+        error = self._limit_error(oldest, now)
+        noun = "site" if self.keeps_per_day == 1 else "sites"
+        error.message = f"You already kept {self.keeps_per_day} {noun} today. Please try again tomorrow."
+        return error
+
+    def keep(self, trial_id: int, email: str, ip_hash: str) -> dict[str, object]:
+        """Under one write lock (the same as publish, delete and purge, so it can't race
+        the purger): re-check the trial key, the email and the quota, then make the kept
+        key, move the sites and revoke the trial key. Markers are rewritten after."""
+        now_dt = self.service.clock().replace(microsecond=0)
+        now = db.iso(now_dt)
+        key = db.generate_key(db.KIND_KEPT)
+        with self.service._connect() as conn:
+            db.begin(conn)
+            try:
+                row = db.get_key_state(conn, trial_id)
+                if row is None or row["kind"] != db.KIND_TRIAL:
+                    raise KeepRejected("not_trial", ApiError(422, "not_a_trial_key", "Only a trial key can be kept; this key is already permanent."))
+                if row["purged_at"] is not None or db.is_expired(row, now) or not db.get_unrevoked_key(conn, trial_id):
+                    raise KeepRejected("expired", TRIAL_EXPIRED)
+                if db.count_keys_with_email(conn, email) >= self.per_email:
+                    raise KeepRejected("email_used", ApiError(409, "email_used", "This email address already kept a site. Use the key you got then, or another address."))
+                count, oldest = db.keeps_since(conn, ip_hash, self._window_start(now_dt))
+                if count >= self.keeps_per_day:
+                    raise KeepRejected("rate_limited", self._keep_limit_error(oldest, now_dt))
+                new_id, slugs = db.keep_trial_key(conn, trial_id, db.hash_key(key), email, ip_hash, now)
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        # Banner and expiry gone at once; the restrictions stay ("kept" marker).
+        for slug in slugs:
+            try:
+                self.service.layout.write_trial(slug, KEPT_MARKER)
+            except OSError:
+                logger.exception("could not write the kept marker of a kept site")
+        logger.info("trial key %d kept as key %d with %d sites", trial_id, new_id, len(slugs))
+        return {"key": key, "sites": [f"{self.sites_base_url}/s/{slug}/" for slug in slugs]}
+
     # CORS, for the sites home page only
 
     def cors_headers(self, request: Request) -> dict[str, str]:
         if request.headers.get("origin", "").lower() != self.allowed_origin:
             return {"Vary": "Origin"}
         return {"Access-Control-Allow-Origin": self.allowed_origin, "Vary": "Origin"}
+
+
+TRIAL_EXPIRED = ApiError(
+    401,
+    "trial_expired",
+    "This trial already expired, so its sites can't be kept. Get a new free key to start again.",
+    headers={"WWW-Authenticate": "Bearer"},
+)
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s.]+")
+MAX_EMAIL_LENGTH = 254
+
+
+class KeepRejected(Exception):
+    """A keep that can't go ahead; counted by reason (never with the email)."""
+
+    def __init__(self, reason: str, error: ApiError) -> None:
+        super().__init__(error.message)
+        self.reason = reason
+        self.error = error
+
+
+class KeepIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    email: str = Field(max_length=1000)
+    turnstile_token: str = Field(min_length=1, max_length=MAX_TOKEN_LENGTH)
+
+
+def normalize_email(raw: str) -> str | None:
+    email = raw.strip().lower()
+    if len(email) > MAX_EMAIL_LENGTH or not EMAIL_RE.fullmatch(email):
+        return None
+    return email
 
 
 DISABLED = ApiError(503, "trial_keys_disabled", "Free trial keys are not enabled on this server.")
@@ -215,6 +303,64 @@ async def create_trial_key(request: Request) -> Response:
     except ApiError as exc:
         return error_response(exc.status_code, exc.code, exc.message, {**(exc.headers or {}), **cors})
     # The key is shown once: never cached anywhere on the way back.
+    return JSONResponse(result, status_code=201, headers={**cors, "Cache-Control": "no-store"})
+
+
+@router.options("/trial-keys/keep", include_in_schema=False)
+async def keep_preflight(request: Request) -> Response:
+    trial = _trial_keys(request)
+    headers = trial.cors_headers(request) if trial else {"Vary": "Origin"}
+    if "Access-Control-Allow-Origin" in headers:
+        headers |= {
+            "Access-Control-Allow-Methods": "POST",
+            "Access-Control-Allow-Headers": "Authorization, Content-Type",
+            "Access-Control-Max-Age": "600",
+        }
+    return Response(status_code=204, headers=headers)
+
+
+@router.post("/trial-keys/keep")
+async def keep_trial_key(request: Request) -> Response:
+    """Trial key (Bearer) + email + Turnstile token → a new kept key; the trial key's sites
+    move to it and the trial key is revoked. No email is sent (v1)."""
+    trial = _trial_keys(request)
+    cors = trial.cors_headers(request) if trial else {}
+    service = request.app.state.service
+    try:
+        if trial is None:
+            raise DISABLED
+        try:
+            trial_id = await require_key(request)
+        except ApiError as exc:
+            if exc.code == "key_expired":
+                raise KeepRejected("expired", TRIAL_EXPIRED) from None
+            raise
+        raw = await read_json_body(request, MAX_TRIAL_BODY_BYTES)
+        try:
+            body = KeepIn.model_validate_json(raw)
+        except ValidationError as exc:
+            if any(error["type"] == "json_invalid" for error in exc.errors()):
+                raise ApiError(400, "bad_request", "request body is not valid JSON") from None
+            raise ApiError(422, "validation_error", describe(exc)) from None
+        email = normalize_email(body.email)
+        if email is None:
+            raise KeepRejected("invalid_email", ApiError(422, "invalid_email", "That doesn't look like an email address."))
+        ip = trial.client_ip(request)
+        ip_hash = trial.ip_hash(ip)
+        await run_in_threadpool(trial.check_keep_quota, ip_hash)
+        try:
+            passed = await run_in_threadpool(trial.verifier.verify, body.turnstile_token, ip)
+        except TurnstileUnavailable:
+            raise ApiError(503, "bot_check_unavailable", "The bot check is unavailable right now. Please try again in a minute.") from None
+        if not passed:
+            raise KeepRejected("bot_check", ApiError(403, "bot_check_failed", "The bot check did not pass. Reload the page and try again."))
+        result = await run_in_threadpool(trial.keep, trial_id, email, ip_hash)
+    except KeepRejected as exc:
+        await run_in_threadpool(service._count_rejection, f"keep:{exc.reason}")
+        err = exc.error
+        return error_response(err.status_code, err.code, err.message, {**(err.headers or {}), **cors})
+    except ApiError as exc:
+        return error_response(exc.status_code, exc.code, exc.message, {**(exc.headers or {}), **cors})
     return JSONResponse(result, status_code=201, headers={**cors, "Cache-Control": "no-store"})
 
 

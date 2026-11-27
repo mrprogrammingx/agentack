@@ -206,6 +206,26 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
   `agentpages delete-site SLUG --yes`. The purger also removes "expired" markers older
   than 30 days. See deploy/RUNBOOK.md, "Abuse reports".
 
+**Keep it.** Before a trial key expires, its owner can keep their sites: the "Keep your
+site" card on the sites home page (linked from every demo banner as "Keep this site →",
+and from the dashboard as "Keep my sites") takes the trial key, an email address and a
+Turnstile check, and calls `POST /v1/trial-keys/keep` (Bearer: the trial key; body
+`{"email", "turnstile_token"}`). Under one write lock it makes a new `ap_kept_…` key with
+the email, moves the trial key's sites to it, and revokes the trial key; the reply is
+`{"key", "sites"}` with `Cache-Control: no-store`, shown once. No email is sent (v1).
+
+A kept key never expires, its sites lose the banner and are never purged, but **every
+trial restriction stays**: the upload rules and limits, the trial CSP and noindex. An
+unverified email must not unlock open hosting. Only an operator lifts them, with
+`agentpages upgrade-key KEY_ID` (kept → standard). Limits: `KEEPS_PER_IP_PER_DAY` (3)
+and `KEPT_KEYS_PER_EMAIL` (1). Errors: `trial_expired` (401), `email_used` (409),
+`invalid_email`, `not_a_trial_key` (422), `rate_limited` (429), `bot_check_failed` (403).
+Emails are personal data: they live only in the DB, never in logs or stats, and only the
+operator sees them (`agentpages list-kept`); `agentpages delete-key KEY_ID --yes`
+deletes a key, its sites and its email. The keep card says what the email is for and
+how to have it deleted (`AGENTPAGES_ABUSE_EMAIL`). `trial-stats` counts keeps (all, 24 h,
+7 days), the keep rate (keeps ÷ trial keys that published) and rejected keeps by reason.
+
 **Measuring demand.** `agentpages trial-stats` (add `--json` for one JSON object) prints
 counts only: trial keys created (all time, last 24 hours, last 7 days), still valid,
 those that published at least one site, sites published per trial key, a breakdown by
@@ -237,6 +257,7 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 | `PUT /v1/sites/{id}` | 200 | Replace the whole site (version + 1). |
 | `DELETE /v1/sites/{id}` | 204 | Delete the site; its URL 404s at once. |
 | `POST /v1/trial-keys` | 201 | A [free trial key](#free-trial-keys), no key needed: takes a Turnstile token. |
+| `POST /v1/trial-keys/keep` | 201 | Keep a live trial key's sites: a new kept key for an email address (see "Keep it"). |
 | `GET /v1/healthz` | 200 | Liveness, no key. The sites server has `GET /healthz`. |
 
 ```bash
@@ -401,17 +422,18 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-794 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
-trial keys 52, trial abuse protection 90, API pages and headers 44, auth 39, ownership 35,
-dashboard assets 22, trial banner 18, compose file 17, CLI 17, purge 15, production
-compose and deploy files 14, boundaries 12, recovery 11, sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
+835 tests: upload validation 168, trial abuse protection 90, serving 75, path rules 73,
+UI pages and error pages 65, trial keys 52, API pages and headers 44, keep it 39, auth 39,
+ownership 35, dashboard assets 22, compose file 19, trial banner 18, CLI 17, purge 15,
+production compose and deploy files 14, boundaries 12, recovery 11, sample site and
+publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
 test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps
 (the trial-key and purge tests use a fake clock and a fake Turnstile). One test reads a local,
 gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
-so a fresh clone (with `node` on PATH) reports 793 passed and 1 skipped.
+so a fresh clone (with `node` on PATH) reports 834 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 102 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 107 checks of
 sign-in, listing, copy, delete, publish, update, the opt-in key memory and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:
@@ -442,7 +464,8 @@ on PATH (plain Node, no npm packages) and is skipped without it. To run it on it
 
 ## What I'd do next
 
-- Free trial keys, next step: "Keep it" by email for a permanent key.
+- "Keep it", next step: verify the email (send a link), then let verified kept keys
+  graduate to standard without an operator.
 - Rate limiting on the site routes, and per-key storage quotas.
 - Per-site subdomains on a separate registrable domain.
 - Partial updates (upload or delete single files).

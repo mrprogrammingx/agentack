@@ -52,7 +52,7 @@ _SHADOW_CSS = (
     "a:hover,a:focus-visible{text-decoration:underline}"
     "a:focus-visible{outline:2px solid #fdba74;outline-offset:2px}"
     "a.report{color:#cbc3d9;font-weight:500}"
-    "@media (max-width:480px){.long{display:none}}"
+    "@media (max-width:480px){.long,.make{display:none}}"
 ) % BANNER_HEIGHT_PX
 # Counts down from data-expires, and puts the bar (and its spacer) back if the site's own
 # script removes it, hides it with the hidden attribute or rewrites its inline style. On
@@ -118,7 +118,8 @@ def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = 
         '<div class="bar" role="note" aria-label="Demo site notice">'
         '<span class="msg">Demo site<span class="long"> · made with AgentPages</span> · '
         f'<span id="t">{escape(static_expiry(expires_at))}</span></span>'
-        f'<a href="{escape(home_href)}" target="_top">Make your own →</a>'
+        '<a class="keep" href="/#keep" target="_top">Keep this site →</a>'
+        f'<a class="make" href="{escape(home_href)}" target="_top">Make your own →</a>'
         f"{report_link}"
         "</div></template></agentpages-demo>"
         f'<div aria-hidden="true" style="{_SPACER_STYLE}"></div>'

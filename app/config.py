@@ -42,6 +42,9 @@ class Settings:
     trial_max_site_bytes: int = 2 * 1024 * 1024
     trial_max_file_bytes: int = 512 * 1024
     trial_max_updates: int = 10
+    # "Keep it": a trial key becomes a kept key (still restricted) for an email address.
+    keeps_per_ip_per_day: int = 3
+    kept_keys_per_email: int = 1
     # How often the purger service deletes expired trial sites (agentpages purge-expired --loop).
     purge_interval_seconds: int = 300
 
@@ -88,6 +91,8 @@ def load_settings() -> Settings:
         trial_max_site_bytes=_env_positive_int("TRIAL_MAX_SITE_BYTES", 2 * 1024 * 1024),
         trial_max_file_bytes=_env_positive_int("TRIAL_MAX_FILE_BYTES", 512 * 1024),
         trial_max_updates=_env_positive_int("TRIAL_MAX_UPDATES", 10),
+        keeps_per_ip_per_day=_env_positive_int("KEEPS_PER_IP_PER_DAY", 3),
+        kept_keys_per_email=_env_positive_int("KEPT_KEYS_PER_EMAIL", 1),
     )
 
 

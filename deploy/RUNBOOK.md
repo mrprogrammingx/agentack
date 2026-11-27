@@ -481,6 +481,23 @@ purger deletes the files on its next run. New keys are still handed out until yo
 Set `AGENTPAGES_ABUSE_EMAIL` in `.env` to show a "Report abuse" link in every trial
 banner.
 
+### Kept keys ("Keep it")
+
+Kept keys come with an email address (personal data, unverified). VPS:
+
+```sh
+cd /opt/agentpages
+docker compose exec api agentpages list-kept
+docker compose exec api agentpages upgrade-key KEY_ID
+docker compose exec api agentpages delete-key KEY_ID --yes
+```
+
+`list-kept` shows each kept key's id, email, when it was kept and its site count; never
+paste its output anywhere public. `upgrade-key` lifts the trial restrictions (scripts,
+forms, file types, limits, noindex) from a kept key and its sites: only after you have
+checked who the person is. `delete-key` removes a key, all its sites and its email, for a
+deletion request.
+
 To see how trial keys are used (counts only), VPS:
 
 ```sh

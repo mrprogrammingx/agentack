@@ -133,6 +133,8 @@ function boot(options = {}) {
     encodeURIComponent,
     decodeURIComponent,
   };
+  const opened = [];
+  context.window = { open: (url, target, features) => opened.push({ url, target, features }) };
   const address = { pathname: "/dashboard", search: "", hash: options.hash || "" };
   const historyCalls = [];
   context.location = address;
@@ -152,7 +154,7 @@ function boot(options = {}) {
     context.sessionStorage = env.sessionStorage;
   }
   vm.runInNewContext(SCRIPT, context);
-  const page = { ...env, calls: net.calls, clipboard, navigator, address, historyCalls };
+  const page = { ...env, calls: net.calls, clipboard, navigator, address, historyCalls, opened };
   page.reply = (...replies) => net.replies.push(...replies);
   page.signIn = async (key) => {
     env.$("api-key").value = key;
@@ -240,6 +242,30 @@ async function trialKeyFromFragment() {
   check("trial: the fragment is wiped from the address bar", page.address.hash === "" && page.historyCalls[0] === "/dashboard");
   check("trial: signed in, the sites list shows", $("sites").hidden === false && $("signin").hidden === true);
   check("trial: [b] the handed-over key is nowhere in the page or storage", keyLeaks(page, TRIAL_KEY).length === 0, keyLeaks(page, TRIAL_KEY));
+}
+
+async function keepButton() {
+  const page = boot();
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(TRIAL_KEY);
+  check("keep: a trial key shows the Keep my sites row", page.$("keep-row").hidden === false);
+  await page.$("keep-sites").fire("click");
+  const call = page.opened[0];
+  check(
+    "keep: the button opens the sites home page's keep card with the key in the fragment",
+    call && call.url === "http://localhost:8001/#keep=" + encodeURIComponent(TRIAL_KEY) && call.target === "_blank" && /noopener/.test(call.features) && /noreferrer/.test(call.features),
+    call,
+  );
+  check("keep: [b] the key is still nowhere in the page", keyLeaks(page, TRIAL_KEY).length === 0, keyLeaks(page, TRIAL_KEY));
+
+  const standard = boot();
+  standard.reply({ status: 200, body: { sites: [] } });
+  await standard.signIn(KEY);
+  check("keep: a standard key doesn't see the row", standard.$("keep-row").hidden === true);
+  const kept = boot();
+  kept.reply({ status: 200, body: { sites: [] } });
+  await kept.signIn("ap_kept_" + "K".repeat(43));
+  check("keep: a kept key signs in and doesn't see the row", kept.$("sites").hidden === false && kept.$("keep-row").hidden === true);
 }
 
 async function trialBadFragment() {
@@ -754,6 +780,7 @@ const SCENARIOS = [
   ],
   ["trial: key in the fragment", trialKeyFromFragment],
   ["trial: bad fragment", trialBadFragment],
+  ["keep: dashboard button", keepButton],
   ["trial: typed key, then expired", trialKeyTypedAndExpired],
   ["remember: opt-in", rememberIsOptIn],
   ["remember: across a reload", rememberAcrossAReload],

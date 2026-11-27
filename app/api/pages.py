@@ -15,6 +15,8 @@ from app.ui import (
     ANALYTICS_JS_BYTES,
     ANALYTICS_SCRIPT,
     DASHBOARD_JS_BYTES,
+    FAVICON_CACHE,
+    FAVICONS,
     UI_CSS_BYTES,
     Analytics,
     analytics_sources,
@@ -80,3 +82,18 @@ async def analytics_script(request: Request) -> Response:
     if not request.app.state.analytics.enabled:
         raise HTTPException(404)
     return static_response(request, ANALYTICS_JS_BYTES, JS)
+
+
+def _favicon_route(path: str) -> None:
+    body, media_type = FAVICONS[path]
+
+    async def favicon(request: Request) -> Response:
+        response = static_response(request, body, media_type)
+        response.headers["Cache-Control"] = FAVICON_CACHE
+        return response
+
+    router.add_api_route(path, favicon, methods=["GET", "HEAD"], include_in_schema=False)
+
+
+for _path in FAVICONS:
+    _favicon_route(_path)

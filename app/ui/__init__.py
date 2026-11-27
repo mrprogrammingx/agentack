@@ -9,7 +9,6 @@ from __future__ import annotations
 import html
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote
 
 _HERE = Path(__file__).parent
 
@@ -87,8 +86,10 @@ LOGO_SVG = (
     "</svg>"
 )
 
-# The favicon is its own small document, so it carries fixed colours. As a data: URI,
-# browsers never request /favicon.ico.
+# The favicon is its own small document, so it carries fixed colours. It is served at
+# real root URLs (/favicon.svg, /favicon.png, /favicon.ico, /apple-touch-icon.png) on both
+# hosts, because search engines ignore data: URI favicons. The PNG and ICO files in
+# icons/ are drawn from this mark by scripts/make_favicons.py.
 _FAVICON_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
     '<rect width="32" height="32" rx="8" fill="#c2410c"/>'
@@ -96,7 +97,20 @@ _FAVICON_SVG = (
     'stroke-linecap="round" stroke-linejoin="round"/>'
     "</svg>"
 )
-FAVICON_HREF = "data:image/svg+xml," + quote(_FAVICON_SVG, safe="")
+_ICONS = _HERE / "icons"
+# Root path -> (body, content type). Served with a long public cache on both hosts.
+FAVICONS: dict[str, tuple[bytes, str]] = {
+    "/favicon.svg": (_FAVICON_SVG.encode(), "image/svg+xml"),
+    "/favicon.png": ((_ICONS / "favicon.png").read_bytes(), "image/png"),
+    "/favicon.ico": ((_ICONS / "favicon.ico").read_bytes(), "image/x-icon"),
+    "/apple-touch-icon.png": ((_ICONS / "apple-touch-icon.png").read_bytes(), "image/png"),
+}
+FAVICON_CACHE = "public, max-age=604800"
+FAVICON_LINKS = (
+    '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
+    '<link rel="icon" href="/favicon.png" sizes="96x96" type="image/png">',
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+)
 
 CSS_MODES = ("inline", "link")
 
@@ -136,7 +150,7 @@ def render_page(
         head.append('<meta name="robots" content="noindex">')
     head += [
         f"<title>{html.escape(title)} · AgentPages</title>",
-        f'<link rel="icon" href="{html.escape(FAVICON_HREF)}">',
+        *FAVICON_LINKS,
         css,
     ]
     head += [f'<script src="{html.escape(src)}" defer></script>' for src in scripts]

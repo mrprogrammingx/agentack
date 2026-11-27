@@ -119,6 +119,8 @@ def offsite_references(text: str) -> list[str]:
     parts = parse_page(text)
     bad = []
     for tag, attrs in parts.tags:
+        if tag == "link" and attrs.get("rel") == "canonical":
+            continue  # never fetched: it names the page's preferred address
         for name in {"script": ("src",), "link": ("href",), "img": ("src", "srcset"), "source": ("src", "srcset")}.get(tag, ()):
             if name in attrs and not same_origin_or_data(attrs[name]):
                 bad.append(f"<{tag} {name}={attrs[name]!r}>")

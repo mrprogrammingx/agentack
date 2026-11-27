@@ -260,7 +260,7 @@ def test_upgrade_key_lifts_the_restrictions(trial_api, sites_app, data_dir):
     assert code == 0 and "now a standard key" in out
     r = asgi_get(sites_app, f"/s/{site['slug']}/")
     assert r.headers["content-security-policy"] == SECURITY_HEADERS["Content-Security-Policy"]
-    assert "x-robots-tag" not in r.headers
+    assert r.headers["x-robots-tag"] == "noindex"  # the standard-site default, not the trial one
     assert trial_api.post("/v1/sites", headers=auth(kept), json=site_payload(**{"index.html": "<script>1</script>"})).status_code == 201
     assert run_cli("upgrade-key", str(kept_id))[0] == 1  # only kept keys
     assert run_cli("upgrade-key", "1")[0] == 1  # the (revoked) trial key

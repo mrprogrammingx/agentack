@@ -214,6 +214,7 @@ def test_prod_env_example_has_placeholders_only():
         "AGENTPAGES_GA_ID",
         "AGENTPAGES_CLARITY_ID",
         "AGENTPAGES_PRIVACY_URL",
+        "AGENTPAGES_INDEX_USER_SITES",
     ]
     # Trial keys are optional: their secrets are left empty here, never filled in.
     assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == env["ADMIN_PASSWORD"] == ""

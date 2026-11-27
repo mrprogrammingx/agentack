@@ -338,12 +338,14 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 |---|---|
 | `http://localhost:8001/` | Sites home: what AgentPages is, a curl example for publishing, "Try it free" (or, with trial keys off, how an operator makes a key), and a link to the dashboard. |
 | `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
-| `http://localhost:8000/` | API home: base URL, auth header, endpoints and limits. |
+| `http://localhost:8000/` | Product home (the one canonical home for search): what AgentPages is, the curl example, and a FAQ. |
+| `http://localhost:8000/docs` | API reference: base URL, auth header, endpoints and limits, with a last-updated date. |
 | `http://localhost:8000/dashboard` | The owner dashboard: sign in with your key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
 | `http://localhost:8000/admin` | Operator stats, read-only, behind `ADMIN_PASSWORD`; a 404 when it isn't set. See below. |
 
-The API server serves these HTML routes: `/`, `/dashboard`, `/ui.css`, `/dashboard.js`,
-and `/admin` when it's turned on. Everything else on it, `/v1` included, stays JSON as
+The API server serves these HTML routes: `/`, `/docs`, `/dashboard`, `/ui.css`, `/dashboard.js`,
+and `/admin` when it's turned on, plus `/robots.txt`, `/sitemap.xml`, `/llms.txt`,
+`/llms-full.txt` and `/og-image.png`. Everything else on it, `/v1` included, stays JSON as
 before.
 
 **Analytics.** Set `AGENTPAGES_GA_ID` (and optionally `AGENTPAGES_CLARITY_ID`) to load
@@ -358,6 +360,18 @@ an email carries `data-clarity-mask="True"`. Events are fixed names with fixed r
 `keep_error`, `read_api_click`, `open_dashboard_click`, `dashboard_sign_in`); no key, email,
 slug or URL is ever sent. Nothing loads on `localhost`. Set `AGENTPAGES_PRIVACY_URL` to the
 policy that discloses it.
+
+**Search engines.** The API host's `/` is the canonical home; the sites home page points
+its `rel=canonical` there. `/` and `/docs` carry a description, canonical, Open Graph and
+Twitter tags and JSON-LD (WebSite, Organization, SoftwareApplication and FAQPage on `/`,
+TechArticle on `/docs`); every URL in them is built from `AGENTPAGES_API_BASE_URL`.
+`/robots.txt` allows all crawlers (AI crawlers named too) except `/v1/` and `/admin`, and
+`/sitemap.xml` lists `/` and `/docs` only. Users' sites never rank under the AgentPages
+name: trial and kept sites send `X-Robots-Tag: noindex, nofollow`, and standard sites send
+`X-Robots-Tag: noindex` unless `AGENTPAGES_INDEX_USER_SITES=true`. It is a header only, so
+uploaded HTML is never changed. An expired trial site answers 410 Gone; any other miss is
+the usual 404. After changing the logo, redraw the social card with
+`uv run python scripts/make_og_image.py`.
 
 **Admin page.** Set `ADMIN_PASSWORD` (at least 16 characters; try
 `openssl rand -base64 24`) to get `/admin`: the numbers of `agentpages trial-stats`

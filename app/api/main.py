@@ -28,7 +28,8 @@ from app.config import Settings, get_settings
 from app.storage import mime
 from app.storage.layout import Layout
 from app.ui import Analytics
-from app.ui.pages import TrialInfo, api_landing, dashboard_page
+from app.ui import seo
+from app.ui.pages import ProductFacts, TrialInfo, api_home, api_landing, dashboard_page
 
 
 def create_app(
@@ -80,7 +81,7 @@ def create_app(
     app.state.home_csp = pages.page_csp(analytics)
     app.state.dashboard_csp = pages.page_csp(analytics, ga_only=True)
     # HTML pages are built once here, from settings and the real limits.
-    app.state.home_page = api_landing(
+    app.state.docs_page = api_landing(
         settings.api_base_url,
         settings.sites_base_url,
         max_body_bytes=MAX_BODY_BYTES,
@@ -92,6 +93,22 @@ def create_app(
         trial_info=TrialInfo.from_settings(settings) if trial_keys else None,
         analytics=analytics,
     )
+    facts = ProductFacts(
+        settings.api_base_url,
+        settings.sites_base_url,
+        max_body_bytes=MAX_BODY_BYTES,
+        max_file_bytes=MAX_FILE_BYTES,
+        max_files=MAX_FILES,
+        max_sites_per_key=MAX_SITES_PER_KEY,
+        extensions=tuple(mime.CONTENT_TYPES),
+        trial=TrialInfo.from_settings(settings) if trial_keys else None,
+        index_user_sites=settings.index_user_sites,
+    )
+    app.state.home_page = api_home(facts, analytics)
+    app.state.robots_txt = seo.robots_txt(settings.api_base_url).encode()
+    app.state.sitemap_xml = seo.sitemap_xml(settings.api_base_url).encode()
+    app.state.llms_txt = seo.llms_txt(facts).encode()
+    app.state.llms_full_txt = seo.llms_full_txt(facts).encode()
     app.state.dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled, analytics)
     install_error_handlers(app)
     app.include_router(router)

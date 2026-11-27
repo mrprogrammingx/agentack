@@ -553,6 +553,6 @@ def test_home_script_never_stores_the_key():
 
 
 def test_api_page_lists_the_trial_endpoint(trial_api):
-    text = trial_api.get("/").text
+    text = trial_api.get("/docs").text
     assert "/v1/trial-keys" in text
     assert 'href="http://localhost:8001/#try"' in text

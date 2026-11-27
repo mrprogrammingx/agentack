@@ -105,7 +105,7 @@ def test_standard_sites_are_byte_for_byte_unchanged(sites_app, standard_site, da
         r = get(sites_app, standard_site, "" if path == "index.html" else path)
         expected = content if isinstance(content, bytes) else content.encode()
         assert r.body == expected, path
-        assert "x-robots-tag" not in r.headers
+        assert r.headers["x-robots-tag"] == "noindex"  # a header only; the bytes are unchanged
         assert b"agentpages-demo" not in r.body
         assert r.headers["cache-control"] == "no-cache"
         assert "etag" in r.headers
@@ -129,13 +129,13 @@ def test_after_the_purge_the_marker_is_gone_and_the_expired_page_shows(trial_api
     purge_expired(trial_api.app.state.service)
     assert not (data_dir / "slugs" / "trial" / trial_site["slug"]).exists()
     r = get(sites_app, trial_site)
-    assert (r.status, r.body) == (404, SITES_EXPIRED)
+    assert (r.status, r.body) == (410, SITES_EXPIRED)
 
 
 def test_keep_it_only_has_to_drop_the_marker(trial_api, sites_app, trial_site, data_dir):
     (data_dir / "slugs" / "trial" / trial_site["slug"]).unlink()
     r = get(sites_app, trial_site)
-    assert r.body == PAGE.encode() and "x-robots-tag" not in r.headers
+    assert r.body == PAGE.encode() and r.headers["x-robots-tag"] == "noindex"  # standard-site default
 
 
 def test_restart_rewrites_a_lost_marker(trial_api, trial_site, data_dir, trial_settings):

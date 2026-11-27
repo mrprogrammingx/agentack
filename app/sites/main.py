@@ -40,6 +40,7 @@ from app.ui import (
     analytics_sources,
 )
 from app.ui.pages import TrialInfo
+from app.ui.seo import SITES_ROBOTS_TXT
 from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXPIRED, sites_landing
 
 logger = logging.getLogger("agentpages.sites")
@@ -53,6 +54,10 @@ SECURITY_HEADERS = {
 _ENCODED_SEPARATORS = (b"%2f", b"%5c", b"%00")
 _HTML = "text/html; charset=utf-8"
 _JS = "text/javascript; charset=utf-8"
+_TEXT = "text/plain; charset=utf-8"
+# Sent on every file of a standard site unless index_user_sites is on: a header only, so
+# the uploaded HTML is never changed.
+STANDARD_ROBOTS = "noindex"
 TURNSTILE_ORIGIN = "https://challenges.cloudflare.com"
 TRIAL_CSP = banner.trial_csp()
 
@@ -90,6 +95,12 @@ def _favicon(path: str) -> Response:
     """The default AgentPages icon. Fixed bytes, never user content."""
     body, media_type = FAVICONS[path]
     return Response(body, media_type=media_type, headers={"Cache-Control": FAVICON_CACHE})
+
+
+def _expired() -> Response:
+    # 410 Gone: the demo site existed and was removed on purpose, so search engines drop
+    # the URL at once. Deleted standard sites stay the plain 404 (nothing is recorded).
+    return Response(SITES_EXPIRED, status_code=410, media_type=_HTML)
 
 
 def _not_found() -> Response:
@@ -184,6 +195,7 @@ class SitesApp:
         abuse_email: str = "",
         keep_enabled: bool = True,
         analytics: bool = False,
+        index_user_sites: bool = False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.layout = layout
@@ -195,6 +207,8 @@ class SitesApp:
         self.sites_base_url = sites_base_url.rstrip("/")
         self.abuse_email = abuse_email
         self.keep_enabled = keep_enabled
+        # Off: standard sites get X-Robots-Tag: noindex (see STANDARD_ROBOTS).
+        self.index_user_sites = index_user_sites
         # Trial expiry is checked against this clock on every request; tests swap it.
         self.clock = clock
 
@@ -222,6 +236,8 @@ class SitesApp:
             return Response(ANALYTICS_JS_BYTES, media_type=_JS)
         if path in FAVICONS:
             return _favicon(path)
+        if path == "/robots.txt":
+            return Response(SITES_ROBOTS_TXT, media_type=_TEXT)
         if not path.startswith("/s/"):
             return _not_found()
         # Encoded separators are rejected before anything else, the redirect included.
@@ -247,7 +263,7 @@ class SitesApp:
             # A trial site removed by the purge gets its own page; every other miss stays
             # the one identical 404.
             if await run_in_threadpool(self.layout.is_expired, slug):
-                return Response(SITES_EXPIRED, status_code=404, media_type=_HTML)
+                return _expired()
             return _not_found()
         expires_at = await run_in_threadpool(self.layout.read_trial, slug)
         if expires_at == KEPT_MARKER:
@@ -256,12 +272,16 @@ class SitesApp:
             # Expired by time: the expired page at once, without waiting for the purger.
             if expires_at <= self.clock().strftime("%Y-%m-%dT%H:%M:%SZ"):
                 os.close(found[0])
-                return Response(SITES_EXPIRED, status_code=404, media_type=_HTML)
+                return _expired()
             return await self.trial_response(found, expires_at, scope, slug)
         response = OpenFileResponse(*found)
+        robots = {} if self.index_user_sites else {"X-Robots-Tag": STANDARD_ROBOTS}
+        response.headers.update(robots)
         if _is_not_modified(response.headers, Headers(scope=scope)):
             response.close()
-            return NotModifiedResponse(response.headers)
+            not_modified = NotModifiedResponse(response.headers)
+            not_modified.headers.update(robots)
+            return not_modified
         return response
 
     async def trial_response(
@@ -437,6 +457,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         abuse_email=settings.abuse_email,
         keep_enabled=settings.keep_enabled,
         analytics=analytics.enabled,
+        index_user_sites=settings.index_user_sites,
         **({"clock": clock} if clock else {}),
     )
     return SecurityHeadersMiddleware(app, home_headers)

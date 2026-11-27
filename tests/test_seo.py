@@ -1,0 +1,311 @@
+"""Search and AI visibility: head tags, JSON-LD, robots.txt, sitemap.xml, llms.txt,
+canonical URLs and noindex. Every URL comes from the configured base URLs."""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import struct
+import xml.etree.ElementTree as ET
+from dataclasses import replace
+
+import pytest
+from fastapi.testclient import TestClient
+from helpers import asgi_get, create_site, parse_page
+from test_trial_keys import (  # noqa: F401 (fixtures)
+    clock,
+    fake_turnstile,
+    trial_api,
+    trial_key,
+    trial_settings,
+)
+
+from app.api.main import create_app as create_api
+from app.api.service import MAX_FILES, MAX_SITES_PER_KEY
+from app.sites.main import create_app as create_sites
+from app.ui import OG_IMAGE_BYTES, Seo, render_page
+from app.ui.pages import (
+    DOCS_DESCRIPTION,
+    DOCS_TITLE,
+    DOCS_UPDATED,
+    HOME_DESCRIPTION,
+    HOME_TITLE,
+    SITES_EXPIRED,
+    SITES_HOME_DESCRIPTION,
+    SITES_HOME_TITLE,
+)
+
+API = "http://localhost:8000"
+SITES = "http://localhost:8001"
+
+
+def head_meta(text: str) -> dict[str, str]:
+    """name/property → content, plus "canonical" → href and "title" → <title>."""
+    out: dict[str, str] = {}
+    for tag, attrs in parse_page(text).tags:
+        if tag == "meta" and attrs.get("content") is not None:
+            key = attrs.get("name") or attrs.get("property")
+            if key:
+                out[key] = attrs["content"]
+        if tag == "link" and attrs.get("rel") == "canonical":
+            out["canonical"] = attrs["href"]
+    out["title"] = re.search(r"<title>(.*?)</title>", text).group(1)
+    return out
+
+
+def json_ld(text: str) -> list[dict]:
+    return [json.loads(body) for attrs, body in parse_page(text).scripts if attrs.get("type") == "application/ld+json"]
+
+
+def ld_types(blocks: list[dict]) -> set[str]:
+    types = set()
+    for block in blocks:
+        for item in block.get("@graph", [block]):
+            types.add(item["@type"])
+    return types
+
+
+def visible_text(html: str) -> str:
+    html = re.sub(r"<script.*?</script>", " ", html, flags=re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
+
+
+# Titles and descriptions
+
+
+@pytest.mark.parametrize(
+    ("title", "description"),
+    [(HOME_TITLE, HOME_DESCRIPTION), (DOCS_TITLE, DOCS_DESCRIPTION), (SITES_HOME_TITLE, SITES_HOME_DESCRIPTION)],
+)
+def test_titles_and_descriptions_fit_search_results(title, description):
+    assert len(title) <= 60 and len(description) <= 155
+
+
+def test_titles_and_descriptions_are_unique():
+    assert len({HOME_TITLE, DOCS_TITLE, SITES_HOME_TITLE}) == 3
+    assert len({HOME_DESCRIPTION, DOCS_DESCRIPTION, SITES_HOME_DESCRIPTION}) == 3
+    assert HOME_TITLE == "AgentPages: Let AI Agents Publish Websites via API"
+    assert DOCS_TITLE == "AgentPages API: Publish a Static Site in One Request"
+
+
+# Head tags
+
+
+@pytest.mark.parametrize(
+    ("path", "title", "description", "canonical"),
+    [("/", HOME_TITLE, HOME_DESCRIPTION, f"{API}/"), ("/docs", DOCS_TITLE, DOCS_DESCRIPTION, f"{API}/docs")],
+)
+def test_api_pages_have_full_head_tags(api, path, title, description, canonical):
+    meta = head_meta(api.get(path).text)
+    assert meta["title"] == title
+    assert meta["description"] == description
+    assert meta["canonical"] == canonical
+    assert meta["og:title"] == meta["twitter:title"] == title
+    assert meta["og:description"] == meta["twitter:description"] == description
+    assert meta["og:url"] == canonical
+    assert meta["og:image"] == meta["twitter:image"] == f"{API}/og-image.png"
+    assert meta["og:site_name"] == "AgentPages"
+    assert meta["twitter:card"] == "summary_large_image"
+    assert "robots" not in meta
+
+
+def test_head_urls_follow_the_configured_base_urls(settings):
+    custom = replace(settings, api_base_url="https://api.example.test/", sites_base_url="https://pages.example.test")
+    with TestClient(create_api(custom)) as api:
+        meta = head_meta(api.get("/docs").text)
+    assert meta["canonical"] == "https://api.example.test/docs"
+    assert meta["og:image"] == "https://api.example.test/og-image.png"
+    sites_meta = head_meta(asgi_get(create_sites(custom), "/").body.decode())
+    assert sites_meta["canonical"] == "https://api.example.test/"
+
+
+def test_sites_home_points_its_canonical_at_the_product_home(sites):
+    meta = head_meta(asgi_get(sites.app, "/").body.decode())
+    assert meta["canonical"] == f"{API}/"
+    assert meta["title"] == SITES_HOME_TITLE and meta["description"] == SITES_HOME_DESCRIPTION
+    assert meta["og:image"] == f"{API}/og-image.png"
+
+
+def test_dashboard_and_error_pages_stay_noindex(api):
+    meta = head_meta(api.get("/dashboard").text)
+    assert meta["robots"] == "noindex" and "canonical" not in meta
+    assert 'content="noindex"' in SITES_EXPIRED.decode()
+
+
+def test_one_h1_per_page(api, sites):
+    for text in (api.get("/").text, api.get("/docs").text, api.get("/dashboard").text, asgi_get(sites.app, "/").body.decode()):
+        assert text.count("<h1") == 1
+        assert '<html lang="en">' in text
+
+
+def test_home_h1_and_lead_use_the_primary_keywords(api):
+    text = api.get("/").text
+    assert "<h1>Let AI agents publish websites via API</h1>" in text
+    lead = re.search(r'<p class="hero-lead">(.*?)</p>', text).group(1)
+    assert "static site hosting API for AI agents" in lead
+    h2s = " ".join(re.findall(r"<h2[^>]*>(.*?)</h2>", text))
+    for phrase in ("Publish a website via API", "Deploy HTML from ChatGPT, Claude", "MCP website publishing",
+                   "Static site hosting API"):
+        assert phrase in h2s
+
+
+def test_seo_values_are_escaped():
+    seo = Seo('"><script>x</script>', "a & b", 'http://x/"><b>', "http://x/i.png",
+              json_ld=({"@type": "Thing", "name": "</script><script>alert(1)</script>"},))
+    page = render_page("ignored", "", "link", seo=seo)
+    assert "<script>x" not in page and "<b>" not in page and "</script><script>alert" not in page
+    assert json_ld(page) == [{"@type": "Thing", "name": "</script><script>alert(1)</script>"}]
+
+
+# JSON-LD
+
+
+def test_home_json_ld_parses_and_has_the_product_types(trial_api):
+    blocks = json_ld(trial_api.get("/").text)
+    assert ld_types(blocks) == {"WebSite", "Organization", "SoftwareApplication", "FAQPage"}
+    app = next(b for b in blocks if b.get("@type") == "SoftwareApplication")
+    assert app["applicationCategory"] == "DeveloperApplication"
+    assert app["offers"]["price"] == "0" and app["offers"]["url"] == f"{SITES}/#try"
+    org = next(i for b in blocks for i in b.get("@graph", []) if i["@type"] == "Organization")
+    assert org["logo"] == f"{API}/apple-touch-icon.png"
+
+
+def test_no_trial_offer_when_trial_keys_are_off(api):
+    app = next(b for b in json_ld(api.get("/").text) if b.get("@type") == "SoftwareApplication")
+    assert "offers" not in app
+
+
+def test_faq_schema_matches_the_visible_faq(trial_api):
+    text = trial_api.get("/").text
+    faq = next(b for b in json_ld(text) if b.get("@type") == "FAQPage")
+    questions = faq["mainEntity"]
+    assert 6 <= len(questions) <= 8
+    shown = visible_text(text)
+    for q in questions:
+        assert q["name"] in shown
+        assert html.escape(q["acceptedAnswer"]["text"]) in text
+    names = " ".join(q["name"] for q in questions).lower()
+    for topic in ("cost", "limits", "custom domain", "agents", "secure", "how long"):
+        assert topic in names, topic
+
+
+def test_faq_facts_come_from_the_enforced_limits(trial_api, trial_settings):
+    answers = {q["name"]: q["acceptedAnswer"]["text"] for b in json_ld(trial_api.get("/").text)
+               if b.get("@type") == "FAQPage" for q in b["mainEntity"]}
+    limits = answers["What are the upload limits?"]
+    assert f"{MAX_SITES_PER_KEY} sites" in limits and f"{MAX_FILES} files" in limits
+    assert "5 MiB" in limits and "1 MiB" in limits
+    assert f"{trial_settings.trial_max_sites} sites" in limits and "2 MB per site" in limits
+    assert "1 hour" in answers["How long do published sites stay online?"]
+    assert "410 Gone" in answers["How long do published sites stay online?"]
+    assert "noindex" in answers["Do published sites show up in search engines?"]
+
+
+def test_docs_json_ld_is_a_tech_article_with_a_visible_date(api):
+    text = api.get("/docs").text
+    (article,) = json_ld(text)
+    assert article["@type"] == "TechArticle"
+    assert article["dateModified"] == DOCS_UPDATED and article["url"] == f"{API}/docs"
+    assert f'<time datetime="{DOCS_UPDATED}">' in text
+    assert "FAQPage" not in text  # no FAQ on the docs page, so no FAQ schema
+
+
+# robots.txt, sitemap.xml, llms.txt
+
+
+def test_robots_txt(api):
+    r = api.get("/robots.txt")
+    assert r.status_code == 200 and r.headers["content-type"] == "text/plain; charset=utf-8"
+    text = r.text
+    assert f"Sitemap: {API}/sitemap.xml" in text
+    for bot in ("GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended"):
+        assert f"User-agent: {bot}\n" in text
+    groups = text.split("\n\n")
+    for group in groups[:2]:
+        group += "\n"
+        assert "Allow: /\n" in group and "Disallow: /v1/\n" in group and "Disallow: /admin\n" in group
+    assert "Disallow: /\n" not in text and "Disallow: /docs" not in text and "Disallow: /dashboard" not in text
+
+
+def test_sitemap_lists_only_public_product_pages(api):
+    r = api.get("/sitemap.xml")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/xml")
+    ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    root = ET.fromstring(r.content)
+    locs = [u.find("s:loc", ns).text for u in root.findall("s:url", ns)]
+    assert locs == [f"{API}/", f"{API}/docs"]
+    assert all(u.find("s:lastmod", ns).text == DOCS_UPDATED for u in root.findall("s:url", ns))
+    for loc in locs:
+        assert api.get(loc.removeprefix(API)).status_code == 200
+
+
+def test_llms_txt(trial_api):
+    text = trial_api.get("/llms.txt").text
+    assert text.startswith("# AgentPages\n\n> ")
+    assert f"curl -X POST {API}/v1/sites" in text and "Authorization: Bearer $AGENTPAGES_API_KEY" in text
+    for endpoint in ("POST /v1/sites", "GET /v1/sites/{id}", "PUT /v1/sites/{id}", "DELETE /v1/sites/{id}"):
+        assert endpoint in text
+    assert f"{API}/docs" in text and f"{SITES}/s/<slug>/" in text
+    full = trial_api.get("/llms-full.txt")
+    assert full.status_code == 200 and full.text.startswith(text)
+    assert "| Files per site | 100 |" in full.text and "### Can I use a custom domain?" in full.text
+    assert f"Last updated: {DOCS_UPDATED}" in full.text
+
+
+def test_crawler_files_are_cacheable_and_keep_the_page_headers(api):
+    for path in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt"):
+        r = api.get(path)
+        assert r.headers["cache-control"] == "public, max-age=3600"
+        assert r.headers["x-content-type-options"] == "nosniff"
+        head = api.head(path)
+        assert head.status_code == 200 and head.content == b""
+
+
+def test_og_image_is_a_1200_by_630_png(api):
+    r = api.get("/og-image.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert r.content == OG_IMAGE_BYTES and r.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack(">II", r.content[16:24]) == (1200, 630)
+
+
+def test_sites_robots_txt_allows_crawling_so_x_robots_tag_is_seen(sites):
+    r = asgi_get(sites.app, "/robots.txt")
+    assert r.status == 200 and r.headers["content-type"].startswith("text/plain")
+    assert "Allow: /" in r.body.decode() and "Disallow" not in r.body.decode()
+
+
+# noindex for users' sites, 404 and 410
+
+
+def test_standard_sites_are_noindex_by_default_without_touching_the_html(api, sites, make_key):
+    page = "<!doctype html><title>t</title><h1>mine</h1>"
+    site = create_site(api, make_key(), **{"index.html": page, "a.css": "h1{}"})
+    for path in ("", "a.css"):
+        r = asgi_get(sites.app, f"/s/{site['slug']}/{path}")
+        assert r.status == 200 and r.headers["x-robots-tag"] == "noindex"
+    assert asgi_get(sites.app, f"/s/{site['slug']}/").body == page.encode()
+    etag = asgi_get(sites.app, f"/s/{site['slug']}/").headers["etag"]
+    not_modified = asgi_get(sites.app, f"/s/{site['slug']}/", headers={"If-None-Match": etag})
+    assert not_modified.status == 304 and not_modified.headers["x-robots-tag"] == "noindex"
+
+
+def test_operators_can_let_standard_sites_be_indexed(api, settings, make_key):
+    site = create_site(api, make_key(), **{"index.html": "<h1>x</h1>"})
+    app = create_sites(replace(settings, index_user_sites=True))
+    assert "x-robots-tag" not in asgi_get(app, f"/s/{site['slug']}/").headers
+
+
+def test_trial_sites_stay_noindex_nofollow(trial_api, trial_settings, clock):
+    site = create_site(trial_api, trial_key(trial_api), **{"index.html": "<h1>x</h1>"})
+    app = create_sites(replace(trial_settings, index_user_sites=True), clock=clock)
+    assert asgi_get(app, f"/s/{site['slug']}/").headers["x-robots-tag"] == "noindex, nofollow"
+
+
+def test_expired_trial_site_is_410_and_unknown_is_404(trial_api, trial_settings, clock):
+    site = create_site(trial_api, trial_key(trial_api), **{"index.html": "<h1>x</h1>"})
+    app = create_sites(trial_settings, clock=clock)
+    clock.advance(hours=2)
+    r = asgi_get(app, f"/s/{site['slug']}/")
+    assert (r.status, r.body) == (410, SITES_EXPIRED)
+    assert asgi_get(app, "/s/aaaaaaaaaaaaaaaa/").status == 404

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from app import trial_rules
 from app.trial_rules import TrialLimits
-from app.ui import NO_ANALYTICS, Analytics, render_page
+from app.ui import NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
 
 
 # Small original line icons (24 x 24). Stroke and size come from .icon in ui.css.
@@ -101,7 +101,7 @@ SITES_404 = _error_page(
 # A purged trial site. Static like the other pages, and noindex: it says only that a demo
 # site was here, never which one.
 SITES_EXPIRED = _error_page(
-    404,
+    410,
     "This demo site has expired",
     "It was published with a free trial key, and demo sites are removed when their key expires.",
     _LOST_PAGE,
@@ -349,7 +349,7 @@ def sites_landing(
     sites = escape(sites_base_url.rstrip("/"))
     actions = (
         f'<a class="button" href="{api}/dashboard" data-track="open_dashboard_click">Open the dashboard</a>\n'
-        f'<a class="button ghost" href="{api}/" data-track="read_api_click">Read the API</a>'
+        f'<a class="button ghost" href="{api}{DOCS_PATH}" data-track="read_api_click">Read the API</a>'
     )
     if turnstile_site_key:
         actions = '<a class="button" href="#try">Try it free</a>\n' + actions.replace('"button"', '"button ghost"', 1)
@@ -375,8 +375,12 @@ def sites_landing(
         + (_keep_card(abuse_email, trial_key_minutes) if turnstile_site_key and (trial_info is None or trial_info.keep_enabled) else "")
     )
     scripts = (HOME_SCRIPT,) if turnstile_site_key else ()
+    base = api_base_url.rstrip("/")
+    # The product's one canonical home is the API host's "/"; this page points there.
+    seo = Seo(SITES_HOME_TITLE, SITES_HOME_DESCRIPTION, f"{base}/", f"{base}{OG_IMAGE_PATH}")
     return render_page(
-        "Static websites, published by AI agents", body, "inline", scripts=scripts, analytics=analytics, footer=True
+        "Static websites, published by AI agents", body, "inline", scripts=scripts, analytics=analytics,
+        footer=True, seo=seo,
     ).encode("utf-8")
 
 
@@ -432,10 +436,12 @@ def api_landing(
     chips = "\n".join(f"<li><code>{escape(ext)}</code></li>" for ext in extensions)
     body = (
         _hero(
-            "AgentPages API",
-            "Publish a website with one request.",
-            "Send your files as JSON over HTTP and get a live link back. Sites are served from "
-            f'<a href="{sites}/">{sites}</a>.',
+            "Static site hosting API",
+            "AgentPages API reference",
+            "The AgentPages API publishes a static website from one JSON request: send your files over "
+            "HTTP and get a live link back. Sites are served from "
+            f'<a href="{sites}/">{sites}</a>. '
+            f'<span class="hint">Last updated <time datetime="{DOCS_UPDATED}">{_long_date(DOCS_UPDATED)}</time>.</span>',
             '<a class="button" href="/dashboard" data-track="open_dashboard_click">Open the dashboard</a>\n'
             '<a class="button ghost" href="#reference" data-track="read_api_click">Read the API</a>',
             _terminal(api, sites),
@@ -490,7 +496,16 @@ def api_landing(
         f'<a class="button secondary" href="{sites}/">Go to the sites server</a></p>\n'
         "</section>"
     )
-    return render_page("API", body, "link", analytics=analytics, footer=True).encode("utf-8")
+    base = api_base_url.rstrip("/")
+    seo = Seo(
+        DOCS_TITLE,
+        DOCS_DESCRIPTION,
+        f"{base}{DOCS_PATH}",
+        f"{base}{OG_IMAGE_PATH}",
+        json_ld=(docs_json_ld(base),),
+        og_type="article",
+    )
+    return render_page("API", body, "link", analytics=analytics, footer=True, seo=seo).encode("utf-8")
 
 
 ICON_KEY = _icon('<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5 19 9M14 9l2 2"/>')
@@ -578,3 +593,268 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytic
     return render_page(
         "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True
     ).encode("utf-8")
+
+
+# --- Search and AI visibility: titles, the product home page, the FAQ and JSON-LD ---------
+
+# The date the docs last changed in substance; shown on /docs and used as the sitemap's
+# lastmod. Bump it when the API reference or the FAQ changes.
+DOCS_UPDATED = "2026-11-28"
+DOCS_PATH = "/docs"
+
+HOME_TITLE = "AgentPages: Let AI Agents Publish Websites via API"
+HOME_DESCRIPTION = (
+    "Static site hosting API for AI agents. Publish HTML from Claude, ChatGPT or any MCP "
+    "client in one HTTP request and get a live URL back."
+)
+DOCS_TITLE = "AgentPages API: Publish a Static Site in One Request"
+DOCS_DESCRIPTION = (
+    "AgentPages API reference: endpoints, bearer-key auth, JSON upload format, size limits "
+    "and a copyable curl command to publish a static site."
+)
+SITES_HOME_TITLE = "Try AgentPages Free: Publish a Site From Your AI Agent"
+SITES_HOME_DESCRIPTION = (
+    "Get a free AgentPages trial key with no sign-up and publish a static website from your "
+    "AI agent in 30 seconds with one curl command."
+)
+
+
+def _long_date(iso: str) -> str:
+    """"2026-11-28" → "28 November 2026"."""
+    year, month, day = (int(part) for part in iso.split("-"))
+    months = ("January", "February", "March", "April", "May", "June", "July", "August",
+              "September", "October", "November", "December")
+    return f"{day} {months[month - 1]} {year}"
+
+
+@dataclass(frozen=True)
+class ProductFacts:
+    """What the home page, the FAQ and llms.txt say, taken from the same constants and
+    settings the servers enforce, so the copy can't drift from the code."""
+
+    api_base_url: str
+    sites_base_url: str
+    max_body_bytes: int
+    max_file_bytes: int
+    max_files: int
+    max_sites_per_key: int
+    extensions: tuple[str, ...]
+    trial: TrialInfo | None = None
+    index_user_sites: bool = False
+
+    @property
+    def api(self) -> str:
+        return self.api_base_url.rstrip("/")
+
+    @property
+    def sites(self) -> str:
+        return self.sites_base_url.rstrip("/")
+
+
+def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
+    """(question, plain-text answer) pairs. The same text is shown on the home page and
+    written into its FAQPage JSON-LD, as Google requires."""
+    trial = facts.trial
+    if trial is not None:
+        lasting = duration_words(trial.ttl_minutes)[0]
+        cost = (
+            f"Trying it is free: get a trial key on {facts.sites}/ with no sign-up. It works for {lasting}."
+            + (" Before it expires you can add your email to keep your sites online for free." if trial.keep_enabled else "")
+            + " Keys without the trial limits are created by the operator of the service"
+            + (f"; ask at {trial.contact_email}." if trial.contact_email else ".")
+        )
+    else:
+        cost = "There is no sign-up and no checkout: the operator of the service creates API keys with one command."
+    limits = (
+        f"A full key can publish up to {facts.max_sites_per_key} sites with up to {facts.max_files} files "
+        f"each. One request body can be {_mib(facts.max_body_bytes)} and one file {_mib(facts.max_file_bytes)} "
+        "after base64 decoding."
+    )
+    if trial is not None:
+        t = trial.limits
+        limits += (
+            f" A free trial key allows {_plural(t.max_sites, 'site')}, {_plural(t.max_files, 'file')} and "
+            f"{trial_rules.size_words(t.max_site_bytes)} per site ({trial_rules.size_words(t.max_file_bytes)} per file)."
+        )
+    lifetime = "Sites published with a full key stay online until you delete them; an update with PUT replaces the whole site."
+    if trial is not None:
+        lifetime += (
+            f" Trial sites are removed {duration_words(trial.ttl_minutes)[0]} after the key was made"
+            + (" unless you keep them" if trial.keep_enabled else "")
+            + ", and their address then answers 410 Gone."
+        )
+    security = (
+        "API keys are stored only as hashes and sent in an Authorization: Bearer header. Every site is "
+        "served with a sandboxing Content-Security-Policy, so uploaded pages run in an isolated origin "
+        "and can't read AgentPages or other sites."
+    )
+    if trial is not None:
+        not_allowed = ", ".join(trial_rules.NOT_ALLOWED[:-1]) + " and " + trial_rules.NOT_ALLOWED[-1]
+        security += f" Trial sites also block {not_allowed}."
+    if facts.index_user_sites:
+        search = (
+            "Sites published with a full key can be indexed by search engines. Trial and kept sites are "
+            "always sent with X-Robots-Tag: noindex, nofollow."
+        )
+    else:
+        search = (
+            "No. Every user site is sent with an X-Robots-Tag: noindex header, so search engines don't list "
+            "people's sites under AgentPages. The HTML you upload is never changed for this."
+        )
+    return [
+        ("How much does AgentPages cost?", cost),
+        ("What are the upload limits?", limits),
+        (
+            "Which AI agents can publish websites with AgentPages?",
+            "Any agent that can send an HTTPS request with a JSON body: Claude Code, Cursor and other coding "
+            "agents, Claude or ChatGPT through a tool or a custom GPT Action that calls the API, MCP clients "
+            "through an HTTP or fetch tool, and plain scripts or curl.",
+        ),
+        (
+            "Can I use a custom domain?",
+            f"Not yet. Every site is served at its own path, {facts.sites}/s/<slug>/, where <slug> is a "
+            "short random name chosen when you publish.",
+        ),
+        ("Is it secure?", security),
+        ("How long do published sites stay online?", lifetime),
+        (
+            "What files can I publish?",
+            "Static files only, with these extensions: " + ", ".join(facts.extensions) + ". There is no "
+            "server-side code; HTML, CSS, images and (with a full key) JavaScript run in the visitor's browser.",
+        ),
+        ("Do published sites show up in search engines?", search),
+    ]
+
+
+def _org(api: str) -> dict:
+    return {"@type": "Organization", "@id": f"{api}/#organization", "name": "AgentPages", "url": f"{api}/"}
+
+
+def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
+    """WebSite + Organization, SoftwareApplication (with the free-trial offer when trial
+    keys are on) and FAQPage for the visible FAQ."""
+    api = facts.api
+    org = {**_org(api), "logo": f"{api}/apple-touch-icon.png"}
+    app_ld: dict = {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "AgentPages",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Any",
+        "url": f"{api}/",
+        "description": HOME_DESCRIPTION,
+        "image": f"{api}{OG_IMAGE_PATH}",
+        "publisher": {"@id": org["@id"]},
+    }
+    if facts.trial is not None:
+        app_ld["offers"] = {
+            "@type": "Offer",
+            "name": "Free trial key",
+            "price": "0",
+            "priceCurrency": "USD",
+            "description": f"A free API key that works for {duration_words(facts.trial.ttl_minutes)[0]}, no sign-up.",
+            "url": f"{facts.sites}/#try",
+        }
+    return (
+        {
+            "@context": "https://schema.org",
+            "@graph": [
+                {"@type": "WebSite", "@id": f"{api}/#website", "name": "AgentPages", "url": f"{api}/",
+                 "publisher": {"@id": org["@id"]}},
+                org,
+            ],
+        },
+        app_ld,
+        {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            "mainEntity": [
+                {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}}
+                for q, a in faq_items(facts)
+            ],
+        },
+    )
+
+
+def docs_json_ld(api: str) -> dict:
+    return {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "headline": DOCS_TITLE,
+        "description": DOCS_DESCRIPTION,
+        "url": f"{api}{DOCS_PATH}",
+        "image": f"{api}{OG_IMAGE_PATH}",
+        "dateModified": DOCS_UPDATED,
+        "proficiencyLevel": "Beginner",
+        "author": _org(api),
+        "publisher": _org(api),
+    }
+
+
+def _faq_html(facts: ProductFacts) -> str:
+    items = "\n".join(
+        f'<div class="faq-item">\n<h3>{escape(q)}</h3>\n<p>{escape(a)}</p>\n</div>' for q, a in faq_items(facts)
+    )
+    return (
+        '<section id="faq" class="section faq" aria-labelledby="faq-title">\n'
+        '<h2 id="faq-title">Frequently asked questions</h2>\n'
+        f"{items}\n"
+        "</section>\n"
+    )
+
+
+def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
+    """The product home page on the API host: the one canonical home for search. No
+    JavaScript of its own and no inline styles (the API pages' CSP)."""
+    api, sites = escape(facts.api), escape(facts.sites)
+    docs = DOCS_PATH
+    actions = (
+        f'<a class="button" href="{docs}" data-track="read_api_click">Read the API docs</a>\n'
+        '<a class="button ghost" href="/dashboard" data-track="open_dashboard_click">Open the dashboard</a>'
+    )
+    if facts.trial is not None:
+        actions = f'<a class="button" href="{sites}/#try">Try it free</a>\n' + actions.replace('"button"', '"button ghost"', 1)
+    exts = ", ".join(f"<code>{escape(e)}</code>" for e in facts.extensions)
+    body = (
+        _hero(
+            "AI agent website publishing",
+            "Let AI agents publish websites via API",
+            "AgentPages is a static site hosting API for AI agents: your agent sends HTML, CSS and images "
+            "as JSON in one HTTP request and gets a live URL back. No build step, no Git, no clicks.",
+            actions,
+            _terminal(api, sites),
+        )
+        + _steps()
+        + '<section class="section" aria-labelledby="one-request-title">\n'
+        '<h2 id="one-request-title">Publish a website via API in one request</h2>\n'
+        "<p>Send <code>POST /v1/sites</code> with a list of files and your API key. The reply carries the "
+        f"site's address, <code>{sites}/s/&lt;slug&gt;/</code>, and it is live at once. Send "
+        "<code>PUT</code> to replace the site and <code>DELETE</code> to remove it. "
+        f'The <a href="{docs}">API reference</a> has every endpoint and limit.</p>\n'
+        "</section>\n"
+        '<section class="section" aria-labelledby="agents-title">\n'
+        '<h2 id="agents-title">Deploy HTML from ChatGPT, Claude and coding agents</h2>\n'
+        "<p>Anything that can make an HTTPS request can publish: Claude Code, Cursor and other coding agents, "
+        "Claude or ChatGPT through a tool or a custom GPT Action, and plain scripts. Give the agent the "
+        "curl command above and an API key, and it can deploy the page it just wrote.</p>\n"
+        "</section>\n"
+        '<section class="section" aria-labelledby="mcp-title">\n'
+        '<h2 id="mcp-title">MCP website publishing</h2>\n'
+        "<p>MCP clients publish through the HTTP or fetch tool they already have: it is the same single "
+        "request, so there is nothing extra to install.</p>\n"
+        "</section>\n"
+        '<section class="section" aria-labelledby="hosting-title">\n'
+        '<h2 id="hosting-title">Static site hosting API, not a website builder</h2>\n'
+        f"<p>AgentPages serves static files only ({exts}). Every site runs in a sandbox, keys are stored as "
+        f"hashes, and a full key holds up to {facts.max_sites_per_key} sites of up to {facts.max_files} files.</p>\n"
+        "</section>\n"
+        + _faq_html(facts)
+    )
+    seo = Seo(
+        HOME_TITLE,
+        HOME_DESCRIPTION,
+        f"{facts.api}/",
+        f"{facts.api}{OG_IMAGE_PATH}",
+        json_ld=home_json_ld(facts),
+    )
+    return render_page("Home", body, "link", analytics=analytics, footer=True, seo=seo).encode("utf-8")

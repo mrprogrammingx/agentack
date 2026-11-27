@@ -176,6 +176,36 @@ static "expires at 14:05 UTC". Injected pages get a new `Content-Length`, no `ET
 `Cache-Control: no-store`; Range is ignored, as everywhere on this server; CSS, JS and
 images are served unchanged. Standard sites are byte-for-byte as before.
 
+**Abuse protection.** A free key must be useless for phishing, malware or spam. On top
+of Turnstile and the per-IP limit, trial sites (never standard ones) get:
+
+- **A locked-down CSP header** on every response, 304s included: the usual sandbox
+  without `allow-forms`, `script-src` only the banner's own script (by its SHA-256,
+  computed from the script at startup), and `'none'` for `form-action`, `connect-src`,
+  `object-src`, `base-uri`, `frame-src`, `worker-src`, `manifest-src` and
+  `frame-ancestors`. Images, CSS (inline too), fonts and media may come from the site or
+  any https URL. No page script runs, so it can't remove or empty the banner, and no form
+  can submit. Pure CSS can still cover the bar; it is a warning, the CSP is the guard.
+- **Banner placement by a real HTML tokenizer** (`app/storage/htmlscan.py`): right after
+  the real `<body>`, ignoring "<body>" in scripts, comments, templates and attributes;
+  without one, after `</head>` or the doctype, never before `<!DOCTYPE>`. The banner has a
+  "Report abuse" mailto link when `AGENTPAGES_ABUSE_EMAIL` is set.
+- **Expiry by time:** the sites server shows "This demo site has expired" as soon as the
+  key's expiry passes; the purger still deletes the files.
+- **Upload rules** (422 `trial_limit`, checked on publish and update; each message ends
+  "Permanent keys don't have this limit."): at most `TRIAL_MAX_SITES` (3) sites per key,
+  `TRIAL_MAX_FILES` (20) files and `TRIAL_MAX_SITE_BYTES` (2 MB) per site,
+  `TRIAL_MAX_FILE_BYTES` (512 KB) per file, `TRIAL_MAX_UPDATES` (10) updates per key; only
+  `.html .css .png .jpg .jpeg .webp .ico .txt .json`; and no `<script>`, `<form>`,
+  password, card-number or one-time-code inputs, `<iframe>`/`<object>`/`<embed>`, or
+  `<meta http-equiv="refresh">` of any kind. HTML must be valid UTF-8 (no UTF-16/32 byte
+  order mark, no other declared charset), so the rules check what the browser will show.
+  Rejections are counted by reason in `trial-stats`.
+- **Operator tools:** `agentpages trial-disable --yes` (emergency stop: revokes every
+  valid trial key and shows its sites as expired at once), `agentpages site-info SLUG`,
+  `agentpages delete-site SLUG --yes`. The purger also removes "expired" markers older
+  than 30 days. See deploy/RUNBOOK.md, "Abuse reports".
+
 **Measuring demand.** `agentpages trial-stats` (add `--json` for one JSON object) prints
 counts only: trial keys created (all time, last 24 hours, last 7 days), still valid,
 those that published at least one site, sites published per trial key, a breakdown by
@@ -371,14 +401,14 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-698 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
-trial keys 52, API pages and headers 44, auth 39, ownership 35, dashboard assets 22, CLI 17,
-trial banner 18, purge 15, production compose and deploy files 14, boundaries 12, recovery 11, compose file 11,
-sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
+794 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
+trial keys 52, trial abuse protection 90, API pages and headers 44, auth 39, ownership 35,
+dashboard assets 22, trial banner 18, compose file 17, CLI 17, purge 15, production
+compose and deploy files 14, boundaries 12, recovery 11, sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
 test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps
 (the trial-key and purge tests use a fake clock and a fake Turnstile). One test reads a local,
 gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
-so a fresh clone (with `node` on PATH) reports 697 passed and 1 skipped.
+so a fresh clone (with `node` on PATH) reports 793 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
 `app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 102 checks of
@@ -412,8 +442,7 @@ on PATH (plain Node, no npm packages) and is skipped without it. To run it on it
 
 ## What I'd do next
 
-- Free trial keys, next steps in order: size limits and no forms on trial
-  sites, and "Keep it" by email for a permanent key.
+- Free trial keys, next step: "Keep it" by email for a permanent key.
 - Rate limiting on the site routes, and per-key storage quotas.
 - Per-site subdomains on a separate registrable domain.
 - Partial updates (upload or delete single files).

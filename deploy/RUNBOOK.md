@@ -455,6 +455,32 @@ it, `docker compose stop purger`; to resume, `docker compose start purger`. A la
 `docker compose up -d` starts it again too. While it is paused, expired keys stay unusable
 but their sites stay live.
 
+### Abuse reports
+
+If someone reports a trial site (phishing, malware, spam), take the slug from the URL
+(the part after `/s/`) and, VPS:
+
+```sh
+cd /opt/agentpages
+docker compose exec api agentpages site-info SLUG
+docker compose exec api agentpages delete-site SLUG --yes
+docker compose exec api agentpages revoke-key KEY_ID
+```
+
+`site-info` shows the owning key's id and kind; `delete-site` removes the site and its
+files at once (the URL becomes a plain 404) and prints the `revoke-key` line to stop that
+key. If trial keys are being abused at scale, stop them all:
+
+```sh
+docker compose exec api agentpages trial-disable --yes
+```
+
+That revokes every valid trial key and shows all their sites as expired immediately; the
+purger deletes the files on its next run. New keys are still handed out until you empty
+`TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY` in `.env` and run `docker compose up -d`.
+Set `AGENTPAGES_ABUSE_EMAIL` in `.env` to show a "Report abuse" link in every trial
+banner.
+
 To see how trial keys are used (counts only), VPS:
 
 ```sh

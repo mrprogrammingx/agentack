@@ -59,6 +59,7 @@ def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_tri
         "AGENTPAGES_SITES_BASE_URL",
         "TURNSTILE_SITE_KEY",
         "TRIAL_KEY_TTL_MINUTES",
+        "AGENTPAGES_ABUSE_EMAIL",
     }
     assert env["AGENTPAGES_DATA_DIR"] == "/data"
 
@@ -71,6 +72,12 @@ TRIAL_ENV = {
     "TRIAL_KEY_TTL_MINUTES": ({"api", "sites"}, "60"),
     "TRIAL_KEYS_PER_IP_PER_DAY": ({"api"}, "3"),
     "AGENTPAGES_CLIENT_IP_HEADER": ({"api"}, ""),
+    "AGENTPAGES_ABUSE_EMAIL": ({"sites"}, ""),
+    "TRIAL_MAX_SITES": ({"api"}, "3"),
+    "TRIAL_MAX_FILES": ({"api"}, "20"),
+    "TRIAL_MAX_SITE_BYTES": ({"api"}, "2097152"),
+    "TRIAL_MAX_FILE_BYTES": ({"api"}, "524288"),
+    "TRIAL_MAX_UPDATES": ({"api"}, "10"),
 }
 
 

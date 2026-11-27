@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS keys (
     expires_at       TEXT,
     created_ip_hash  TEXT,
     publish_count    INTEGER NOT NULL DEFAULT 0,
-    purged_at        TEXT
+    purged_at        TEXT,
+    update_count     INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sites (
     id          TEXT PRIMARY KEY,
@@ -46,6 +47,10 @@ CREATE TABLE IF NOT EXISTS sites (
     key_kind    TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial'))
 );
 CREATE INDEX IF NOT EXISTS sites_key_id ON sites(key_id);
+CREATE TABLE IF NOT EXISTS trial_rejections (
+    reason  TEXT PRIMARY KEY,
+    count   INTEGER NOT NULL
+);
 """
 
 # Columns added after the first release: (table, column, definition). ADD COLUMN gives
@@ -57,6 +62,7 @@ _ADDED_COLUMNS = (
     ("keys", "created_ip_hash", "TEXT"),
     ("keys", "publish_count", "INTEGER NOT NULL DEFAULT 0"),
     ("keys", "purged_at", "TEXT"),
+    ("keys", "update_count", "INTEGER NOT NULL DEFAULT 0"),
     ("sites", "key_kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial'))"),
 )
 # Indexes on added columns, created once the columns surely exist.
@@ -185,8 +191,44 @@ def find_unrevoked_key(conn: sqlite3.Connection, key_hash: str) -> sqlite3.Row |
 
 def get_unrevoked_key(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | None:
     return conn.execute(
-        "SELECT id, kind, expires_at FROM keys WHERE id = ? AND revoked_at IS NULL", (key_id,)
+        "SELECT id, kind, expires_at, update_count FROM keys WHERE id = ? AND revoked_at IS NULL", (key_id,)
     ).fetchone()
+
+
+def record_update(conn: sqlite3.Connection, key_id: int) -> None:
+    conn.execute("UPDATE keys SET update_count = update_count + 1 WHERE id = ?", (key_id,))
+
+
+def record_rejection(conn: sqlite3.Connection, reason: str) -> None:
+    conn.execute(
+        "INSERT INTO trial_rejections (reason, count) VALUES (?, 1)"
+        " ON CONFLICT(reason) DO UPDATE SET count = count + 1",
+        (reason,),
+    )
+
+
+def get_site_by_slug(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:
+    """For operators only (CLI): the site and its key, by slug."""
+    return conn.execute(
+        "SELECT s.id, s.slug, s.key_id, s.key_kind, s.created_at, k.name AS key_name, k.kind AS current_kind"
+        " FROM sites s JOIN keys k ON k.id = s.key_id WHERE s.slug = ?",
+        (slug,),
+    ).fetchone()
+
+
+def disable_trial_keys(conn: sqlite3.Connection, now: str) -> list[sqlite3.Row]:
+    """Revoke every still-valid trial key and expire it now; returns their sites' slugs."""
+    keys = [
+        int(row["id"])
+        for row in conn.execute(
+            "SELECT id FROM keys WHERE kind = 'trial' AND revoked_at IS NULL AND expires_at > ?", (now,)
+        )
+    ]
+    if not keys:
+        return []
+    marks = ",".join("?" * len(keys))
+    conn.execute(f"UPDATE keys SET revoked_at = ?, expires_at = ? WHERE id IN ({marks})", (now, now, *keys))
+    return conn.execute(f"SELECT key_id, slug FROM sites WHERE key_id IN ({marks})", keys).fetchall()
 
 
 def get_key_state(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | None:
@@ -260,6 +302,9 @@ def trial_stats(conn: sqlite3.Connection, now: datetime) -> dict[str, int | floa
     live = conn.execute("SELECT COUNT(*) AS n FROM sites WHERE key_kind = 'trial'").fetchone()
     stats: dict[str, int | float] = {name: int(row[name]) for name in row.keys()}
     stats["live_trial_sites"] = int(live["n"])
+    for reason, count in conn.execute("SELECT reason, count FROM trial_rejections ORDER BY reason"):
+        stats[f"rejected_{reason}"] = int(count)
+    stats["rejected_total"] = sum(v for k, v in stats.items() if k.startswith("rejected_") and k != "rejected_total")
     created = stats["created"]
     stats["publishes_per_key"] = round(stats["publishes"] / created, 2) if created else 0.0
     publishing = stats["published_any"]

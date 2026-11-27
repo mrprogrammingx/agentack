@@ -38,6 +38,12 @@ services:
       IP_HASH_SALT: ${IP_HASH_SALT:-}
       TRIAL_KEY_TTL_MINUTES: ${TRIAL_KEY_TTL_MINUTES:-60}
       TRIAL_KEYS_PER_IP_PER_DAY: ${TRIAL_KEYS_PER_IP_PER_DAY:-3}
+      # Upload rules for trial keys only (README "Abuse protection").
+      TRIAL_MAX_SITES: ${TRIAL_MAX_SITES:-3}
+      TRIAL_MAX_FILES: ${TRIAL_MAX_FILES:-20}
+      TRIAL_MAX_SITE_BYTES: ${TRIAL_MAX_SITE_BYTES:-2097152}
+      TRIAL_MAX_FILE_BYTES: ${TRIAL_MAX_FILE_BYTES:-524288}
+      TRIAL_MAX_UPDATES: ${TRIAL_MAX_UPDATES:-10}
       # The header the proxy puts the visitor's IP in (CF-Connecting-IP behind Cloudflare).
       AGENTPAGES_CLIENT_IP_HEADER: ${AGENTPAGES_CLIENT_IP_HEADER:-}
     volumes:
@@ -65,6 +71,7 @@ services:
       AGENTPAGES_SITES_BASE_URL: ${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TRIAL_KEY_TTL_MINUTES: ${TRIAL_KEY_TTL_MINUTES:-60}
+      AGENTPAGES_ABUSE_EMAIL: ${AGENTPAGES_ABUSE_EMAIL:-} # "Report abuse" in the trial banner; public.
     volumes: # DESIGN.md overview: only data/sites and data/slugs, read-only; agentpages.db is never mounted here.
       - type: volume
         source: agentpages_data

@@ -34,6 +34,14 @@ class Settings:
     # The request header that carries the visitor's IP, set by the proxy in front of the
     # API (CF-Connecting-IP behind Cloudflare). Empty: the TCP peer address is used.
     client_ip_header: str = ""
+    # Shown as "Report abuse" (a mailto link) in the trial-site banner; empty: no link.
+    abuse_email: str = ""
+    # Upload rules for trial keys only (standard keys never get them).
+    trial_max_sites: int = 3
+    trial_max_files: int = 20
+    trial_max_site_bytes: int = 2 * 1024 * 1024
+    trial_max_file_bytes: int = 512 * 1024
+    trial_max_updates: int = 10
     # How often the purger service deletes expired trial sites (agentpages purge-expired --loop).
     purge_interval_seconds: int = 300
 
@@ -74,6 +82,12 @@ def load_settings() -> Settings:
         ip_hash_salt=_env("IP_HASH_SALT", ""),
         client_ip_header=_env("AGENTPAGES_CLIENT_IP_HEADER", "").strip(),
         purge_interval_seconds=_env_positive_int("PURGE_INTERVAL_SECONDS", 300),
+        abuse_email=_env("AGENTPAGES_ABUSE_EMAIL", "").strip(),
+        trial_max_sites=_env_positive_int("TRIAL_MAX_SITES", 3),
+        trial_max_files=_env_positive_int("TRIAL_MAX_FILES", 20),
+        trial_max_site_bytes=_env_positive_int("TRIAL_MAX_SITE_BYTES", 2 * 1024 * 1024),
+        trial_max_file_bytes=_env_positive_int("TRIAL_MAX_FILE_BYTES", 512 * 1024),
+        trial_max_updates=_env_positive_int("TRIAL_MAX_UPDATES", 10),
     )
 
 

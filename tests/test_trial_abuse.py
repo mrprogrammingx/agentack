@@ -157,8 +157,8 @@ def test_expired_page_is_served_before_the_purger_runs(trial_api, sites_app, clo
         ({"index.html": "<input type=Password>"}, "credentials", "passwords"),
         ({"index.html": '<input autocomplete="cc-number">'}, "credentials", "card numbers"),
         ({"index.html": '<input autocomplete="one-time-code">'}, "credentials", "one-time codes"),
-        ({"index.html": '<meta http-equiv="refresh" content="0; url=https://evil.example/">'}, "redirect", "redirect"),
-        ({"index.html": "<meta http-equiv=refresh content='0;URL=//evil.example'>"}, "redirect", "redirect"),
+        ({"index.html": '<meta http-equiv="refresh" content="0; url=https://evil.example/">'}, "redirect", 'http-equiv="refresh"'),
+        ({"index.html": "<meta http-equiv=refresh content='0;URL=//evil.example'>"}, "redirect", 'http-equiv="refresh"'),
         ({"index.html": "<iframe src=x></iframe>"}, "embed", "<iframe>"),
         ({"index.html": "<object></object>"}, "embed", "<object>"),
         ({"index.html": "<embed src=x>"}, "embed", "<embed>"),
@@ -183,8 +183,6 @@ def test_trial_upload_rules(trial_api, files, reason, words):
 @pytest.mark.parametrize(
     "html",
     [
-        '<meta http-equiv="refresh" content="3; url=/next.html">',
-        '<meta http-equiv="refresh" content="10">',
         "<!-- <form><script> --><p>comment</p>",
         "<style>/* <form> <script> */ p{}</style>",
         '<p title="<script>">attribute</p>',
@@ -252,6 +250,7 @@ def test_standard_keys_are_never_limited(trial_api, make_key):
         ("<FORM></FORM><INPUT TYPE=PASSWORD><IFRAME></IFRAME><SCRIPT></SCRIPT>", {"form", "credentials", "embed", "script"}),
         ("<template><form></form></template>", {"form"}),
         ("<p>fine</p>", set()),
+        ('<meta charset="utf-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">', set()),
     ],
 )
 def test_tokenizer_rules(html, reasons):
@@ -297,3 +296,81 @@ def test_old_expired_markers_are_pruned(trial_api, clock, data_dir):
     service.clock = lambda: datetime.now(UTC)  # file mtimes are real time
     assert purge_expired(service).markers_pruned == 1
     assert sorted(p.name for p in service.layout.expired_dir.iterdir()) == ["bbbbbbbbbbbbbbbb"]
+
+
+# Regression: bypasses found in review of PR #5.
+
+REFRESH_FORMS = [
+    "0 https://evil.example/",  # no ';' or ',': still a valid refresh URL
+    "0 URL=https://evil.example/",
+    "0;url=https://evil.example/",
+    "0,url=https://evil.example/",
+    "0; URL='https://evil.example/'",
+    '0;url="https://evil.example/"',
+    "  0  ;  url  =  https://evil.example/  ",
+    "0;URL=/same-site.html",
+    "5",
+    "",
+]
+
+
+@pytest.mark.parametrize("content", REFRESH_FORMS)
+@pytest.mark.parametrize("equiv", ["refresh", "REFRESH", " Refresh "])
+def test_every_meta_refresh_is_rejected(trial_api, content, equiv):
+    html = f'<meta http-equiv="{equiv}" content="{content}"><p>x</p>'
+    r = publish(trial_api, trial_key(trial_api), **{"index.html": html})
+    assert (r.status_code, error_code(r)) == (422, "trial_limit"), r.text
+    assert 'meta http-equiv="refresh"' in r.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("data", "words"),
+    [
+        ("\ufeff<p>x</p>".encode("utf-16-le"), "UTF-16 and UTF-32"),
+        ("\ufeff<p>x</p>".encode("utf-16-be"), "UTF-16 and UTF-32"),
+        ("\ufeff<p>x</p>".encode("utf-32-le"), "UTF-16 and UTF-32"),
+        ("\ufeff<p>x</p>".encode("utf-32-be"), "UTF-16 and UTF-32"),
+        # A UTF-16 page hiding a refresh and a form from a byte-level scanner.
+        ('\ufeff<meta http-equiv="refresh" content="0 https://evil.example/"><form>'.encode("utf-16-le"), "UTF-16"),
+        (b"<p>caf\xe9</p>", "valid UTF-8"),  # Latin-1, not UTF-8
+        (b"<p>\xc3\x28</p>", "valid UTF-8"),
+    ],
+)
+def test_trial_html_must_be_utf8(trial_api, data, words):
+    r = publish(trial_api, trial_key(trial_api), **{"index.html": data})
+    assert (r.status_code, error_code(r)) == (422, "trial_limit"), r.text
+    assert words in r.json()["error"]["message"]
+    assert json.loads(run_cli("trial-stats", "--json")[1])["rejected_encoding"] == 1
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        '<meta charset="utf-16">',
+        "<meta charset=windows-1252>",
+        '<meta http-equiv="Content-Type" content="text/html; charset=UTF-16">',
+        "<meta http-equiv=content-type content='text/html;charset=\"shift_jis\"'>",
+    ],
+)
+def test_other_declared_charsets_are_rejected(trial_api, html):
+    r = publish(trial_api, trial_key(trial_api), **{"index.html": html + "<p>x</p>"})
+    assert (r.status_code, error_code(r)) == (422, "trial_limit")
+    assert "must be UTF-8" in r.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        "\ufeff<!doctype html><p>café 漢字</p>".encode("utf-8"),  # UTF-8 with BOM
+        '<meta charset="UTF-8"><p>café</p>'.encode(),
+        '<meta charset=utf8><p>x</p>'.encode(),
+    ],
+)
+def test_utf8_pages_pass(trial_api, data):
+    assert publish(trial_api, trial_key(trial_api), **{"index.html": data}).status_code == 201
+
+
+def test_standard_keys_keep_refresh_and_any_encoding(trial_api, make_key):
+    key = make_key()
+    create_site(trial_api, key, **{"index.html": '<meta http-equiv="refresh" content="0 https://example.org/">'})
+    create_site(trial_api, key, **{"index.html": "\ufeff<p>x</p>".encode("utf-16-le")})

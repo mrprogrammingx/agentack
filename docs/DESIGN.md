@@ -111,7 +111,7 @@ files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependenc
   `app.storage.htmlscan` (stdlib `html.parser`, Latin-1 so offsets are bytes; ignores
   scripts, styles, comments, templates and attributes). A marker whose expiry has passed
   gets the expired page at once. The API applies the trial upload rules under the write
-  lock on publish and update (`check_trial_files`, `TrialLimits`); a rejection rolls the
+  lock on publish and update (`check_trial_files`, `TrialLimits`): HTML must be valid UTF-8 with no UTF-16/32 BOM and no other declared charset (a BOM beats the `charset=utf-8` header in browsers, so the byte scan would otherwise check a different page), and every `<meta http-equiv="refresh">` is refused, since the spec accepts many URL forms; a rejection rolls the
   transaction back, then is counted by reason in `trial_rejections`. Global limits and the
   global extension list still apply to every key; `.htm`, `.gif` and fonts stay out
   because the global list doesn't allow them.

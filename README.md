@@ -198,8 +198,9 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
   `TRIAL_MAX_FILE_BYTES` (512 KB) per file, `TRIAL_MAX_UPDATES` (10) updates per key; only
   `.html .css .png .jpg .jpeg .webp .ico .txt .json`; and no `<script>`, `<form>`,
   password, card-number or one-time-code inputs, `<iframe>`/`<object>`/`<embed>`, or
-  `<meta http-equiv="refresh">` to another site. Rejections are counted by reason in
-  `trial-stats`.
+  `<meta http-equiv="refresh">` of any kind. HTML must be valid UTF-8 (no UTF-16/32 byte
+  order mark, no other declared charset), so the rules check what the browser will show.
+  Rejections are counted by reason in `trial-stats`.
 - **Operator tools:** `agentpages trial-disable --yes` (emergency stop: revokes every
   valid trial key and shows its sites as expired at once), `agentpages site-info SLUG`,
   `agentpages delete-site SLUG --yes`. The purger also removes "expired" markers older
@@ -400,14 +401,14 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 make test
 ```
 
-750 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
-trial keys 52, trial abuse protection 46, API pages and headers 44, auth 39, ownership 35,
+794 tests: upload validation 168, serving 75, path rules 73, UI pages and error pages 65,
+trial keys 52, trial abuse protection 90, API pages and headers 44, auth 39, ownership 35,
 dashboard assets 22, trial banner 18, compose file 17, CLI 17, purge 15, production
 compose and deploy files 14, boundaries 12, recovery 11, sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard logic 1. Every
 test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps
 (the trial-key and purge tests use a fake clock and a fake Turnstile). One test reads a local,
 gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
-so a fresh clone (with `node` on PATH) reports 749 passed and 1 skipped.
+so a fresh clone (with `node` on PATH) reports 793 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
 `app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 102 checks of

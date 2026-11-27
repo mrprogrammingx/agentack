@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from urllib.parse import urlsplit
 
 _DANGEROUS_AUTOCOMPLETE = ("password", "cc-number", "one-time-code")
 
@@ -89,28 +88,19 @@ class _Scanner(HTMLParser):
             auto = (attrs.get("autocomplete") or "").lower()
             if kind == "password" or any(word in auto for word in _DANGEROUS_AUTOCOMPLETE):
                 add("credentials", "pages on trial sites can't ask for passwords, card numbers or one-time codes")
-        elif tag == "meta" and (attrs.get("http-equiv") or "").strip().lower() == "refresh":
-            if _refresh_leaves_site(attrs.get("content") or ""):
-                add("redirect", "pages on trial sites can't redirect to another site with <meta http-equiv=\"refresh\">")
-
-
-def _refresh_leaves_site(content: str) -> bool:
-    """True when a meta refresh's URL is absolute, scheme-relative or has a scheme."""
-    _, sep, rest = content.partition(";")
-    if not sep:
-        _, sep, rest = content.partition(",")
-    if not sep:
-        return False
-    target = rest.strip()
-    if target[:4].lower() == "url=" or target[:4].lower() == "url ":
-        target = target[4:].lstrip(" =")
-    target = target.strip().strip("'\"").strip()
-    if not target:
-        return False
-    if target.startswith("//") or target.startswith("\\"):
-        return True
-    parts = urlsplit(target)
-    return bool(parts.scheme or parts.netloc)
+        elif tag == "meta":
+            equiv = (attrs.get("http-equiv") or "").strip().lower()
+            if equiv == "refresh":
+                # Every refresh, with or without a URL: the spec accepts many URL forms
+                # ("0 https://x", "0;url=", "0,url=", quoted...), so none are allowed.
+                add("redirect", 'pages on trial sites can\'t use <meta http-equiv="refresh">')
+            charset = (attrs.get("charset") or "").strip().lower()
+            if equiv == "content-type":
+                content = (attrs.get("content") or "").lower()
+                _, found, rest = content.partition("charset=")
+                charset = rest.split(";", 1)[0].strip(" '\"") if found else charset
+            if charset and charset not in ("utf-8", "utf8"):
+                add("encoding", "pages on trial sites must be UTF-8; they can't declare another charset")
 
 
 def scan(page: bytes) -> Scan:

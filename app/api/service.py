@@ -120,6 +120,8 @@ Clock = Callable[[], datetime]
 # (Every key is also bound by the global list in app.storage.mime.)
 TRIAL_EXTENSIONS = frozenset({"html", "css", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"})
 NOT_FOR_PERMANENT = "Permanent keys don't have this limit."
+# UTF-32 first: its little-endian BOM starts with the UTF-16 one.
+_FOREIGN_BOMS = (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff", b"\xff\xfe", b"\xfe\xff")
 
 
 @dataclass(frozen=True)
@@ -161,6 +163,15 @@ def check_trial_files(files: list[UploadFile], limits: TrialLimits) -> None:
         raise TrialRejected("site_too_large", f"this upload is {total} bytes; trial sites allow at most {_kib(limits.max_site_bytes)} in all.")
     for f in files:
         if mime.extension(f.path) == "html":
+            # The scanner reads bytes; a browser honours a BOM over the charset=utf-8
+            # header. So trial HTML must be plain UTF-8 (a UTF-8 BOM is fine), or what the
+            # scanner checks isn't what the browser shows.
+            if f.data.startswith(_FOREIGN_BOMS):
+                raise TrialRejected("encoding", f"{f.path!r}: pages on trial sites must be UTF-8; UTF-16 and UTF-32 aren't allowed.")
+            try:
+                f.data.decode("utf-8")
+            except UnicodeDecodeError:
+                raise TrialRejected("encoding", f"{f.path!r}: pages on trial sites must be valid UTF-8.") from None
             violations = htmlscan.scan(f.data).violations
             if violations:
                 reason, message = violations[0]

@@ -14,6 +14,7 @@ import logging
 from contextlib import closing
 from dataclasses import dataclass, field
 
+from app.api.errors import ApiError
 from app.api.service import SiteService
 from app.storage import db
 
@@ -62,6 +63,13 @@ def purge_expired(service: SiteService, *, dry_run: bool = False) -> PurgeReport
             try:
                 report.bytes_freed += service.purge_site(key.key_id, site_id)
                 report.sites_deleted += 1
+            except ApiError as exc:
+                if exc.status_code == 404:
+                    # Kept (moved to a kept key) or deleted since the plan: nothing to do.
+                    continue
+                failed = True
+                report.failures += 1
+                logger.exception("purge: could not delete a site of trial key %d; will retry next run", key.key_id)
             except Exception:
                 failed = True
                 report.failures += 1

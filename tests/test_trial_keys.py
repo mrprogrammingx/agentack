@@ -487,7 +487,8 @@ def test_home_page_has_the_try_it_free_card(trial_sites):
     assert "Try it free — no sign-up" in text
     assert "Get a key that works for 1 hour. Publish a site in 30 seconds." in text
     assert ">Get a free 1-hour key</button>" in text
-    assert "Need a permanent key? Coming soon." in text
+    assert 'Want to keep your sites? <a href="#keep">Keep them</a>' in text
+    assert 'id="keep"' in text and "Keep your site" in text
     assert 'data-sitekey="site-key-for-tests"' in text
     assert 'data-api="http://localhost:8000"' in text
     assert "agentpages create-key" not in text

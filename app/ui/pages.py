@@ -222,7 +222,46 @@ def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int) -> st
         '<a class="button" id="trial-dashboard" href="#" target="_blank" rel="noopener noreferrer">'
         "Open the dashboard</a></p>\n"
         "</div>\n"
-        '<p class="hint">Need a permanent key? Coming soon.</p>\n'
+        '<p class="hint">Want to keep your sites? <a href="#keep">Keep them</a> before the key expires.</p>\n'
+        "</section>\n"
+    )
+
+
+def _keep_card(abuse_email: str) -> str:
+    """"Keep your site": trial key + email → a kept key. /home.js does the work."""
+    if abuse_email:
+        delete = f'To have it deleted, write to <a href="mailto:{escape(abuse_email)}">{escape(abuse_email)}</a>.'
+    else:
+        delete = "To have it deleted, contact the operator of this server."
+    return (
+        '<section id="keep" class="card keep section" aria-labelledby="keep-title">\n'
+        '<h2 id="keep-title">Keep your site</h2>\n'
+        "<p>A free key and its sites disappear after an hour. Keep them: you get a new key that "
+        "never expires, and your sites stay where they are.</p>\n"
+        '<label for="keep-trial">Your free key</label>\n'
+        '<input id="keep-trial" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" '
+        'placeholder="ap_trial_…">\n'
+        '<label for="keep-email">Your email</label>\n'
+        '<input id="keep-email" type="email" autocomplete="email" spellcheck="false" aria-describedby="keep-privacy">\n'
+        f'<p id="keep-privacy" class="hint">We use your email only to contact you about your sites. No spam, '
+        f"no newsletters. {delete}</p>\n"
+        '<p class="hint">Kept sites keep the demo rules: no scripts, forms or redirects, and they '
+        "stay out of search engines.</p>\n"
+        '<div id="keep-widget" class="trial-widget"></div>\n'
+        '<p><button type="button" id="keep-button">Keep my sites</button></p>\n'
+        '<p id="keep-status" class="status" role="status" aria-live="polite"></p>\n'
+        '<p id="keep-error" class="error" role="alert"></p>\n'
+        '<div id="keep-result" class="trial-result" hidden>\n'
+        '<p class="keep-warning"><strong>Save this key now. It won\u2019t be shown again.</strong></p>\n'
+        '<label for="keep-key">Your permanent key</label>\n'
+        '<div class="copy-row">\n'
+        '<input id="keep-key" type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false">\n'
+        '<button type="button" id="keep-copy" class="secondary">Copy</button>\n'
+        "</div>\n"
+        '<p class="trial-label">Your sites</p>\n'
+        '<ul id="keep-sites"></ul>\n'
+        "<p class=\"hint\">Your free key no longer works; use this one from now on.</p>\n"
+        "</div>\n"
         "</section>\n"
     )
 
@@ -236,6 +275,7 @@ def sites_landing(
     *,
     turnstile_site_key: str = "",
     trial_key_minutes: int = 60,
+    abuse_email: str = "",
 ) -> bytes:
     """The sites server's home page. Built once at app creation. Its only script is
     /home.js, and only when trial keys are on (a Turnstile site key is set)."""
@@ -265,7 +305,8 @@ def sites_landing(
         "sites.</p>\n"
         '<p class="hint">You sign in there with your API key, and it stays in that browser tab only.</p>\n'
         "</section>\n"
-        "</div>"
+        "</div>\n"
+        + (_keep_card(abuse_email) if turnstile_site_key else "")
     )
     scripts = (HOME_SCRIPT,) if turnstile_site_key else ()
     return render_page("Static websites, published by AI agents", body, "inline", scripts=scripts).encode("utf-8")
@@ -393,7 +434,7 @@ _SEEDLING = (
 )
 
 
-def dashboard_page() -> bytes:
+def dashboard_page(sites_base_url: str = "") -> bytes:
     """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline."""
     body = (
         '<section class="hero hero-compact">\n'
@@ -430,6 +471,10 @@ def dashboard_page() -> bytes:
         '<button type="button" id="refresh" class="secondary">Refresh</button>\n'
         '<button type="button" id="sign-out" class="secondary">Sign out</button>\n'
         "</div>\n"
+        # Shown only for a free trial key; opens the sites home page's "Keep your site" card.
+        f'<p id="keep-row" class="status" hidden>This is a free key: it and its sites expire soon. '
+        f'<button type="button" id="keep-sites" data-sites="{escape(sites_base_url.rstrip("/"))}">'
+        "Keep my sites</button></p>\n"
         '<div id="publish" class="publish-card">\n'
         f'<span class="tile-icon">{ICON_FOLDER}</span>\n'
         "<h3>Publish a folder</h3>\n"

@@ -29,7 +29,7 @@ from pydantic import ValidationError
 from app.api.errors import ApiError, key_expired, site_not_found, unauthorized
 from app.api.schemas import UploadFileIn, UploadIn, describe
 from app.storage import db, htmlscan, mime, paths
-from app.storage.layout import MARKER_DIRNAMES, SITE_ID_RE, Layout, remove_entry, tree_size
+from app.storage.layout import KEPT_MARKER, MARKER_DIRNAMES, SITE_ID_RE, Layout, remove_entry, tree_size
 
 logger = logging.getLogger("agentpages.api")
 
@@ -120,6 +120,8 @@ Clock = Callable[[], datetime]
 # (Every key is also bound by the global list in app.storage.mime.)
 TRIAL_EXTENSIONS = frozenset({"html", "css", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"})
 NOT_FOR_PERMANENT = "Permanent keys don't have this limit."
+# A kept key is the visitor's "permanent" key, but it keeps the demo rules.
+KEPT_SUFFIX = "Kept keys keep the demo-site rules; ask the operator to lift them."
 # UTF-32 first: its little-endian BOM starts with the UTF-16 one.
 _FOREIGN_BOMS = (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff", b"\xff\xfe", b"\xfe\xff")
 
@@ -141,6 +143,7 @@ class TrialRejected(Exception):
         super().__init__(message)
         self.reason = reason
         self.message = message
+        self.kind = db.KIND_TRIAL
 
 
 def _kib(n: int) -> str:
@@ -298,7 +301,28 @@ class SiteService:
         except TrialRejected as exc:
             # The write transaction is rolled back by now; count the reason on its own.
             self._count_rejection(exc.reason)
-            raise ApiError(422, "trial_limit", f"{exc.message} {NOT_FOR_PERMANENT}") from None
+            suffix = KEPT_SUFFIX if exc.kind == db.KIND_KEPT else NOT_FOR_PERMANENT
+            raise ApiError(422, "trial_limit", f"{exc.message} {suffix}") from None
+
+    @staticmethod
+    def _check_restricted(key: sqlite3.Row, check: Callable[[], None]) -> None:
+        try:
+            check()
+        except TrialRejected as exc:
+            exc.kind = key["kind"]
+            raise
+
+    def _check_create(self, conn: sqlite3.Connection, key_id: int, files: list[UploadFile]) -> None:
+        limits = self.trial_limits
+        if db.count_sites(conn, key_id) >= limits.max_sites:
+            raise TrialRejected("site_limit", f"a trial key can publish at most {limits.max_sites} sites.")
+        check_trial_files(files, limits)
+
+    def _check_replace(self, key: sqlite3.Row, files: list[UploadFile]) -> None:
+        limits = self.trial_limits
+        if key["update_count"] >= limits.max_updates:
+            raise TrialRejected("update_limit", f"a trial key can update its sites at most {limits.max_updates} times.")
+        check_trial_files(files, limits)
 
     def _count_rejection(self, reason: str) -> None:
         try:
@@ -327,11 +351,8 @@ class SiteService:
             db.begin(conn)
             try:
                 key = self._require_active_key(conn, key_id)
-                if key["kind"] == db.KIND_TRIAL:
-                    limits = self.trial_limits
-                    if db.count_sites(conn, key_id) >= limits.max_sites:
-                        raise TrialRejected("site_limit", f"a trial key can publish at most {limits.max_sites} sites.")
-                    check_trial_files(files, limits)
+                if key["kind"] in db.RESTRICTED_KINDS:
+                    self._check_restricted(key, lambda: self._check_create(conn, key_id, files))
                 if db.count_sites(conn, key_id) >= MAX_SITES_PER_KEY:
                     raise ApiError(
                         422,
@@ -372,11 +393,8 @@ class SiteService:
                 if row is None:
                     raise site_not_found()
                 slug, n = row["slug"], row["version"]
-                if key["kind"] == db.KIND_TRIAL:
-                    limits = self.trial_limits
-                    if key["update_count"] >= limits.max_updates:
-                        raise TrialRejected("update_limit", f"a trial key can update its sites at most {limits.max_updates} times.")
-                    check_trial_files(files, limits)
+                if key["kind"] in db.RESTRICTED_KINDS:
+                    self._check_restricted(key, lambda: self._check_replace(key, files))
                 # Refresh the marker from the key as it is now (before the switch).
                 self._sync_trial_marker(slug, key)
                 for k in self.layout.list_versions(site_id):
@@ -482,6 +500,46 @@ class SiteService:
         self._delete(int(row["key_id"]), row["id"], lambda conn, key_id: None, mark_expired=False)
         return row
 
+    def upgrade_key(self, key_id: int) -> int:
+        """Operator only: a kept key becomes standard, lifting every trial restriction from
+        it and its sites. Returns the number of sites, or raises ValueError."""
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                row = db.get_key_state(conn, key_id)
+                if row is None or row["kind"] != db.KIND_KEPT:
+                    raise ValueError(f"key {key_id} is not a kept key")
+                conn.execute("UPDATE keys SET kind = 'standard' WHERE id = ?", (key_id,))
+                slugs = [r["slug"] for r in db.list_sites(conn, key_id)]
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        for slug in slugs:
+            self.layout.remove_trial(slug)
+        return len(slugs)
+
+    def delete_key(self, key_id: int) -> int | None:
+        """Operator only (e.g. a deletion request): every site of the key, then the key row
+        with its email. Returns the number of sites deleted, or None if there's no key."""
+        with self._connect() as conn:
+            if db.get_key_state(conn, key_id) is None:
+                return None
+            site_ids = [r["id"] for r in db.list_sites(conn, key_id)]
+        for site_id in site_ids:
+            self._delete(key_id, site_id, lambda conn, kid: None, mark_expired=False)
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                if db.count_sites(conn, key_id):
+                    raise RuntimeError(f"key {key_id} got a new site while being deleted; run it again")
+                conn.execute("DELETE FROM keys WHERE id = ?", (key_id,))
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        return len(site_ids)
+
     def disable_trials(self) -> tuple[int, int]:
         """Emergency stop: revoke every still-valid trial key, set its expiry to now, and
         point its sites' markers at now, so the sites server shows them as expired at once.
@@ -523,6 +581,8 @@ class SiteService:
         """Trial key: write slugs/trial/{slug} with its expiry. Any other key: remove it."""
         if key["kind"] == db.KIND_TRIAL and key["expires_at"]:
             self.layout.write_trial(slug, key["expires_at"])
+        elif key["kind"] == db.KIND_KEPT:
+            self.layout.write_trial(slug, KEPT_MARKER)
         else:
             self.layout.remove_trial(slug)
 

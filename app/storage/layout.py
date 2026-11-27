@@ -2,7 +2,8 @@
 
     data/slugs/{slug}              the site id
     data/slugs/expired/{slug}      empty marker: a trial site that was purged
-    data/slugs/trial/{slug}        "2026-11-27T13:00:00Z": a live trial site and its key's expiry
+    data/slugs/trial/{slug}        a restricted site: "2026-11-27T13:00:00Z" (trial, with its key's
+                                   expiry) or "kept" (kept key: restrictions, no banner, no expiry)
     data/sites/{site_id}/current   "v{n}"
     data/sites/{site_id}/v{n}/...  the site's files
 
@@ -31,6 +32,8 @@ EXPIRED_DIRNAME = "expired"
 TRIAL_DIRNAME = "trial"
 MARKER_DIRNAMES = frozenset({EXPIRED_DIRNAME, TRIAL_DIRNAME})
 EXPIRES_AT_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+KEPT_MARKER = "kept"
+_MARKER_RE = re.compile(EXPIRES_AT_RE.pattern + "|" + KEPT_MARKER)
 
 DB_FILENAME = "agentpages.db"
 _POINTER_MAX_BYTES = 64
@@ -109,7 +112,8 @@ class Layout:
             (self.expired_dir / slug).unlink(missing_ok=True)
 
     def write_trial(self, slug: str, expires_at: str) -> None:
-        if not SLUG_RE.fullmatch(slug) or not EXPIRES_AT_RE.fullmatch(expires_at):
+        """expires_at for a trial site, or KEPT_MARKER for a kept one."""
+        if not SLUG_RE.fullmatch(slug) or not _MARKER_RE.fullmatch(expires_at):
             raise ValueError("invalid trial marker")
         self.trial_dir.mkdir(exist_ok=True)
         _atomic_write(self.trial_dir / slug, expires_at)
@@ -119,11 +123,11 @@ class Layout:
             (self.trial_dir / slug).unlink(missing_ok=True)
 
     def read_trial(self, slug: str) -> str | None:
-        """The expiry of a live trial site, or None for every other site. One failed
-        open for a standard site."""
+        """A restricted site's marker: its trial expiry, or KEPT_MARKER; None for every other
+        site. One failed open for a standard site."""
         if not SLUG_RE.fullmatch(slug):
             return None
-        return _read_pointer(self.trial_dir / slug, EXPIRES_AT_RE)
+        return _read_pointer(self.trial_dir / slug, _MARKER_RE)
 
     def is_expired(self, slug: str) -> bool:
         """True for a purged trial site: a marker that is a regular file, and no live slug."""

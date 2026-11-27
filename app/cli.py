@@ -74,6 +74,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     disable.add_argument("--yes", action="store_true", help="required: confirms the emergency stop")
 
+    upgrade = commands.add_parser("upgrade-key", help="make a kept key standard (lifts the trial restrictions)")
+    upgrade.add_argument("key_id", type=_parse_key_id, metavar="KEY_ID", help="id shown by list-kept")
+
+    commands.add_parser("list-kept", help="kept keys with their email and site count (personal data)")
+
+    delete_key = commands.add_parser("delete-key", help="delete a key, all its sites and its email")
+    delete_key.add_argument("key_id", type=_parse_key_id, metavar="KEY_ID", help="id shown by list-keys")
+    delete_key.add_argument("--yes", action="store_true", help="required: confirms the deletion")
+
     info = commands.add_parser("site-info", help="show which key owns a site (by slug), for abuse reports")
     info.add_argument("slug", metavar="SLUG", help="the part after /s/ in the site's URL")
 
@@ -152,6 +161,11 @@ _STATS_LINES = (
     ("bucket_4_plus", "  with 4 or more"),
     ("live_trial_sites", "Trial sites live now"),
     ("rejected_total", "Trial uploads rejected"),
+    ("keeps", "Trials kept (Keep it)"),
+    ("keeps_24h", "  in the last 24 hours"),
+    ("keeps_7d", "  in the last 7 days"),
+    ("keep_rate", "Keep rate (keeps / trials that published)"),
+    ("keep_rejected_total", "Keeps rejected"),
 )
 
 
@@ -163,8 +177,9 @@ def _trial_stats(conn, as_json: bool) -> int:
     width = max(len(label) for _, label in _STATS_LINES)
     for name, label in _STATS_LINES:
         print(f"{label.ljust(width)}  {stats[name]}")
-    for name in sorted(k for k in stats if k.startswith("rejected_") and k != "rejected_total"):
-        print(f"{('  ' + name.removeprefix('rejected_')).ljust(width)}  {stats[name]}")
+    for prefix, total in (("rejected_", "rejected_total"), ("keep_rejected_", "keep_rejected_total")):
+        for name in sorted(k for k in stats if k.startswith(prefix) and k != total):
+            print(f"{(prefix.rstrip('_') + ': ' + name.removeprefix(prefix)).ljust(width)}  {stats[name]}")
     return 0
 
 
@@ -208,6 +223,41 @@ def _purge_loop(interval: int) -> int:
             logger.exception("purger: run failed; trying again next interval")
         stop.wait(interval)
     logger.info("purger: stopped")
+    return 0
+
+
+def _upgrade_key(key_id: int) -> int:
+    try:
+        sites = _purge_service().upgrade_key(key_id)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Key {key_id} is now a standard key; trial restrictions lifted from it and its {sites} sites.")
+    return 0
+
+
+def _list_kept(conn) -> int:
+    rows = db.list_kept(conn)
+    if not rows:
+        print("No kept keys.")
+        return 0
+    table = [("ID", "EMAIL", "KEPT_AT", "SITES", "REVOKED_AT")]
+    table += [(str(r["id"]), r["email"] or "-", r["kept_at"] or "-", str(r["sites"]), r["revoked_at"] or "-") for r in rows]
+    widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
+    for row in table:
+        print("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip())
+    return 0
+
+
+def _delete_key(key_id: int, yes: bool) -> int:
+    if not yes:
+        print(f"This deletes key {key_id}, all its sites and its email. Run again with --yes.", file=sys.stderr)
+        return 2
+    sites = _purge_service().delete_key(key_id)
+    if sites is None:
+        print(f"error: no key with id {key_id}", file=sys.stderr)
+        return 1
+    print(f"Deleted key {key_id}, its {sites} sites and its email.")
     return 0
 
 
@@ -259,6 +309,12 @@ def main(argv: list[str] | None = None) -> int:
             return _trial_stats(conn, args.json)
         if args.command == "trial-disable":
             return _trial_disable(args.yes)
+        if args.command == "upgrade-key":
+            return _upgrade_key(args.key_id)
+        if args.command == "list-kept":
+            return _list_kept(conn)
+        if args.command == "delete-key":
+            return _delete_key(args.key_id, args.yes)
         if args.command == "site-info":
             return _site_info(conn, args.slug)
         if args.command == "delete-site":

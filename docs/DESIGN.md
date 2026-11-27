@@ -115,6 +115,19 @@ files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependenc
   transaction back, then is counted by reason in `trial_rejections`. Global limits and the
   global extension list still apply to every key; `.htm`, `.gif` and fonts stay out
   because the global list doesn't allow them.
+- Key kinds: `standard`, `trial`, `kept`. `db.RESTRICTED_KINDS = {trial, kept}` is what
+  every restriction checks (API upload rules; the marker the sites server reads). Kept
+  keys (`ap_kept_…`) come only from `POST /v1/trial-keys/keep` and have no expiry, an
+  email and `kept_at`. The keep runs under `BEGIN IMMEDIATE`, like publish, delete and
+  purge: re-check the trial key (unrevoked, unexpired, unpurged), the email count and the
+  per-IP keep count, insert the kept key, move the sites (`key_kind = 'kept'`), revoke the
+  trial key, commit; then the markers become `kept` (`slugs/trial/{slug}` holds `kept`
+  instead of an expiry: trial CSP and noindex, no banner, no expiry). A purge racing it
+  either deleted the sites first (then the keep finds the key expired) or finds them gone
+  from the trial key (a 404 it skips): never half. `upgrade-key` makes a kept key standard
+  and removes its markers. The kind CHECKs were widened by rebuilding `keys` and `sites`
+  once (`db._rebuild_for_kept`, SQLite's copy-and-rename procedure, foreign keys checked).
+  Emails never reach logs, stats or API responses other than the operator CLI.
 - The sites server answers a valid slug whose slug file is missing and whose marker exists
   with a static 404 "This demo site has expired" page (noindex), for any path under it.
   Markers stay; recovery doesn't count `slugs/expired/` as an orphan.

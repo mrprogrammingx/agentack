@@ -26,7 +26,7 @@ from app.api.turnstile import TurnstileVerifier, Verifier
 from app.config import Settings, get_settings
 from app.storage import mime
 from app.storage.layout import Layout
-from app.ui.pages import api_landing
+from app.ui.pages import api_landing, dashboard_page
 
 
 def create_app(
@@ -78,6 +78,7 @@ def create_app(
         extensions=mime.CONTENT_TYPES,
         trial_key_minutes=settings.trial_key_ttl_minutes if trial_keys else None,
     )
+    app.state.dashboard_page = dashboard_page(settings.sites_base_url)
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

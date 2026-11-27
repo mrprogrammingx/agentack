@@ -180,6 +180,8 @@ const PAGE = [
   ["publish-result", "p"],
   ["empty", "p", {}, { hidden: true }],
   ["site-list", "ul"],
+  ["keep-row", "p", {}, { hidden: true }],
+  ["keep-sites", "button", { "data-sites": "http://localhost:8001" }],
 ];
 
 export function createEnvironment() {

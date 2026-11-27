@@ -73,7 +73,7 @@ def test_expired_trial_key_loses_its_sites_and_is_marked_purged(trial_api, servi
     # The old URL, and any path under it, is the friendly expired page.
     for path in (f"/s/{made[0]['slug']}/", f"/s/{made[1]['slug']}/a.txt"):
         r = asgi_get(sites_app, path)
-        assert (r.status, r.body) == (404, SITES_EXPIRED)
+        assert (r.status, r.body) == (410, SITES_EXPIRED)
         assert b"This demo site has expired" in r.body
         assert b'<meta name="robots" content="noindex">' in r.body
         assert r.headers["content-security-policy"].startswith("sandbox")

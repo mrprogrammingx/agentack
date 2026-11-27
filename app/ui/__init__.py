@@ -7,7 +7,8 @@ read from disk once, at import; nothing is read per request.
 from __future__ import annotations
 
 import html
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from pathlib import Path
 
 _HERE = Path(__file__).parent
@@ -112,7 +113,60 @@ FAVICON_LINKS = (
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
 )
 
+# The social preview card (1200 x 630), drawn from the mark by scripts/make_og_image.py.
+# Served by the API host at OG_IMAGE_PATH; pages point at it with an absolute URL.
+OG_IMAGE_PATH = "/og-image.png"
+OG_IMAGE_BYTES: bytes = (_ICONS / "og-image.png").read_bytes()
+OG_IMAGE_SIZE = (1200, 630)
+SITE_NAME = "AgentPages"
+
 CSS_MODES = ("inline", "link")
+
+
+@dataclass(frozen=True)
+class Seo:
+    """Search and social metadata for one indexable page.
+
+    title is the whole <title> (no " · AgentPages" suffix is added); canonical and image
+    are absolute URLs built from the configured base URLs. json_ld objects are written as
+    <script type="application/ld+json"> data blocks: browsers never execute them, so the
+    API pages' CSP (script-src 'self') is unaffected."""
+
+    title: str
+    description: str
+    canonical: str
+    image: str
+    json_ld: tuple[dict, ...] = field(default=())
+    og_type: str = "website"
+
+    def head_tags(self) -> list[str]:
+        e = html.escape
+        width, height = OG_IMAGE_SIZE
+        tags = [
+            f'<meta name="description" content="{e(self.description)}">',
+            f'<link rel="canonical" href="{e(self.canonical)}">',
+            f'<meta property="og:type" content="{e(self.og_type)}">',
+            f'<meta property="og:site_name" content="{SITE_NAME}">',
+            f'<meta property="og:title" content="{e(self.title)}">',
+            f'<meta property="og:description" content="{e(self.description)}">',
+            f'<meta property="og:url" content="{e(self.canonical)}">',
+            f'<meta property="og:image" content="{e(self.image)}">',
+            f'<meta property="og:image:width" content="{width}">',
+            f'<meta property="og:image:height" content="{height}">',
+            '<meta property="og:image:alt" content="The AgentPages logo: a chevron on an orange square">',
+            '<meta name="twitter:card" content="summary_large_image">',
+            f'<meta name="twitter:title" content="{e(self.title)}">',
+            f'<meta name="twitter:description" content="{e(self.description)}">',
+            f'<meta name="twitter:image" content="{e(self.image)}">',
+        ]
+        tags += [f'<script type="application/ld+json">{json_ld(obj)}</script>' for obj in self.json_ld]
+        return tags
+
+
+def json_ld(obj: dict) -> str:
+    """JSON for a <script> data block: <, > and & escaped so no value can end the block."""
+    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
 def render_page(
@@ -126,6 +180,7 @@ def render_page(
     analytics: Analytics = NO_ANALYTICS,
     ga_only: bool = False,
     footer: bool = False,
+    seo: Seo | None = None,
 ) -> str:
     """Return a complete HTML document.
 
@@ -134,6 +189,8 @@ def render_page(
     /ui.css (API server, whose CSP forbids inline styles). scripts are same-origin paths,
     loaded with <script src defer>. analytics adds /static/analytics.js at the end of
     <body> (ga_only: GA4 without Clarity); footer adds the Privacy link when one is set.
+    seo adds description, canonical, Open Graph, Twitter and JSON-LD tags, and its title
+    replaces "<title> · AgentPages".
     """
     if css_mode not in CSS_MODES:
         raise ValueError(f"css_mode must be one of {CSS_MODES}, not {css_mode!r}")
@@ -148,8 +205,10 @@ def render_page(
     ]
     if noindex:
         head.append('<meta name="robots" content="noindex">')
+    full_title = seo.title if seo else f"{title} · AgentPages"
     head += [
-        f"<title>{html.escape(title)} · AgentPages</title>",
+        f"<title>{html.escape(full_title)}</title>",
+        *(seo.head_tags() if seo else ()),
         *FAVICON_LINKS,
         css,
     ]

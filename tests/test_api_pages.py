@@ -22,10 +22,13 @@ PAGE_HEADERS = {
 }
 ROUTES = {
     "/": "text/html; charset=utf-8",
+    "/docs": "text/html; charset=utf-8",
     "/ui.css": "text/css; charset=utf-8",
     "/dashboard": "text/html; charset=utf-8",
     "/dashboard.js": "text/javascript; charset=utf-8",
 }
+# The public product pages may be cached; everything else is no-store.
+PUBLIC_CACHE = {"/": "public, max-age=300", "/docs": "public, max-age=300"}
 NOT_FOUND = b'{"error":{"code":"not_found","message":"not found"}}'
 
 
@@ -37,7 +40,10 @@ def _headers(r) -> dict[str, str]:
 def test_exact_headers(api, path, content_type):
     r = api.get(path)
     assert r.status_code == 200
-    assert _headers(r) == {**PAGE_HEADERS, "content-type": content_type, "content-length": str(len(r.content))}
+    cache = PUBLIC_CACHE.get(path, "no-store")
+    assert _headers(r) == {
+        **PAGE_HEADERS, "cache-control": cache, "content-type": content_type, "content-length": str(len(r.content))
+    }
     assert r.content
 
 
@@ -62,7 +68,7 @@ def test_other_methods_get_the_json_405(api, path, method):
 
 @pytest.mark.parametrize(
     "path",
-    ["/dashboard/", "/docs", "/redoc", "/openapi.json", "/favicon.gif", "/v1/nope", "/ui.css/", "/index.html"],
+    ["/dashboard/", "/docs/", "/redoc", "/openapi.json", "/favicon.gif", "/v1/nope", "/ui.css/", "/index.html"],
 )
 def test_everything_else_is_still_the_json_404(api, path):
     r = api.get(path)
@@ -111,7 +117,10 @@ def test_html_pages_have_no_inline_code_and_load_nothing_off_origin(api, path):
     text = api.get(path).text
     parts = parse_page(text)
     assert parts.styles == []
-    assert all(attrs.get("src") and inline.strip() == "" for attrs, inline in parts.scripts)
+    # Executable scripts are external only; JSON-LD data blocks are never run (CSP-safe).
+    code = [(a, t) for a, t in parts.scripts if a.get("type") != "application/ld+json"]
+    assert all(attrs.get("src") and inline.strip() == "" for attrs, inline in code)
+    assert all(not a.get("src") for a, t in parts.scripts if a.get("type") == "application/ld+json")
     for tag, attrs in parts.tags:
         assert not [a for a in attrs if a.lower().startswith("on")], tag
         assert "style" not in attrs, tag
@@ -128,8 +137,8 @@ def _visible_text(html: str) -> str:
     return " ".join(re.sub(r"<[^>]+>", " ", html).split())
 
 
-def test_home_page_content(api):
-    text = api.get("/").text
+def test_docs_page_content(api):
+    text = api.get("/docs").text
     assert "<code>http://localhost:8000</code>" in text
     assert "Authorization: Bearer ap_…" in text
     for method, path in [("POST", "/v1/sites"), ("GET", "/v1/sites"), ("GET", "/v1/sites/{id}"),
@@ -142,11 +151,12 @@ def test_home_page_content(api):
         assert f"<code>{ext}</code>" in text
     assert 'href="/dashboard"' in text
     assert 'href="http://localhost:8001/"' in text
-    assert "<script" not in text
+    # Only JSON-LD data blocks, which browsers never run.
+    assert "<script" not in re.sub(r'<script type="application/ld\+json">.*?</script>', "", text)
 
 
 def test_endpoint_table_keeps_method_and_path_on_one_line(api):
-    text = api.get("/").text
+    text = api.get("/docs").text
     assert '<div class="table-wrap"><table class="endpoints">' in text
     css = UI_CSS_BYTES.decode()
     rule = css.split(".endpoints td:nth-child(-n + 2),\n.endpoints td:nth-child(-n + 2) code {", 1)[1].split("}", 1)[0]

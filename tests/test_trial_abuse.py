@@ -142,7 +142,7 @@ def test_expired_page_is_served_before_the_purger_runs(trial_api, sites_app, clo
     clock.advance(seconds=1)
     for path in ("", "style.css"):
         r = asgi_get(sites_app, f"/s/{site['slug']}/{path}")
-        assert (r.status, r.body) == (404, SITES_EXPIRED)
+        assert (r.status, r.body) == (410, SITES_EXPIRED)
     assert (data_dir / "sites" / site["id"]).exists()  # the purger still deletes the files
     purge_expired(trial_api.app.state.service)
     assert not (data_dir / "sites" / site["id"]).exists()

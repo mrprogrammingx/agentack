@@ -70,6 +70,7 @@ def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_tri
         "AGENTPAGES_GA_ID",
         "AGENTPAGES_CLARITY_ID",
         "AGENTPAGES_PRIVACY_URL",
+        "AGENTPAGES_INDEX_USER_SITES",
     }
     assert env["AGENTPAGES_DATA_DIR"] == "/data"
 
@@ -136,3 +137,4 @@ def test_analytics_settings_reach_api_and_sites_empty_by_default():
         env = _environment(service)
         for name in ("AGENTPAGES_GA_ID", "AGENTPAGES_CLARITY_ID", "AGENTPAGES_PRIVACY_URL"):
             assert env[name] == "${" + name + ":-}"
+        assert env["AGENTPAGES_INDEX_USER_SITES"] == "${AGENTPAGES_INDEX_USER_SITES:-false}"

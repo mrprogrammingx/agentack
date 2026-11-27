@@ -62,6 +62,10 @@ class Settings:
     clarity_id: str = ""
     # The footer "Privacy" link on the two home pages. Empty: no link.
     privacy_url: str = ""
+    # Let search engines index sites published with standard (full) keys. Off (default):
+    # every user site is sent with X-Robots-Tag: noindex, so people's sites never rank
+    # under the AgentPages name. Trial and kept sites are always noindex, nofollow.
+    index_user_sites: bool = False
 
 
 def _env(name: str, default: str) -> str:
@@ -141,6 +145,7 @@ def load_settings() -> Settings:
         ga_id=_env_match("AGENTPAGES_GA_ID", _GA_ID_RE, "a GA4 measurement id like G-ABC123"),
         clarity_id=_env_match("AGENTPAGES_CLARITY_ID", _CLARITY_ID_RE, "a Clarity project id (lowercase letters and digits)"),
         privacy_url=_env_url("AGENTPAGES_PRIVACY_URL"),
+        index_user_sites=_env_bool("AGENTPAGES_INDEX_USER_SITES", False),
     )
 
 

@@ -8,6 +8,7 @@ is resolved at that moment, so later symlink tricks can't move it.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -55,6 +56,12 @@ class Settings:
     # The read-only /admin stats page. Empty: /admin doesn't exist (404). Must be at least
     # ADMIN_PASSWORD_MIN_LENGTH characters (try: openssl rand -base64 24).
     admin_password: str = ""
+    # Analytics on the two home pages (GA4 + Clarity) and /dashboard (GA4 only). Empty
+    # GA id: no analytics anywhere. Empty Clarity id: GA4 only. Users' sites never get it.
+    ga_id: str = ""
+    clarity_id: str = ""
+    # The footer "Privacy" link on the two home pages. Empty: no link.
+    privacy_url: str = ""
 
 
 def _env(name: str, default: str) -> str:
@@ -86,6 +93,24 @@ def _env_bool(name: str, default: bool) -> bool:
     raise ValueError(f"{name} must be true or false, got {raw!r}")
 
 
+_GA_ID_RE = re.compile(r"G-[A-Z0-9]{4,20}")
+_CLARITY_ID_RE = re.compile(r"[a-z0-9]{4,20}")
+
+
+def _env_match(name: str, pattern: re.Pattern[str], what: str) -> str:
+    value = _env(name, "").strip()
+    if value and not pattern.fullmatch(value):
+        raise ValueError(f"{name} must be {what}, got {value!r}")
+    return value
+
+
+def _env_url(name: str) -> str:
+    value = _env(name, "").strip()
+    if value and not re.fullmatch(r"https?://[^\s\"'<>]+", value):
+        raise ValueError(f"{name} must be an http(s) URL, got {value!r}")
+    return value
+
+
 def load_settings() -> Settings:
     return Settings(
         data_dir=Path(_env("AGENTPAGES_DATA_DIR", "./data")).expanduser().resolve(),
@@ -113,6 +138,9 @@ def load_settings() -> Settings:
         keeps_per_ip_per_day=_env_positive_int("KEEPS_PER_IP_PER_DAY", 3),
         kept_keys_per_email=_env_positive_int("KEPT_KEYS_PER_EMAIL", 1),
         admin_password=_env("ADMIN_PASSWORD", "").strip(),
+        ga_id=_env_match("AGENTPAGES_GA_ID", _GA_ID_RE, "a GA4 measurement id like G-ABC123"),
+        clarity_id=_env_match("AGENTPAGES_CLARITY_ID", _CLARITY_ID_RE, "a Clarity project id (lowercase letters and digits)"),
+        privacy_url=_env_url("AGENTPAGES_PRIVACY_URL"),
     )
 
 

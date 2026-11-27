@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from app import trial_rules
 from app.trial_rules import TrialLimits
-from app.ui import render_page
+from app.ui import NO_ANALYTICS, Analytics, render_page
 
 
 # Small original line icons (24 x 24). Stroke and size come from .icon in ui.css.
@@ -273,17 +273,17 @@ def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int, info:
         '<div id="trial-result" class="trial-result" hidden>\n'
         '<label for="trial-key">Your key</label>\n'
         '<div class="copy-row">\n'
-        '<input id="trial-key" type="text" readonly autocomplete="off" autocapitalize="off" '
+        '<input id="trial-key" data-clarity-mask="True" type="text" readonly autocomplete="off" autocapitalize="off" '
         'spellcheck="false" aria-describedby="trial-once">\n'
-        '<button type="button" id="trial-copy-key" class="secondary">Copy</button>\n'
+        '<button type="button" id="trial-copy-key" data-clarity-mask="True" class="secondary">Copy</button>\n'
         "</div>\n"
         '<p class="trial-timer"><span id="trial-countdown" role="timer"></span></p>\n'
         '<p id="trial-once" class="hint">This is the only time the key is shown. Copy it now.</p>\n'
         '<p class="trial-label" id="trial-curl-title">Publish a site with curl</p>\n'
-        '<pre aria-labelledby="trial-curl-title"><code id="trial-curl"></code></pre>\n'
+        '<pre data-clarity-mask="True" aria-labelledby="trial-curl-title"><code id="trial-curl" data-clarity-mask="True"></code></pre>\n'
         '<p class="actions">'
-        '<button type="button" id="trial-copy-curl" class="secondary">Copy command</button>\n'
-        '<a class="button" id="trial-dashboard" href="#" target="_blank" rel="noopener noreferrer">'
+        '<button type="button" id="trial-copy-curl" data-clarity-mask="True" class="secondary">Copy command</button>\n'
+        '<a class="button" id="trial-dashboard" data-clarity-mask="True" data-track="open_dashboard_click" href="#" target="_blank" rel="noopener noreferrer">'
         "Open the dashboard</a></p>\n"
         "</div>\n"
         + (trial_rules_html(info, "#keep") if info else "")
@@ -303,10 +303,10 @@ def _keep_card(abuse_email: str, trial_key_minutes: int = 60) -> str:
         f"<p>A free key and its sites disappear after {duration_words(trial_key_minutes)[0]}. Keep them: "
         "you get a new key that never expires, and your sites stay where they are.</p>\n"
         '<label for="keep-trial">Your free key</label>\n'
-        '<input id="keep-trial" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" '
+        '<input id="keep-trial" data-clarity-mask="True" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" '
         'placeholder="ap_trial_…">\n'
         '<label for="keep-email">Your email</label>\n'
-        '<input id="keep-email" type="email" autocomplete="email" spellcheck="false" aria-describedby="keep-privacy">\n'
+        '<input id="keep-email" data-clarity-mask="True" type="email" autocomplete="email" spellcheck="false" aria-describedby="keep-privacy">\n'
         f'<p id="keep-privacy" class="hint">We use your email only to contact you about your sites. No spam, '
         f"no newsletters. {delete}</p>\n"
         '<p class="hint">Kept sites keep the demo rules: no scripts, forms or redirects, and they '
@@ -315,15 +315,15 @@ def _keep_card(abuse_email: str, trial_key_minutes: int = 60) -> str:
         '<p><button type="button" id="keep-button">Keep my sites</button></p>\n'
         '<p id="keep-status" class="status" role="status" aria-live="polite"></p>\n'
         '<p id="keep-error" class="error" role="alert"></p>\n'
-        '<div id="keep-result" class="trial-result" hidden>\n'
+        '<div id="keep-result" data-clarity-mask="True" class="trial-result" hidden>\n'
         '<p class="keep-warning"><strong>Save this key now. It won\u2019t be shown again.</strong></p>\n'
         '<label for="keep-key">Your permanent key</label>\n'
         '<div class="copy-row">\n'
-        '<input id="keep-key" type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false">\n'
-        '<button type="button" id="keep-copy" class="secondary">Copy</button>\n'
+        '<input id="keep-key" data-clarity-mask="True" type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false">\n'
+        '<button type="button" id="keep-copy" data-clarity-mask="True" class="secondary">Copy</button>\n'
         "</div>\n"
         '<p class="trial-label">Your sites</p>\n'
-        '<ul id="keep-sites"></ul>\n'
+        '<ul id="keep-sites" data-clarity-mask="True"></ul>\n'
         "<p class=\"hint\">Your free key no longer works; use this one from now on.</p>\n"
         "</div>\n"
         "</section>\n"
@@ -341,14 +341,15 @@ def sites_landing(
     trial_key_minutes: int = 60,
     abuse_email: str = "",
     trial_info: TrialInfo | None = None,
+    analytics: Analytics = NO_ANALYTICS,
 ) -> bytes:
     """The sites server's home page. Built once at app creation. Its only script is
     /home.js, and only when trial keys are on (a Turnstile site key is set)."""
     api = escape(api_base_url.rstrip("/"))
     sites = escape(sites_base_url.rstrip("/"))
     actions = (
-        f'<a class="button" href="{api}/dashboard">Open the dashboard</a>\n'
-        f'<a class="button ghost" href="{api}/">Read the API</a>'
+        f'<a class="button" href="{api}/dashboard" data-track="open_dashboard_click">Open the dashboard</a>\n'
+        f'<a class="button ghost" href="{api}/" data-track="read_api_click">Read the API</a>'
     )
     if turnstile_site_key:
         actions = '<a class="button" href="#try">Try it free</a>\n' + actions.replace('"button"', '"button ghost"', 1)
@@ -366,7 +367,7 @@ def sites_landing(
         + _trial_card(api, turnstile_site_key, trial_key_minutes, trial_info)
         + '<section class="card" aria-labelledby="manage-title">\n'
         '<h2 id="manage-title">Manage your sites</h2>\n'
-        f'<p>Use the <a href="{api}/dashboard">dashboard</a> to publish, update, open and delete your '
+        f'<p>Use the <a href="{api}/dashboard" data-track="open_dashboard_click">dashboard</a> to publish, update, open and delete your '
         "sites.</p>\n"
         '<p class="hint">You sign in there with your API key, and it stays in that browser tab only.</p>\n'
         "</section>\n"
@@ -374,7 +375,9 @@ def sites_landing(
         + (_keep_card(abuse_email, trial_key_minutes) if turnstile_site_key and (trial_info is None or trial_info.keep_enabled) else "")
     )
     scripts = (HOME_SCRIPT,) if turnstile_site_key else ()
-    return render_page("Static websites, published by AI agents", body, "inline", scripts=scripts).encode("utf-8")
+    return render_page(
+        "Static websites, published by AI agents", body, "inline", scripts=scripts, analytics=analytics, footer=True
+    ).encode("utf-8")
 
 
 def _mib(n: int) -> str:
@@ -392,6 +395,7 @@ def api_landing(
     extensions: Iterable[str],
     trial_key_minutes: int | None = None,
     trial_info: TrialInfo | None = None,
+    analytics: Analytics = NO_ANALYTICS,
 ) -> bytes:
     """The API server's home page. Built once at app creation; no JavaScript, no inline styles."""
     api = escape(api_base_url.rstrip("/"))
@@ -432,8 +436,8 @@ def api_landing(
             "Publish a website with one request.",
             "Send your files as JSON over HTTP and get a live link back. Sites are served from "
             f'<a href="{sites}/">{sites}</a>.',
-            '<a class="button" href="/dashboard">Open the dashboard</a>\n'
-            '<a class="button ghost" href="#reference">Read the API</a>',
+            '<a class="button" href="/dashboard" data-track="open_dashboard_click">Open the dashboard</a>\n'
+            '<a class="button ghost" href="#reference" data-track="read_api_click">Read the API</a>',
             _terminal(api, sites),
         )
         + _steps()
@@ -482,11 +486,11 @@ def api_landing(
         + '<section class="section card" aria-labelledby="dashboard-title">\n'
         '<h2 id="dashboard-title">Dashboard</h2>\n'
         "<p>Publish, update, open and delete your sites in the browser.</p>\n"
-        '<p class="actions"><a class="button" href="/dashboard">Open the dashboard</a> '
+        '<p class="actions"><a class="button" href="/dashboard" data-track="open_dashboard_click">Open the dashboard</a> '
         f'<a class="button secondary" href="{sites}/">Go to the sites server</a></p>\n'
         "</section>"
     )
-    return render_page("API", body, "link").encode("utf-8")
+    return render_page("API", body, "link", analytics=analytics, footer=True).encode("utf-8")
 
 
 ICON_KEY = _icon('<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5 19 9M14 9l2 2"/>')
@@ -508,7 +512,7 @@ _SEEDLING = (
 )
 
 
-def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True) -> bytes:
+def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytics: Analytics = NO_ANALYTICS) -> bytes:
     """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline."""
     body = (
         '<section class="hero hero-compact">\n'
@@ -521,12 +525,12 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True) -> bytes
         '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
         'directly; see the <a href="/">API home page</a>.</p></noscript>\n'
         '<section id="signin" aria-labelledby="signin-title">\n'
-        '<form id="signin-form" class="card signin-card" novalidate>\n'
+        '<form id="signin-form" data-clarity-mask="True" class="card signin-card" novalidate>\n'
         f'<span class="tile-icon">{ICON_KEY}</span>\n'
         '<h2 id="signin-title">Sign in</h2>\n'
         "<p>Welcome! Paste your API key. It starts with <code>ap_</code>.</p>\n"
         '<label for="api-key">API key</label>\n'
-        '<input id="api-key" type="password" autocomplete="off" autocapitalize="off" '
+        '<input id="api-key" data-clarity-mask="True" type="password" autocomplete="off" autocapitalize="off" '
         'spellcheck="false" aria-describedby="key-note">\n'
         '<div class="check-row">\n'
         '<input id="remember" type="checkbox" aria-describedby="key-note">\n'
@@ -537,9 +541,9 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True) -> bytes
         '<button type="submit">Sign in</button>\n'
         "</form>\n"
         "</section>\n"
-        '<p id="status" class="status" role="status" aria-live="polite"></p>\n'
-        '<p id="error" class="error" role="alert"></p>\n'
-        '<section id="sites" aria-labelledby="sites-title" hidden>\n'
+        '<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>\n'
+        '<p id="error" data-clarity-mask="True" class="error" role="alert"></p>\n'
+        '<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title" hidden>\n'
         '<div class="toolbar">\n'
         '<h2 id="sites-title" tabindex="-1">Your sites</h2>\n'
         '<button type="button" id="refresh" class="secondary">Refresh</button>\n'
@@ -547,7 +551,7 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True) -> bytes
         "</div>\n"
         # Shown only for a free trial key; opens the sites home page's "Keep your site" card.
         + (
-            '<p id="keep-row" class="status" hidden>This is a free key: it and its sites expire soon. '
+            '<p id="keep-row" data-clarity-mask="True" class="status" hidden>This is a free key: it and its sites expire soon. '
             f'<button type="button" id="keep-sites" data-sites="{escape(sites_base_url.rstrip("/"))}">'
             "Keep my sites</button></p>\n"
             if keep_enabled
@@ -563,12 +567,14 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True) -> bytes
         '<input id="publish-folder" type="file" webkitdirectory multiple>\n'
         '<div id="publish-summary"></div>\n'
         '<button type="button" id="publish-button" disabled>Publish</button>\n'
-        '<p id="publish-result" class="status"></p>\n'
+        '<p id="publish-result" data-clarity-mask="True" class="status"></p>\n'
         "</div>\n"
         f'<p id="empty" class="empty" hidden>{_SEEDLING}<strong>No sites yet.</strong> '
         "<span>Publish a folder above, or send <code>POST /v1/sites</code>; the "
         '<a href="/">API home page</a> shows how.</span></p>\n'
-        '<ul id="site-list" class="site-list" aria-labelledby="sites-title"></ul>\n'
+        '<ul id="site-list" data-clarity-mask="True" class="site-list" aria-labelledby="sites-title"></ul>\n'
         "</section>"
     )
-    return render_page("Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",)).encode("utf-8")
+    return render_page(
+        "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True
+    ).encode("utf-8")

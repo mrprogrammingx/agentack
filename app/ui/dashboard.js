@@ -189,6 +189,15 @@
       }
       els.signin.hidden = true;
       els.sites.hidden = false;
+      // GA4 page event only (Clarity is off here); no key, prefix or count is sent.
+      try {
+        const track = window.apTrack;
+        if (typeof track === "function") {
+          track("dashboard_sign_in");
+        }
+      } catch (err) {
+        // ignore
+      }
       if (els.keepRow) {
         els.keepRow.hidden = candidate.indexOf("ap_trial_") !== 0;
       }

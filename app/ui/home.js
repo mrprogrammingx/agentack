@@ -39,6 +39,33 @@
   let busy = false;
   let countdownTick = null;
 
+  // Analytics (only when /static/analytics.js is on the page): fixed event names and
+  // fixed reasons only. Fire-and-forget; it never delays or blocks anything.
+  function track(name, reason) {
+    try {
+      const send = window.apTrack;
+      if (typeof send === "function") {
+        send(name, reason ? { reason: reason } : {});
+      }
+    } catch (err) {
+      // ignore
+    }
+  }
+
+  function errorReason(status, body, invalid) {
+    const code = body && body.error && body.error.code;
+    if (status === 429) {
+      return "rate_limited";
+    }
+    if (code === "bot_check_failed") {
+      return "bot_check_failed";
+    }
+    if (invalid && (status === 400 || status === 401 || status === 409 || status === 422)) {
+      return "invalid";
+    }
+    return "other";
+  }
+
   function say(text) {
     els.status.textContent = text;
   }
@@ -149,7 +176,7 @@
         referrerPolicy: "no-referrer",
       });
     } catch (err) {
-      return { error: "Could not reach the API. Check your connection and try again." };
+      return { error: "Could not reach the API. Check your connection and try again.", reason: "other" };
     }
     let body = null;
     try {
@@ -164,7 +191,7 @@
       !KEY_FORMAT.test(body.key) ||
       typeof body.ttl_seconds !== "number"
     ) {
-      return { error: friendlyError(response.status, body) };
+      return { error: friendlyError(response.status, body), reason: errorReason(response.status, body, false) };
     }
     return { key: body };
   }
@@ -174,6 +201,7 @@
       return;
     }
     busy = true;
+    track("trial_key_click");
     els.button.disabled = true;
     els.error.textContent = "";
     say("Checking that you are not a bot…");
@@ -184,11 +212,14 @@
       say("Making your key…");
       const outcome = await requestKey(token);
       if (outcome.error) {
+        track("trial_key_error", outcome.reason);
         fail(outcome.error);
       } else {
+        track("trial_key_created");
         show(outcome.key);
       }
     } catch (err) {
+      track("trial_key_error", "bot_check_failed");
       fail("The bot check could not finish. Reload the page and try again; an ad blocker can also stop it.");
     } finally {
       if (turnstile) {
@@ -292,14 +323,17 @@
       return;
     }
     keep.error.textContent = "";
+    track("keep_submit");
     const trialKey = keep.trial.value.trim();
     const email = keep.email.value.trim();
     if (!TRIAL_FORMAT.test(trialKey)) {
+      track("keep_error", "invalid");
       keepFail("Paste the free key you got above. It starts with ap_trial_.");
       keep.trial.focus();
       return;
     }
     if (!email || email.indexOf("@") < 1) {
+      track("keep_error", "invalid");
       keepFail("Enter your email address.");
       keep.email.focus();
       return;
@@ -324,6 +358,7 @@
           referrerPolicy: "no-referrer",
         });
       } catch (err) {
+        track("keep_error", "other");
         keepFail("Could not reach the API. Check your connection and try again.");
         return;
       }
@@ -334,11 +369,14 @@
         body = null;
       }
       if (response.status !== 201 || !body || typeof body.key !== "string" || !KEPT_FORMAT.test(body.key)) {
+        track("keep_error", errorReason(response.status, body, true));
         keepFail(friendlyError(response.status, body));
         return;
       }
+      track("keep_success");
       showKept(body);
     } catch (err) {
+      track("keep_error", "bot_check_failed");
       keepFail("The bot check could not finish. Reload the page and try again; an ad blocker can also stop it.");
     } finally {
       if (turnstile) {

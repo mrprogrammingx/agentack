@@ -130,6 +130,9 @@ support can tell them apart.
 | `PURGE_INTERVAL_SECONDS` | purger | 300 | How often expired trial sites are deleted. |
 | `ADMIN_PASSWORD` | API | empty | Turns on the read-only `/admin` stats page; at least 16 characters. Empty: `/admin` is a 404. A secret: only in `.env`. |
 | `AGENTPAGES_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
+| `AGENTPAGES_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
+| `AGENTPAGES_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
+| `AGENTPAGES_PRIVACY_URL` | both | empty | Footer "Privacy" link on the two home pages. Empty: no link. |
 
 Compose passes the secret and the salt to the API only; the sites server gets the public
 site key and the TTL. Set them in `.env` (or the server's `.env`, see
@@ -342,6 +345,19 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 The API server serves these HTML routes: `/`, `/dashboard`, `/ui.css`, `/dashboard.js`,
 and `/admin` when it's turned on. Everything else on it, `/v1` included, stays JSON as
 before.
+
+**Analytics.** Set `AGENTPAGES_GA_ID` (and optionally `AGENTPAGES_CLARITY_ID`) to load
+Google Analytics 4 and Microsoft Clarity from one same-origin file, `/static/analytics.js`,
+which reads the ids from data attributes on its own `<script>` tag. It runs on the sites
+home page and the API home page (GA4 + Clarity) and on `/dashboard` (GA4 page views only:
+`<body data-analytics="ga-only">`); never on users' sites under `/s/`, their error pages or
+the expired page, whose sandbox CSP is unchanged. Only those three pages' CSPs gain the
+analytics hosts; there is no inline script. Every element that shows or takes an API key or
+an email carries `data-clarity-mask="True"`. Events are fixed names with fixed reasons only
+(`trial_key_click`, `trial_key_created`, `trial_key_error`, `keep_submit`, `keep_success`,
+`keep_error`, `read_api_click`, `open_dashboard_click`, `dashboard_sign_in`); no key, email,
+slug or URL is ever sent. Nothing loads on `localhost`. Set `AGENTPAGES_PRIVACY_URL` to the
+policy that discloses it.
 
 **Admin page.** Set `ADMIN_PASSWORD` (at least 16 characters; try
 `openssl rand -base64 24`) to get `/admin`: the numbers of `agentpages trial-stats`

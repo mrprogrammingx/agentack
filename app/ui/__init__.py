@@ -7,6 +7,7 @@ read from disk once, at import; nothing is read per request.
 from __future__ import annotations
 
 import html
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
@@ -16,6 +17,65 @@ UI_CSS: str = (_HERE / "ui.css").read_text(encoding="utf-8")
 UI_CSS_BYTES: bytes = UI_CSS.encode("utf-8")
 DASHBOARD_JS_BYTES: bytes = (_HERE / "dashboard.js").read_bytes()
 HOME_JS_BYTES: bytes = (_HERE / "home.js").read_bytes()
+ANALYTICS_JS_BYTES: bytes = (_HERE / "analytics.js").read_bytes()
+ANALYTICS_SCRIPT = "/static/analytics.js"
+
+
+@dataclass(frozen=True)
+class Analytics:
+    """What a page tells /static/analytics.js. Empty ga_id: no analytics at all.
+    ga_only (the dashboard): GA4 page views only, never Clarity."""
+
+    ga_id: str = ""
+    clarity_id: str = ""
+    privacy_url: str = ""
+
+    @classmethod
+    def from_settings(cls, settings) -> Analytics:
+        return cls(settings.ga_id, settings.clarity_id, settings.privacy_url)
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.ga_id)
+
+    def script_tag(self, ga_only: bool = False) -> str:
+        if not self.ga_id:
+            return ""
+        attrs = f' data-ga-id="{html.escape(self.ga_id)}"'
+        if self.clarity_id and not ga_only:
+            attrs += f' data-clarity-id="{html.escape(self.clarity_id)}"'
+        return f'<script src="{ANALYTICS_SCRIPT}"{attrs} defer></script>\n'
+
+    def footer(self) -> str:
+        if not self.privacy_url:
+            return ""
+        return f'<footer class="site-footer"><a href="{html.escape(self.privacy_url)}">Privacy</a></footer>\n'
+
+
+NO_ANALYTICS = Analytics()
+
+# CSP sources the analytics pages add. Users' sites (/s/...) never get any of these.
+GA_SCRIPT_SRC = ("https://www.googletagmanager.com",)
+GA_CONNECT_SRC = (
+    "https://www.googletagmanager.com",
+    "https://*.google-analytics.com",
+    "https://*.google.com",
+)
+GA_IMG_SRC = ("https://www.googletagmanager.com", "https://*.google-analytics.com")
+CLARITY_SRC = ("https://*.clarity.ms", "https://c.bing.com")
+
+
+def analytics_sources(analytics: Analytics, ga_only: bool = False) -> dict[str, str]:
+    """Extra CSP sources per directive (script-src, connect-src, img-src) as
+    " host host" strings; empty strings when analytics is off."""
+    if not analytics.enabled:
+        return {"script-src": "", "connect-src": "", "img-src": ""}
+    clarity = CLARITY_SRC if analytics.clarity_id and not ga_only else ()
+    return {
+        "script-src": "".join(" " + h for h in GA_SCRIPT_SRC + clarity),
+        "connect-src": "".join(" " + h for h in GA_CONNECT_SRC + clarity),
+        "img-src": "".join(" " + h for h in GA_IMG_SRC + clarity),
+    }
 
 # The logo mark: a rounded square with a chevron. Colours come from the page's CSS
 # variables (.logo-bg / .logo-fg), so it follows light and dark mode; the stylesheet
@@ -49,13 +109,17 @@ def render_page(
     noindex: bool = False,
     scripts: tuple[str, ...] = (),
     home_href: str = "/",
+    analytics: Analytics = NO_ANALYTICS,
+    ga_only: bool = False,
+    footer: bool = False,
 ) -> str:
     """Return a complete HTML document.
 
     title is escaped here; body_html is trusted markup (callers escape what they put in).
     css_mode "inline" embeds the stylesheet in <style> (sites server); "link" points at
     /ui.css (API server, whose CSP forbids inline styles). scripts are same-origin paths,
-    loaded with <script src defer>.
+    loaded with <script src defer>. analytics adds /static/analytics.js at the end of
+    <body> (ga_only: GA4 without Clarity); footer adds the Privacy link when one is set.
     """
     if css_mode not in CSS_MODES:
         raise ValueError(f"css_mode must be one of {CSS_MODES}, not {css_mode!r}")
@@ -80,11 +144,13 @@ def render_page(
         "<!doctype html>\n"
         '<html lang="en">\n'
         "<head>\n" + "\n".join(head) + "\n</head>\n"
-        "<body>\n"
-        '<header class="site-header">'
+        + ('<body data-analytics="ga-only">\n' if ga_only and analytics.enabled else "<body>\n")
+        + '<header class="site-header">'
         f'<a class="brand" href="{html.escape(home_href)}">{LOGO_SVG}<span>AgentPages</span></a>'
         "</header>\n"
         f"<main>\n{body_html}\n</main>\n"
-        "</body>\n"
+        + (analytics.footer() if footer else "")
+        + analytics.script_tag(ga_only)
+        + "</body>\n"
         "</html>\n"
     )

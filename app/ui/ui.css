@@ -127,7 +127,8 @@ body {
 }
 
 .site-header,
-main {
+main,
+.site-footer {
   max-width: 72rem;
   margin: 0 auto;
   padding-left: var(--gutter);
@@ -141,6 +142,16 @@ main {
 
 main {
   padding-bottom: 4rem;
+}
+
+.site-footer {
+  padding-bottom: 2rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.site-footer a {
+  color: var(--muted);
 }
 
 .brand {

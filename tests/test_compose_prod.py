@@ -211,11 +211,15 @@ def test_prod_env_example_has_placeholders_only():
         "AGENTPAGES_CONTACT_EMAIL",
         "AGENTPAGES_CLIENT_IP_HEADER",
         "ADMIN_PASSWORD",
+        "AGENTPAGES_GA_ID",
+        "AGENTPAGES_CLARITY_ID",
+        "AGENTPAGES_PRIVACY_URL",
     ]
     # Trial keys are optional: their secrets are left empty here, never filled in.
     assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == env["ADMIN_PASSWORD"] == ""
     assert (env["TRIAL_KEY_TTL_MINUTES"], env["TRIAL_KEYS_PER_IP_PER_DAY"], env["PURGE_INTERVAL_SECONDS"]) == ("60", "3", "300")
     assert env["AGENTPAGES_CLIENT_IP_HEADER"] == "CF-Connecting-IP"
+    assert env["AGENTPAGES_GA_ID"] == env["AGENTPAGES_CLARITY_ID"] == env["AGENTPAGES_PRIVACY_URL"] == ""
     assert env["COMPOSE_FILE"] == "docker-compose.yml:deploy/docker-compose.prod.yml"
     for path in env["COMPOSE_FILE"].split(":"):
         assert (ROOT / path).is_file(), path

@@ -54,7 +54,7 @@ def directives(csp: str) -> dict[str, str]:
 
 def test_trial_csp_blocks_everything_but_the_banner_script():
     d = {k: v.strip() for k, v in directives(TRIAL_CSP).items()}
-    assert d["sandbox"] == "allow-scripts allow-popups"  # no allow-forms
+    assert d["sandbox"] == "allow-scripts allow-popups allow-popups-to-escape-sandbox"  # no allow-forms
     assert d["script-src"] == f"'{banner.SCRIPT_HASH}'"
     for name in ("form-action", "connect-src", "object-src", "base-uri", "frame-src", "worker-src", "manifest-src",
                  "frame-ancestors", "default-src", "child-src"):

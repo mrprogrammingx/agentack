@@ -46,7 +46,7 @@ from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXP
 logger = logging.getLogger("agentpages.sites")
 
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups",
+    "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-cache",

@@ -83,7 +83,7 @@ def trial_csp() -> str:
     forms, fetches, frames, workers or plugins, and no embedding. Static content (images,
     CSS including inline styles, fonts, media) may come from the site or any https URL."""
     return (
-        "sandbox allow-scripts allow-popups; "
+        "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; "
         "default-src 'none'; "
         f"script-src '{SCRIPT_HASH}'; "
         "style-src 'self' 'unsafe-inline' https:; "

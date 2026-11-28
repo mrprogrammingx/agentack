@@ -200,7 +200,7 @@ def test_users_sites_never_get_analytics(api_on, sites_on, sites_off, make_key, 
     trial = trial_key(api_on)
     trial_site = create_site(api_on, trial, **{"index.html": PAGE})
     sandbox = SECURITY_HEADERS["Content-Security-Policy"]
-    assert sandbox == "sandbox allow-scripts allow-forms allow-popups"
+    assert sandbox == "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
 
     for app in (sites_on, sites_off):
         for rel in ("", "index.html", "a.css", "a.js", "a.json", "a.txt"):

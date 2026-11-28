@@ -14,7 +14,7 @@ from urllib.parse import unquote
 from app import cli
 
 SECURITY_HEADERS = {
-    "content-security-policy": "sandbox allow-scripts allow-forms allow-popups",
+    "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox",
     "x-content-type-options": "nosniff",
     "referrer-policy": "no-referrer",
     "cache-control": "no-cache",

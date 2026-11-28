@@ -379,7 +379,7 @@ name. Percent-encoded traversal is the sites server's problem (see below).
   or slug) and carries `<meta name="robots" content="noindex">`. Unexpected errors get a
   static HTML 500 page.
 - Every response, including `/healthz`, redirects, 404s and 405s, carries:
-  - `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`
+  - `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox`
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
   - `Cache-Control: no-cache`. The browser revalidates on every load, so a PUT shows up

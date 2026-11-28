@@ -94,6 +94,8 @@ TRIAL_ENV = {
     "AGENTPAGES_KEEP_ENABLED": ({"api", "sites"}, "true"),
     "AGENTPAGES_CONTACT_EMAIL": ({"api", "sites"}, ""),
     "ADMIN_PASSWORD": ({"api"}, ""),
+    "AGENTPAGES_INTERNAL_SECRET": ({"api"}, ""),
+    "AGENTPAGES_INTERNAL_PORT": ({"api"}, "8002"),
 }
 
 
@@ -138,3 +140,11 @@ def test_analytics_settings_reach_api_and_sites_empty_by_default():
         for name in ("AGENTPAGES_GA_ID", "AGENTPAGES_CLARITY_ID", "AGENTPAGES_PRIVACY_URL"):
             assert env[name] == "${" + name + ":-}"
         assert env["AGENTPAGES_INDEX_USER_SITES"] == "${AGENTPAGES_INDEX_USER_SITES:-false}"
+
+
+def test_api_runs_the_launcher_and_never_publishes_the_internal_port():
+    api = _service("api")
+    assert any('"python", "-m", "app.api.serve"' in yaml_code(line) for line in api)
+    ports = [yaml_code(line).strip() for line in yaml_block(api, "ports", 4) if yaml_code(line).strip()]
+    assert ports == ['- "127.0.0.1:${AGENTPAGES_API_PORT:-8000}:8000"']
+    assert not any("8002" in yaml_code(line) or "INTERNAL_PORT}" in yaml_code(line) for line in yaml_block(api, "ports", 4))

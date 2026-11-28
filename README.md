@@ -134,6 +134,8 @@ support can tell them apart.
 | `AGENTPAGES_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
 | `AGENTPAGES_PRIVACY_URL` | both | empty | Footer "Privacy" link on the two home pages. Empty: no link. |
 | `AGENTPAGES_MCP_URL` | API | empty | The hosted [agentpages-mcp](https://github.com/mrprogrammingx/agentpages-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
+| `AGENTPAGES_INTERNAL_SECRET` | API | empty | Bearer secret for the internal key endpoint agentpages-mcp calls, at least 32 characters (`openssl rand -hex 32`). Empty: the internal app does not start. **Secret.** See "Internal key endpoint". |
+| `AGENTPAGES_INTERNAL_PORT` | API | 8002 | Port of the internal app inside the api container. Never published, never in the tunnel. |
 
 Compose passes the secret and the salt to the API only; the sites server gets the public
 site key and the TTL. Set them in `.env` (or the server's `.env`, see
@@ -433,6 +435,37 @@ two ways:
   `AGENTPAGES_API_KEY` in the environment.
 
 Any MCP client can also publish with the HTTP or fetch tool it already has.
+
+### Internal key endpoint
+
+Chat apps (claude.ai, ChatGPT, the Gemini app) connect to the hosted agentpages-mcp with
+OAuth: the user signs in there with an email magic link. Once agentpages-mcp has verified
+the email, it asks AgentPages for that email's key:
+
+```
+POST /internal/v1/accounts/key
+Authorization: Bearer <AGENTPAGES_INTERNAL_SECRET>
+{"email": "someone@example.org"}
+```
+
+- No key has this email: a new **kept** key (never expires, every trial restriction, as
+  after "Keep it") with the email. `201`.
+- An unrevoked kept or standard key has this email (from "Keep it", an earlier sign-in, or
+  `upgrade-key`): AgentPages can't return a key (it stores only hashes), so it **rotates**
+  it. A new key of the same kind takes over the sites, the name, the keep record and the
+  counters (so the trial update limit can't be reset by signing in again), and the old key
+  is revoked and loses the email. `200`. This is also how "Keep it" sites join the account.
+- The email's only key was revoked by the operator: `403 key_revoked`. More than one
+  unrevoked key has it: `409 email_ambiguous`. A malformed email: `422 invalid_email`.
+- The reply is `{"key", "kind", "sites"}` with `Cache-Control: no-store`. Every call stamps
+  `keys.email_verified_at`. Neither the key nor the email is ever logged.
+
+It is **not** on the public API. The tunnel sends the whole API hostname to `api:8000`, so
+the endpoint lives on a separate small app that `python -m app.api.serve` (the api
+container's command) runs on `AGENTPAGES_INTERNAL_PORT` (8002) next to the public one.
+That port is never published and never in the tunnel: only containers on `agentpages_net`
+reach it, as `http://api:8002`. Every call also needs the bearer secret, compared in
+constant time; without `AGENTPAGES_INTERNAL_SECRET` the internal app does not start.
 
 ## Try the sample site
 

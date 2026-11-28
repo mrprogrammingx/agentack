@@ -42,7 +42,8 @@ KEYS_DDL = """CREATE TABLE IF NOT EXISTS {name} (
     purged_at        TEXT,
     update_count     INTEGER NOT NULL DEFAULT 0,
     email            TEXT,
-    kept_at          TEXT
+    kept_at          TEXT,
+    email_verified_at TEXT
 )"""
 SITES_DDL = """CREATE TABLE IF NOT EXISTS {name} (
     id          TEXT PRIMARY KEY,
@@ -55,7 +56,7 @@ SITES_DDL = """CREATE TABLE IF NOT EXISTS {name} (
 )"""
 KEYS_COLUMNS = (
     "id", "name", "key_hash", "created_at", "revoked_at", "kind", "expires_at", "created_ip_hash",
-    "publish_count", "purged_at", "update_count", "email", "kept_at",
+    "publish_count", "purged_at", "update_count", "email", "kept_at", "email_verified_at",
 )
 SITES_COLUMNS = ("id", "slug", "key_id", "version", "created_at", "updated_at", "key_kind")
 
@@ -81,6 +82,7 @@ _ADDED_COLUMNS = (
     ("keys", "update_count", "INTEGER NOT NULL DEFAULT 0"),
     ("keys", "email", "TEXT"),
     ("keys", "kept_at", "TEXT"),
+    ("keys", "email_verified_at", "TEXT"),
     ("sites", "key_kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial', 'kept'))"),
 )
 # Indexes on added columns, created once the columns surely exist.
@@ -282,6 +284,42 @@ def keep_trial_key(
     conn.execute("UPDATE sites SET key_id = ?, key_kind = 'kept' WHERE key_id = ?", (new_id, trial_id))
     revoke_key(conn, trial_id, now)
     return new_id, slugs
+
+
+def active_keys_with_email(conn: sqlite3.Connection, email: str) -> list[sqlite3.Row]:
+    """Unrevoked keys with this email (kept, or standard after upgrade-key)."""
+    return conn.execute(
+        "SELECT id, kind FROM keys WHERE email = ? AND revoked_at IS NULL ORDER BY id", (email,)
+    ).fetchall()
+
+
+def create_account_key(conn: sqlite3.Connection, key_hash: str, email: str, now: str) -> int:
+    """Inside the caller's write lock: a new kept key for a verified email, with no sites."""
+    key_id = create_key(conn, "account", key_hash, now, kind=KIND_KEPT)
+    conn.execute("UPDATE keys SET email = ?, email_verified_at = ? WHERE id = ?", (email, now, key_id))
+    return key_id
+
+
+def rotate_account_key(conn: sqlite3.Connection, old_id: int, key_hash: str, now: str) -> tuple[int, str, list[str]]:
+    """Inside the caller's write lock: a new key of the same kind replaces old_id. It takes
+    over the name, the email, the keep record and the counters (so the trial update limit
+    can't be reset by signing in again), and every site; the old key is revoked and loses
+    its email. Returns (new key id, kind, slugs)."""
+    old = conn.execute(
+        "SELECT name, kind, created_ip_hash, publish_count, update_count, email, kept_at FROM keys WHERE id = ?",
+        (old_id,),
+    ).fetchone()
+    new_id = create_key(conn, old["name"], key_hash, now, kind=old["kind"], created_ip_hash=old["created_ip_hash"])
+    conn.execute(
+        "UPDATE keys SET email = ?, kept_at = ?, email_verified_at = ?, publish_count = ?, update_count = ?"
+        " WHERE id = ?",
+        (old["email"], old["kept_at"], now, old["publish_count"], old["update_count"], new_id),
+    )
+    slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at, id", (old_id,))]
+    conn.execute("UPDATE sites SET key_id = ? WHERE key_id = ?", (new_id, old_id))
+    revoke_key(conn, old_id, now)
+    conn.execute("UPDATE keys SET email = NULL, kept_at = NULL WHERE id = ?", (old_id,))
+    return new_id, old["kind"], slugs
 
 
 def record_update(conn: sqlite3.Connection, key_id: int) -> None:

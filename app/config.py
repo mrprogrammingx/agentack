@@ -66,6 +66,9 @@ class Settings:
     # every user site is sent with X-Robots-Tag: noindex, so people's sites never rank
     # under the AgentPages name. Trial and kept sites are always noindex, nofollow.
     index_user_sites: bool = False
+    # The hosted agentpages-mcp endpoint (Streamable HTTP), e.g. https://mcp.example.com/mcp.
+    # Shown on the home page, /docs and llms.txt. Empty (default): those pages don't mention it.
+    mcp_url: str = ""
 
 
 def _env(name: str, default: str) -> str:
@@ -146,6 +149,7 @@ def load_settings() -> Settings:
         clarity_id=_env_match("AGENTPAGES_CLARITY_ID", _CLARITY_ID_RE, "a Clarity project id (lowercase letters and digits)"),
         privacy_url=_env_url("AGENTPAGES_PRIVACY_URL"),
         index_user_sites=_env_bool("AGENTPAGES_INDEX_USER_SITES", False),
+        mcp_url=_env_url("AGENTPAGES_MCP_URL"),
     )
 
 

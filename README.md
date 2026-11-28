@@ -133,6 +133,7 @@ support can tell them apart.
 | `AGENTPAGES_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
 | `AGENTPAGES_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
 | `AGENTPAGES_PRIVACY_URL` | both | empty | Footer "Privacy" link on the two home pages. Empty: no link. |
+| `AGENTPAGES_MCP_URL` | API | empty | The hosted [agentpages-mcp](https://github.com/mrprogrammingx/agentpages-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
 
 Compose passes the secret and the salt to the API only; the sites server gets the public
 site key and the TTL. Set them in `.env` (or the server's `.env`, see
@@ -412,6 +413,26 @@ checks the limits in the browser for fast feedback, and lets the server decide.
 
 Plain http is fine on localhost only. Anywhere else, serve the API over https: the key
 travels in a header, and the clipboard API and password managers behave better there.
+
+## MCP server
+
+[agentpages-mcp](https://github.com/mrprogrammingx/agentpages-mcp) is a separate MCP server
+that gives an AI assistant one tool, `create_website`, which calls `POST /v1/sites`. It runs
+two ways:
+
+- **Hosted** (Streamable HTTP): users add it by URL with their own key as a Bearer header.
+  It runs next to this deployment on `agentpages_net` and calls `api:8000`; see its
+  `docs/DEPLOY.md`. Set `AGENTPAGES_MCP_URL` to its public URL to show it on the home page,
+  `/docs` and `llms.txt`.
+
+  ```bash
+  claude mcp add --transport http agentpages https://mcp.example.com/mcp --header "Authorization: Bearer ap_..."
+  ```
+
+- **Local** (stdio): `uv run agentpages-mcp` with `AGENTPAGES_API_URL` and
+  `AGENTPAGES_API_KEY` in the environment.
+
+Any MCP client can also publish with the HTTP or fetch tool it already has.
 
 ## Try the sample site
 

@@ -85,7 +85,14 @@ def llms_txt(facts: ProductFacts) -> str:
         "sending its files as JSON in one HTTP request and gets a live URL back.\n\n"
         f"- Base URL: {facts.api}\n"
         "- Auth: `Authorization: Bearer <API key>` (keys start with `ap_`)\n"
-        f"- Sites are served at {facts.sites}/s/<slug>/\n\n"
+        f"- Sites are served at {facts.sites}/s/<slug>/\n"
+        + (
+            f"- MCP server (Streamable HTTP): {facts.mcp_url} with the same `Authorization: Bearer` key; "
+            "one tool, `create_website`\n"
+            if facts.mcp_url
+            else ""
+        )
+        + "\n"
         "## Key endpoints\n\n" + _endpoints(facts) + "\n"
         "## Example\n\n" + _curl(facts) + "\n"
         "## Docs\n\n"

@@ -216,6 +216,8 @@ def test_prod_env_example_has_placeholders_only():
         "AGENTPAGES_PRIVACY_URL",
         "AGENTPAGES_INDEX_USER_SITES",
         "AGENTPAGES_MCP_URL",
+        "AGENTPAGES_INTERNAL_SECRET",
+        "AGENTPAGES_INTERNAL_PORT",
     ]
     # Trial keys are optional: their secrets are left empty here, never filled in.
     assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == env["ADMIN_PASSWORD"] == ""
@@ -223,6 +225,8 @@ def test_prod_env_example_has_placeholders_only():
     assert env["AGENTPAGES_CLIENT_IP_HEADER"] == "CF-Connecting-IP"
     assert env["AGENTPAGES_GA_ID"] == env["AGENTPAGES_CLARITY_ID"] == env["AGENTPAGES_PRIVACY_URL"] == ""
     assert env["AGENTPAGES_MCP_URL"] == ""  # optional; the real hostname is set only on the server
+    # A secret, generated on the server; never filled in here.
+    assert env["AGENTPAGES_INTERNAL_SECRET"] == "" and env["AGENTPAGES_INTERNAL_PORT"] == "8002"
     assert env["COMPOSE_FILE"] == "docker-compose.yml:deploy/docker-compose.prod.yml"
     for path in env["COMPOSE_FILE"].split(":"):
         assert (ROOT / path).is_file(), path

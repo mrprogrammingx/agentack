@@ -600,6 +600,34 @@ forms, file types, limits, noindex) from a kept key and its sites: only after yo
 checked who the person is. `delete-key` removes a key, all its sites and its email, for a
 deletion request.
 
+### Internal key endpoint (sign-in from agentpages-mcp)
+
+The hosted agentpages-mcp signs people in with an email magic link and then calls
+`http://api:8002/internal/v1/accounts/key` on `agentpages_net` (README, "Internal key
+endpoint"). Port 8002 is never published and never added to the tunnel. To turn it on,
+first ship a version that has it (step j), then, VPS:
+
+```sh
+cd /opt/agentpages
+openssl rand -hex 32
+nano .env
+docker compose up -d --wait
+awk -F= '$1 == "AGENTPAGES_INTERNAL_SECRET" { print $1, length($2) }' .env
+docker compose logs --tail 20 api | grep -E 'internal key endpoint'
+```
+
+A `.env` made from an older `deploy/prod.env.example` lacks the lines: copy the block
+that starts at `# The internal key endpoint` from it. Put the generated value in
+`AGENTPAGES_INTERNAL_SECRET` (and the same value in agentpages-mcp's `.env`, its
+`docs/DEPLOY.md`). Expected: api recreated and Healthy, `AGENTPAGES_INTERNAL_SECRET 64`,
+then `internal key endpoint on port 8002`. Check that nothing new listens on the host:
+`ss -ltn` is unchanged, and `docker compose ps` shows no `->` for api.
+
+Each sign-in for an email that already has a key rotates it: the old key stops working
+and its sites move to the new one. `list-kept` shows account keys like kept ones. To turn
+the endpoint off, empty the secret and run `docker compose up -d --wait`; agentpages-mcp
+sign-ins then fail at the last step, while raw keys keep working.
+
 To see how trial keys are used (counts only), VPS:
 
 ```sh

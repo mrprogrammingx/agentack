@@ -32,7 +32,10 @@ def test_home_shows_the_url_and_the_claude_code_command(mcp_api):
 def test_docs_has_an_mcp_section(mcp_api):
     text = mcp_api.get("/docs").text
     assert '<h2 id="mcp-title">MCP server</h2>' in text
-    assert "create_website" in text and "&quot;httpUrl&quot;: &quot;" + MCP in text
+    assert "create_website" in text
+    # Cursor and most clients read "url"; Gemini CLI reads "httpUrl". Both snippets are shown.
+    assert "&quot;url&quot;: &quot;" + MCP in text
+    assert "&quot;httpUrl&quot;: &quot;" + MCP in text
 
 
 def test_faq_and_llms_txt_name_the_url(mcp_api):

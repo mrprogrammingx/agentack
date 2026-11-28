@@ -398,10 +398,14 @@ def _mcp_docs_section(mcp_url: str) -> str:
     if not mcp_url:
         return ""
     mcp = escape(mcp_url)
-    config = escape(
-        '{"mcpServers": {"agentpages": {"httpUrl": "' + mcp_url + '", '
-        '"headers": {"Authorization": "Bearer ap_…"}}}}'
-    )
+
+    def config(url_key: str) -> str:
+        # Gemini CLI names a Streamable HTTP server's URL "httpUrl"; Cursor and most others use "url".
+        return escape(
+            '{"mcpServers": {"agentpages": {"' + url_key + '": "' + mcp_url + '", '
+            '"headers": {"Authorization": "Bearer ap_…"}}}}'
+        )
+
     return (
         '<section class="section" aria-labelledby="mcp-title">\n'
         '<h2 id="mcp-title">MCP server</h2>\n'
@@ -411,8 +415,10 @@ def _mcp_docs_section(mcp_url: str) -> str:
         "the server keeps no key of its own.</p>\n"
         "<p>Claude Code:</p>\n"
         f"<pre><code>{escape(mcp_add_command(mcp_url))}</code></pre>\n"
-        "<p>Gemini CLI, Cursor and other clients that take a URL and headers:</p>\n"
-        f"<pre><code>{config}</code></pre>\n"
+        "<p>Cursor and other clients that take a URL and headers (<code>mcp.json</code>):</p>\n"
+        f"<pre><code>{config('url')}</code></pre>\n"
+        "<p>Gemini CLI (<code>settings.json</code>):</p>\n"
+        f"<pre><code>{config('httpUrl')}</code></pre>\n"
         "</section>\n"
     )
 

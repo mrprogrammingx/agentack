@@ -9,6 +9,7 @@ import re
 import threading
 from contextlib import closing
 from dataclasses import replace
+from datetime import datetime
 
 import pytest
 from helpers import asgi_get, auth, create_site, error_code, run_cli, site_payload
@@ -282,7 +283,15 @@ def test_list_kept_and_delete_key(trial_api, sites_app, data_dir):
     assert run_cli("delete-key", "999", "--yes")[0] == 1
 
 
-def test_stats_count_keeps(trial_api):
+def test_stats_count_keeps(trial_api, clock, monkeypatch):
+    # trial-stats reads the wall clock; pin it to the test clock, or the 24-hour and 7-day
+    # windows depend on how long ago START was.
+    class _ClockDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.now if tz is None else clock.now.astimezone(tz)
+
+    monkeypatch.setattr("app.cli.datetime", _ClockDatetime)
     for i in range(3):
         trial = trial_key(trial_api, ip=f"198.51.100.{i}")
         create_site(trial_api, trial)
@@ -296,6 +305,13 @@ def test_stats_count_keeps(trial_api):
     assert "rejected_invalid_email" not in stats  # upload rejections stay separate
     text = run_cli("trial-stats")[1]
     assert "s0@example.org" not in text and "Trials kept (Keep it)" in text
+
+    clock.advance(days=2)
+    stats = json.loads(run_cli("trial-stats", "--json")[1])
+    assert (stats["keeps"], stats["keeps_24h"], stats["keeps_7d"]) == (2, 0, 2)
+    clock.advance(days=6)
+    stats = json.loads(run_cli("trial-stats", "--json")[1])
+    assert (stats["keeps"], stats["keeps_24h"], stats["keeps_7d"]) == (2, 0, 0)
 
 
 # Schema

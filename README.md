@@ -517,7 +517,7 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 | Threat | Mitigation |
 |---|---|
 | Path traversal and symlinks | Strict path rules on upload and serving; resolved paths must stay in the site folder; symlinks are never followed. |
-| Uploaded JS attacking the API or other sites | Separate origin; `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups` gives every page an opaque origin; no cookies anywhere. |
+| Uploaded JS attacking the API or other sites | Separate origin; `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox` gives every page an opaque origin; no cookies anywhere. |
 | MIME sniffing | Content-Type from an extension allowlist, plus `X-Content-Type-Options: nosniff`. |
 | Cross-tenant access, id enumeration | Every query filters by key; another key's site is a byte-identical 404; random UUIDv4 ids and 80-bit slugs. |
 | Oversized uploads, zip bombs | JSON uploads only; streamed byte count; per-file and per-site limits; file count checked first. |

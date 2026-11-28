@@ -33,9 +33,13 @@ def test_docs_has_an_mcp_section(mcp_api):
     text = mcp_api.get("/docs").text
     assert '<h2 id="mcp-title">MCP server</h2>' in text
     assert "create_website" in text
-    # Cursor and most clients read "url"; Gemini CLI reads "httpUrl". Both snippets are shown.
+    # Cursor reads "url"; Gemini CLI reads "httpUrl". Each snippet names only its own client.
     assert "&quot;url&quot;: &quot;" + MCP in text
     assert "&quot;httpUrl&quot;: &quot;" + MCP in text
+    assert "<p>Cursor (<code>~/.cursor/mcp.json</code>):</p>" in text
+    assert "<p>Gemini CLI (<code>~/.gemini/settings.json</code>):</p>" in text
+    assert "other clients that take a URL" not in text
+    assert 'href="https://github.com/mrprogrammingx/agentpages-mcp#connecting-to-a-hosted-server"' in text
 
 
 def test_faq_and_llms_txt_name_the_url(mcp_api):

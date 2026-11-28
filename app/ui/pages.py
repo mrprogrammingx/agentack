@@ -388,6 +388,10 @@ def _mib(n: int) -> str:
     return f"{n // (1024 * 1024)} MiB" if n % (1024 * 1024) == 0 else f"{n:,} bytes"
 
 
+# Per-client configs for the hosted MCP server, kept in the agentpages-mcp README.
+MCP_CLIENTS_URL = "https://github.com/mrprogrammingx/agentpages-mcp#connecting-to-a-hosted-server"
+
+
 def mcp_add_command(mcp_url: str) -> str:
     """The one-line Claude Code command that adds the hosted MCP server (plain text)."""
     return f'claude mcp add --transport http agentpages {mcp_url} --header "Authorization: Bearer ap_…"'
@@ -400,7 +404,9 @@ def _mcp_docs_section(mcp_url: str) -> str:
     mcp = escape(mcp_url)
 
     def config(url_key: str) -> str:
-        # Gemini CLI names a Streamable HTTP server's URL "httpUrl"; Cursor and most others use "url".
+        # Gemini CLI names a Streamable HTTP server's URL "httpUrl"; Cursor names it "url".
+        # Other clients differ again (VS Code: "servers" + "type": "http"), so each snippet is
+        # labelled with the one client it is for.
         return escape(
             '{"mcpServers": {"agentpages": {"' + url_key + '": "' + mcp_url + '", '
             '"headers": {"Authorization": "Bearer ap_…"}}}}'
@@ -415,10 +421,13 @@ def _mcp_docs_section(mcp_url: str) -> str:
         "the server keeps no key of its own.</p>\n"
         "<p>Claude Code:</p>\n"
         f"<pre><code>{escape(mcp_add_command(mcp_url))}</code></pre>\n"
-        "<p>Cursor and other clients that take a URL and headers (<code>mcp.json</code>):</p>\n"
+        "<p>Cursor (<code>~/.cursor/mcp.json</code>):</p>\n"
         f"<pre><code>{config('url')}</code></pre>\n"
-        "<p>Gemini CLI (<code>settings.json</code>):</p>\n"
+        "<p>Gemini CLI (<code>~/.gemini/settings.json</code>):</p>\n"
         f"<pre><code>{config('httpUrl')}</code></pre>\n"
+        "<p>Other clients name these fields differently (VS Code, for example, uses "
+        '<code>servers</code> with <code>"type": "http"</code>): see the '
+        f'<a href="{MCP_CLIENTS_URL}">agentpages-mcp client list</a>.</p>\n'
         "</section>\n"
     )
 

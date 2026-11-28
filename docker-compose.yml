@@ -60,6 +60,8 @@ services:
       AGENTPAGES_PRIVACY_URL: ${AGENTPAGES_PRIVACY_URL:-}
       # Search engines may index sites made with standard keys (true); default: noindex.
       AGENTPAGES_INDEX_USER_SITES: ${AGENTPAGES_INDEX_USER_SITES:-false}
+      # The hosted agentpages-mcp endpoint shown on the home page, /docs and llms.txt (public, not a secret). Empty: not shown.
+      AGENTPAGES_MCP_URL: ${AGENTPAGES_MCP_URL:-}
     volumes:
       - agentpages_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
     ports:

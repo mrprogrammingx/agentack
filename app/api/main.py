@@ -92,6 +92,7 @@ def create_app(
         trial_key_minutes=settings.trial_key_ttl_minutes if trial_keys else None,
         trial_info=TrialInfo.from_settings(settings) if trial_keys else None,
         analytics=analytics,
+        mcp_url=settings.mcp_url,
     )
     facts = ProductFacts(
         settings.api_base_url,
@@ -103,6 +104,7 @@ def create_app(
         extensions=tuple(mime.CONTENT_TYPES),
         trial=TrialInfo.from_settings(settings) if trial_keys else None,
         index_user_sites=settings.index_user_sites,
+        mcp_url=settings.mcp_url,
     )
     app.state.home_page = api_home(facts, analytics)
     app.state.robots_txt = seo.robots_txt(settings.api_base_url).encode()

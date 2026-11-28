@@ -35,6 +35,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[config
         "AGENTPAGES_CLARITY_ID",
         "AGENTPAGES_PRIVACY_URL",
         "AGENTPAGES_INDEX_USER_SITES",
+        "AGENTPAGES_MCP_URL",
     ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENTPAGES_DATA_DIR", str(tmp_path / "data"))

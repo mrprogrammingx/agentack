@@ -388,6 +388,41 @@ def _mib(n: int) -> str:
     return f"{n // (1024 * 1024)} MiB" if n % (1024 * 1024) == 0 else f"{n:,} bytes"
 
 
+def mcp_add_command(mcp_url: str) -> str:
+    """The one-line Claude Code command that adds the hosted MCP server (plain text)."""
+    return f'claude mcp add --transport http agentpages {mcp_url} --header "Authorization: Bearer ap_…"'
+
+
+def _mcp_docs_section(mcp_url: str) -> str:
+    """The /docs section for the hosted MCP server. Empty when no MCP URL is configured."""
+    if not mcp_url:
+        return ""
+    mcp = escape(mcp_url)
+
+    def config(url_key: str) -> str:
+        # Gemini CLI names a Streamable HTTP server's URL "httpUrl"; Cursor and most others use "url".
+        return escape(
+            '{"mcpServers": {"agentpages": {"' + url_key + '": "' + mcp_url + '", '
+            '"headers": {"Authorization": "Bearer ap_…"}}}}'
+        )
+
+    return (
+        '<section class="section" aria-labelledby="mcp-title">\n'
+        '<h2 id="mcp-title">MCP server</h2>\n'
+        f"<p>MCP clients can add AgentPages by URL: <code>{mcp}</code> (Streamable HTTP). It gives the "
+        "model one tool, <code>create_website</code>, which publishes with the same limits and errors as "
+        "<code>POST /v1/sites</code>. Send your own API key in the <code>Authorization</code> header; "
+        "the server keeps no key of its own.</p>\n"
+        "<p>Claude Code:</p>\n"
+        f"<pre><code>{escape(mcp_add_command(mcp_url))}</code></pre>\n"
+        "<p>Cursor and other clients that take a URL and headers (<code>mcp.json</code>):</p>\n"
+        f"<pre><code>{config('url')}</code></pre>\n"
+        "<p>Gemini CLI (<code>settings.json</code>):</p>\n"
+        f"<pre><code>{config('httpUrl')}</code></pre>\n"
+        "</section>\n"
+    )
+
+
 def api_landing(
     api_base_url: str,
     sites_base_url: str,
@@ -400,6 +435,7 @@ def api_landing(
     trial_key_minutes: int | None = None,
     trial_info: TrialInfo | None = None,
     analytics: Analytics = NO_ANALYTICS,
+    mcp_url: str = "",
 ) -> bytes:
     """The API server's home page. Built once at app creation; no JavaScript, no inline styles."""
     api = escape(api_base_url.rstrip("/"))
@@ -473,7 +509,8 @@ def api_landing(
         '<code>{"files": [{"path": "index.html", "content": "…", "encoding": "utf8"}]}</code>; '
         'errors always look like <code>{"error": {"code": "…", "message": "…"}}</code>.</p>\n'
         "</section>\n"
-        '<section class="section" aria-labelledby="limits-title">\n'
+        + _mcp_docs_section(mcp_url)
+        + '<section class="section" aria-labelledby="limits-title">\n'
         '<h2 id="limits-title">Limits for full keys</h2>\n'
         f'<ul class="stats">\n{stats}\n</ul>\n'
         "<p class=\"hint\">Images and other binary files travel as base64 text; the per-file limit "
@@ -641,6 +678,7 @@ class ProductFacts:
     extensions: tuple[str, ...]
     trial: TrialInfo | None = None
     index_user_sites: bool = False
+    mcp_url: str = ""
 
     @property
     def api(self) -> str:
@@ -708,7 +746,12 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
             "Which AI agents can publish websites with AgentPages?",
             "Any agent that can send an HTTPS request with a JSON body: Claude Code, Cursor and other coding "
             "agents, Claude or ChatGPT through a tool or a custom GPT Action that calls the API, MCP clients "
-            "through an HTTP or fetch tool, and plain scripts or curl.",
+            + (
+                f"through the AgentPages MCP server at {facts.mcp_url} or an HTTP or fetch tool"
+                if facts.mcp_url
+                else "through an HTTP or fetch tool"
+            )
+            + ", and plain scripts or curl.",
         ),
         (
             "Can I use a custom domain?",
@@ -840,9 +883,18 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         "</section>\n"
         '<section class="section" aria-labelledby="mcp-title">\n'
         '<h2 id="mcp-title">MCP website publishing</h2>\n'
-        "<p>MCP clients publish through the HTTP or fetch tool they already have: it is the same single "
-        "request, so there is nothing extra to install.</p>\n"
-        "</section>\n"
+        + (
+            f"<p>Add the AgentPages MCP server to your MCP client by URL, <code>{escape(facts.mcp_url)}</code>, "
+            "with your API key as a Bearer header. The model gets one tool, <code>create_website</code>, and "
+            "nothing to install. In Claude Code:</p>\n"
+            f"<pre><code>{escape(mcp_add_command(facts.mcp_url))}</code></pre>\n"
+            f'<p>Other clients: see the <a href="{docs}#mcp-title">API reference</a>. MCP clients can also '
+            "publish through the HTTP or fetch tool they already have.</p>\n"
+            if facts.mcp_url
+            else "<p>MCP clients publish through the HTTP or fetch tool they already have: it is the same "
+            "single request, so there is nothing extra to install.</p>\n"
+        )
+        + "</section>\n"
         '<section class="section" aria-labelledby="hosting-title">\n'
         '<h2 id="hosting-title">Static site hosting API, not a website builder</h2>\n'
         f"<p>AgentPages serves static files only ({exts}). Every site runs in a sandbox, keys are stored as "

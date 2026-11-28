@@ -1,0 +1,64 @@
+"""AGENTPAGES_MCP_URL: the hosted MCP server on the home page, /docs, the FAQ and llms.txt."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import replace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import config
+from app.api.main import create_app as create_api
+
+MCP = "https://mcp.example.com/mcp"
+COMMAND = f'claude mcp add --transport http agentpages {MCP} --header "Authorization: Bearer ap_…"'
+
+
+@pytest.fixture
+def mcp_api(settings: config.Settings) -> Iterator[TestClient]:
+    with TestClient(create_api(replace(settings, mcp_url=MCP)), base_url="http://localhost:8000") as client:
+        yield client
+
+
+def test_home_shows_the_url_and_the_claude_code_command(mcp_api):
+    text = mcp_api.get("/").text
+    assert f"<code>{MCP}</code>" in text
+    assert "claude mcp add --transport http agentpages" in text
+    assert "&quot;Authorization: Bearer ap_…&quot;" in text  # HTML-escaped in the page
+    assert '/docs#mcp-title' in text
+
+
+def test_docs_has_an_mcp_section(mcp_api):
+    text = mcp_api.get("/docs").text
+    assert '<h2 id="mcp-title">MCP server</h2>' in text
+    assert "create_website" in text
+    # Cursor and most clients read "url"; Gemini CLI reads "httpUrl". Both snippets are shown.
+    assert "&quot;url&quot;: &quot;" + MCP in text
+    assert "&quot;httpUrl&quot;: &quot;" + MCP in text
+
+
+def test_faq_and_llms_txt_name_the_url(mcp_api):
+    assert f"through the AgentPages MCP server at {MCP}" in mcp_api.get("/").text
+    llms = mcp_api.get("/llms.txt").text
+    assert f"- MCP server (Streamable HTTP): {MCP}" in llms
+
+
+def test_nothing_changes_without_the_setting(api):
+    home, docs, llms = api.get("/").text, api.get("/docs").text, api.get("/llms.txt").text
+    assert "claude mcp add" not in home + docs
+    assert "MCP server (Streamable HTTP)" not in llms
+    assert '<h2 id="mcp-title">MCP server</h2>' not in docs
+    assert "nothing extra to install" in home
+
+
+def test_url_is_validated(monkeypatch):
+    monkeypatch.setenv("AGENTPAGES_MCP_URL", 'javascript:alert(1)"')
+    with pytest.raises(ValueError, match="AGENTPAGES_MCP_URL must be an http"):
+        config.load_settings()
+
+
+def test_command_text_is_exact():
+    from app.ui.pages import mcp_add_command
+
+    assert mcp_add_command(MCP) == COMMAND

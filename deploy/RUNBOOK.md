@@ -416,11 +416,10 @@ backup first (see "Backup and restore" below). Then:
 ```sh
 cd /opt/agentpages
 git log --oneline -1
-OLD_IMAGE=$(docker image ls -q agentpages:local)
 git pull --ff-only
 docker compose up -d --build --wait
 docker compose ps
-[ "$OLD_IMAGE" = "$(docker image ls -q agentpages:local)" ] || docker image rm "$OLD_IMAGE"
+docker image prune -f --filter label=org.agentack.app=agentack
 ```
 
 Write down the commit the first line prints: it is what a rollback returns to. The
@@ -428,7 +427,12 @@ first update after step d2 runs `git checkout -- .` instead of `git pull --ff-on
 replace the archive's files with `main`.
 
 Expected: `git pull` lists the changed files; api, sites and purger rebuilt, recreated
-and Healthy; an `Untagged`/`Deleted` line for the old image if there was a new build.
+and Healthy; the prune prints `deleted:` lines for this app's old builds, or
+`Total reclaimed space: 0B` when there were none. It removes only untagged images with
+this app's label, never another app's images or the image in use. Builds from before
+the label was added have no label: remove those once by hand with
+`docker image ls --filter dangling=true` and `docker image rm <id>`, after checking each
+is an old `agentpages:local` build.
 Then the `curl` checks of step h. If `git pull --ff-only` refuses, a tracked file was
 edited on the server: show it with `git status --short` and `git diff`, and don't
 discard it before you know what it is. To retry a failed `up`, run only

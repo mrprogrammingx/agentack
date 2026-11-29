@@ -25,7 +25,7 @@ def robots_txt(api_base_url: str) -> str:
     rules = "Allow: /\n" + "".join(f"Disallow: {path}\n" for path in DISALLOWED)
     ai = "".join(f"User-agent: {bot}\n" for bot in AI_CRAWLERS)
     return (
-        "# AgentPages product pages. Users' sites live on the sites host.\n"
+        "# AgenTack product pages. Users' sites live on the sites host.\n"
         f"User-agent: *\n{rules}\n"
         f"{ai}{rules}\n"
         f"Sitemap: {api}/sitemap.xml\n"
@@ -68,7 +68,7 @@ def _curl(facts: ProductFacts) -> str:
     return (
         "```bash\n"
         f"curl -X POST {facts.api}/v1/sites \\\n"
-        '  -H "Authorization: Bearer $AGENTPAGES_API_KEY" \\\n'
+        '  -H "Authorization: Bearer $AGENTACK_API_KEY" \\\n'
         '  -H "Content-Type: application/json" \\\n'
         "  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hello</h1>\"}]}'\n"
         "```\n"
@@ -79,9 +79,9 @@ def _curl(facts: ProductFacts) -> str:
 def llms_txt(facts: ProductFacts) -> str:
     """The llms.txt summary (https://llmstxt.org): what it is, key endpoints, one example."""
     return (
-        "# AgentPages\n\n"
+        "# AgenTack\n\n"
         f"> {HOME_DESCRIPTION}\n\n"
-        "AgentPages is a static site hosting API for AI agents. An agent publishes a website by "
+        "AgenTack is a static site hosting API for AI agents. An agent publishes a website by "
         "sending its files as JSON in one HTTP request and gets a live URL back.\n\n"
         f"- Base URL: {facts.api}\n"
         "- Auth: `Authorization: Bearer <API key>` (keys start with `ap_`)\n"

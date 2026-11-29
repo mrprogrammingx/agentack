@@ -1,6 +1,6 @@
 """Draw the 1200 x 630 social preview card (og:image) from the brand mark, standard library only.
 
-A warm paper background with the AgentPages mark (the favicon's rounded square and chevron)
+A warm paper background with the AgenTack mark (the favicon's rounded square and chevron)
 in the middle, anti-aliased the same way as scripts/make_favicons.py. Run after changing
 the mark:
 

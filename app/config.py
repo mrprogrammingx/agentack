@@ -1,4 +1,4 @@
-"""Settings read from the environment: the AGENTPAGES_* variables, plus the trial-key
+"""Settings read from the environment: the AGENTACK_* variables, plus the trial-key
 variables (TURNSTILE_*, TRIAL_*, IP_HASH_SALT).
 
 Defaults match .env.example. Each process loads its settings once, and the data dir
@@ -51,7 +51,7 @@ class Settings:
     contact_email: str = ""
     keeps_per_ip_per_day: int = 3
     kept_keys_per_email: int = 1
-    # How often the purger service deletes expired trial sites (agentpages purge-expired --loop).
+    # How often the purger service deletes expired trial sites (agentack purge-expired --loop).
     purge_interval_seconds: int = 300
     # The read-only /admin stats page. Empty: /admin doesn't exist (404). Must be at least
     # ADMIN_PASSWORD_MIN_LENGTH characters (try: openssl rand -base64 24).
@@ -64,23 +64,30 @@ class Settings:
     privacy_url: str = ""
     # Let search engines index sites published with standard (full) keys. Off (default):
     # every user site is sent with X-Robots-Tag: noindex, so people's sites never rank
-    # under the AgentPages name. Trial and kept sites are always noindex, nofollow.
+    # under the AgenTack name. Trial and kept sites are always noindex, nofollow.
     index_user_sites: bool = False
-    # The hosted agentpages-mcp endpoint (Streamable HTTP), e.g. https://mcp.example.com/mcp.
+    # The hosted agentack-mcp endpoint (Streamable HTTP), e.g. https://mcp.example.com/mcp.
     # Shown on the home page, /docs and llms.txt. Empty (default): those pages don't mention it.
     mcp_url: str = ""
     # The project's source repository, linked as "GitHub" in the API home page header.
     # Empty (default): the link is left out.
     github_url: str = ""
-    # The internal key endpoint for agentpages-mcp (POST /internal/v1/accounts/key), served by
+    # The internal key endpoint for agentack-mcp (POST /internal/v1/accounts/key), served by
     # a separate app on its own port, reachable only on the Docker network. Empty secret: that
     # app does not start. A secret: only in .env, only the API (try: openssl rand -hex 32).
     internal_secret: str = ""
     internal_port: int = 8002
 
 
+# Settings were called AGENTPAGES_* before the AgenTack rename. An AGENTACK_* name that is
+# unset or empty falls back to its old AGENTPAGES_* name, so an existing .env keeps working.
+_NEW_PREFIX, _OLD_PREFIX = "AGENTACK_", "AGENTPAGES_"
+
+
 def _env(name: str, default: str) -> str:
     value = os.environ.get(name, "")
+    if not value and name.startswith(_NEW_PREFIX):
+        value = os.environ.get(_OLD_PREFIX + name[len(_NEW_PREFIX):], "")
     return value if value else default
 
 
@@ -128,39 +135,39 @@ def _env_url(name: str) -> str:
 
 def load_settings() -> Settings:
     return Settings(
-        data_dir=Path(_env("AGENTPAGES_DATA_DIR", "./data")).expanduser().resolve(),
-        api_host=_env("AGENTPAGES_API_HOST", "127.0.0.1"),
-        api_port=_env_int("AGENTPAGES_API_PORT", 8000),
-        sites_host=_env("AGENTPAGES_SITES_HOST", "127.0.0.1"),
-        sites_port=_env_int("AGENTPAGES_SITES_PORT", 8001),
-        api_base_url=_env("AGENTPAGES_API_BASE_URL", "http://localhost:8000").rstrip("/"),
-        sites_base_url=_env("AGENTPAGES_SITES_BASE_URL", "http://localhost:8001").rstrip("/"),
+        data_dir=Path(_env("AGENTACK_DATA_DIR", "./data")).expanduser().resolve(),
+        api_host=_env("AGENTACK_API_HOST", "127.0.0.1"),
+        api_port=_env_int("AGENTACK_API_PORT", 8000),
+        sites_host=_env("AGENTACK_SITES_HOST", "127.0.0.1"),
+        sites_port=_env_int("AGENTACK_SITES_PORT", 8001),
+        api_base_url=_env("AGENTACK_API_BASE_URL", "http://localhost:8000").rstrip("/"),
+        sites_base_url=_env("AGENTACK_SITES_BASE_URL", "http://localhost:8001").rstrip("/"),
         turnstile_site_key=_env("TURNSTILE_SITE_KEY", "").strip(),
         turnstile_secret_key=_env("TURNSTILE_SECRET_KEY", "").strip(),
         trial_key_ttl_minutes=_env_positive_int("TRIAL_KEY_TTL_MINUTES", 60),
         trial_keys_per_ip_per_day=_env_positive_int("TRIAL_KEYS_PER_IP_PER_DAY", 3),
         ip_hash_salt=_env("IP_HASH_SALT", ""),
-        client_ip_header=_env("AGENTPAGES_CLIENT_IP_HEADER", "").strip(),
+        client_ip_header=_env("AGENTACK_CLIENT_IP_HEADER", "").strip(),
         purge_interval_seconds=_env_positive_int("PURGE_INTERVAL_SECONDS", 300),
-        abuse_email=_env("AGENTPAGES_ABUSE_EMAIL", "").strip(),
+        abuse_email=_env("AGENTACK_ABUSE_EMAIL", "").strip(),
         trial_max_sites=_env_positive_int("TRIAL_MAX_SITES", 3),
         trial_max_files=_env_positive_int("TRIAL_MAX_FILES", 20),
         trial_max_site_bytes=_env_positive_int("TRIAL_MAX_SITE_BYTES", 2 * 1024 * 1024),
         trial_max_file_bytes=_env_positive_int("TRIAL_MAX_FILE_BYTES", 512 * 1024),
         trial_max_updates=_env_positive_int("TRIAL_MAX_UPDATES", 10),
-        keep_enabled=_env_bool("AGENTPAGES_KEEP_ENABLED", True),
-        contact_email=_env("AGENTPAGES_CONTACT_EMAIL", "").strip(),
+        keep_enabled=_env_bool("AGENTACK_KEEP_ENABLED", True),
+        contact_email=_env("AGENTACK_CONTACT_EMAIL", "").strip(),
         keeps_per_ip_per_day=_env_positive_int("KEEPS_PER_IP_PER_DAY", 3),
         kept_keys_per_email=_env_positive_int("KEPT_KEYS_PER_EMAIL", 1),
         admin_password=_env("ADMIN_PASSWORD", "").strip(),
-        ga_id=_env_match("AGENTPAGES_GA_ID", _GA_ID_RE, "a GA4 measurement id like G-ABC123"),
-        clarity_id=_env_match("AGENTPAGES_CLARITY_ID", _CLARITY_ID_RE, "a Clarity project id (lowercase letters and digits)"),
-        privacy_url=_env_url("AGENTPAGES_PRIVACY_URL"),
-        index_user_sites=_env_bool("AGENTPAGES_INDEX_USER_SITES", False),
-        mcp_url=_env_url("AGENTPAGES_MCP_URL"),
-        github_url=_env_url("AGENTPAGES_GITHUB_URL"),
-        internal_secret=_env("AGENTPAGES_INTERNAL_SECRET", "").strip(),
-        internal_port=_env_int("AGENTPAGES_INTERNAL_PORT", 8002),
+        ga_id=_env_match("AGENTACK_GA_ID", _GA_ID_RE, "a GA4 measurement id like G-ABC123"),
+        clarity_id=_env_match("AGENTACK_CLARITY_ID", _CLARITY_ID_RE, "a Clarity project id (lowercase letters and digits)"),
+        privacy_url=_env_url("AGENTACK_PRIVACY_URL"),
+        index_user_sites=_env_bool("AGENTACK_INDEX_USER_SITES", False),
+        mcp_url=_env_url("AGENTACK_MCP_URL"),
+        github_url=_env_url("AGENTACK_GITHUB_URL"),
+        internal_secret=_env("AGENTACK_INTERNAL_SECRET", "").strip(),
+        internal_port=_env_int("AGENTACK_INTERNAL_PORT", 8002),
     )
 
 

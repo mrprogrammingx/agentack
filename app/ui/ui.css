@@ -1,4 +1,4 @@
-/* AgentPages UI. One stylesheet for every page: inlined on the sites server, served as
+/* AgenTack UI. One stylesheet for every page: inlined on the sites server, served as
    /ui.css on the API server. No external fonts, images or imports: depth comes from
    gradients here and from inline SVG in the markup. */
 

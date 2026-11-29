@@ -1,4 +1,4 @@
-/* AgentPages sample site: classic script, no modules, no fetches to its own files
+/* AgenTack sample site: classic script, no modules, no fetches to its own files
    (a sandboxed page cannot do that, and the lab below proves it). */
 (function () {
   "use strict";
@@ -14,7 +14,7 @@
       where.textContent = "/s/" + m[1] + "/";
       note.textContent = "a random 80-bit slug; nobody can guess it";
     } else {
-      where.textContent = "not on AgentPages yet";
+      where.textContent = "not on AgenTack yet";
       note.textContent = "publish this folder to get a /s/<slug>/ address";
     }
   })();
@@ -109,7 +109,7 @@
         return Promise.resolve({ blocked: o === "null", detail: "window.origin is " + JSON.stringify(o) });
       },
       good: "No. Its origin is null, so no other site (or this site's neighbours) can be confused with it.",
-      odd: "It has a real origin here, so you are probably viewing this file outside AgentPages."
+      odd: "It has a real origin here, so you are probably viewing this file outside AgenTack."
     },
     {
       id: "storage", title: "localStorage", expect: "blocked",
@@ -128,7 +128,7 @@
         try { document.cookie = "ap_lab=1; path=/"; var ok = document.cookie.indexOf("ap_lab=1") !== -1; document.cookie = "ap_lab=; Max-Age=0; path=/"; return Promise.resolve({ blocked: !ok, detail: ok ? "a cookie was stored" : "write ignored" }); }
         catch (e) { return Promise.resolve({ blocked: true, detail: e.name + " thrown" }); }
       },
-      good: "No. AgentPages never sets cookies, and a sandboxed page cannot use them.",
+      good: "No. AgenTack never sets cookies, and a sandboxed page cannot use them.",
       odd: "A cookie was stored here, so this page is not sandboxed in this tab."
     },
     {
@@ -141,7 +141,7 @@
         );
       },
       good: "No. Requests carry Origin: null and the server sends no CORS headers. Inline your data instead.",
-      odd: "The request worked, so this page is not running in the AgentPages sandbox."
+      odd: "The request worked, so this page is not running in the AgenTack sandbox."
     },
     {
       id: "scripts", title: "JavaScript", expect: "allowed",
@@ -203,7 +203,7 @@
           if (done === CHECKS.length) {
             verdict.textContent = matches === CHECKS.length
               ? "All " + CHECKS.length + " promises hold. This page really is sandboxed."
-              : matches + " of " + CHECKS.length + " match. " + (location.protocol === "file:" ? "You opened this file from disk, so it is not sandboxed. Publish it to see the real thing." : "This page is not running under the AgentPages sandbox.");
+              : matches + " of " + CHECKS.length + " match. " + (location.protocol === "file:" ? "You opened this file from disk, so it is not sandboxed. Publish it to see the real thing." : "This page is not running under the AgenTack sandbox.");
           }
         }, delay);
       });

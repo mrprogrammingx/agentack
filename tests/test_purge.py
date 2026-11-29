@@ -1,4 +1,4 @@
-"""The scheduled purge (agentpages purge-expired): expired trial keys lose their sites and
+"""The scheduled purge (agentack purge-expired): expired trial keys lose their sites and
 are marked purged; nothing else is ever touched. Time comes from the fake clock.
 """
 
@@ -169,7 +169,7 @@ def test_a_failing_site_is_logged_and_the_run_goes_on(trial_api, service, clock,
         return real(kid, site_id)
 
     monkeypatch.setattr(service, "purge_site", flaky)
-    caplog.set_level(logging.INFO, logger="agentpages")
+    caplog.set_level(logging.INFO, logger="agentack")
     report = purge_expired(service)
     assert (report.sites_deleted, report.keys_purged, report.failures) == (1, 1, 1)
     # The first key keeps its site and stays unpurged, for the next run.
@@ -184,7 +184,7 @@ def test_logs_hold_counts_only(trial_api, service, clock, caplog):
     key = trial_key(trial_api)
     site = create_site(trial_api, key)
     clock.advance(hours=1)
-    caplog.set_level(logging.INFO, logger="agentpages")
+    caplog.set_level(logging.INFO, logger="agentack")
     purge_expired(service)
     assert "1 trial keys purged, 1 sites deleted" in caplog.text
     for secret in (key, site["slug"], site["id"], "203.0.113.7"):
@@ -242,7 +242,7 @@ def test_restart_does_not_count_the_markers_as_orphans(trial_api, service, clock
     create_site(trial_api, trial_key(trial_api))
     clock.advance(hours=1)
     purge_expired(service)
-    caplog.set_level(logging.WARNING, logger="agentpages")
+    caplog.set_level(logging.WARNING, logger="agentack")
     with TestClient(create_api(trial_settings)):
         pass
     assert "orphan" not in caplog.text

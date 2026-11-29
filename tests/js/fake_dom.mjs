@@ -188,7 +188,7 @@ export function createEnvironment() {
   const cookieWrites = [];
   const document = {
     activeElement: null,
-    title: "Dashboard · AgentPages",
+    title: "Dashboard · AgenTack",
     byId: {},
     getElementById(id) {
       return this.byId[id] || null;

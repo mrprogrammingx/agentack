@@ -3,8 +3,8 @@
     python -m app.api.serve --host 0.0.0.0 --port 8000
 
 The public API (app.api.main) listens on --port, as `uvicorn --factory` did. When
-AGENTPAGES_INTERNAL_SECRET is set, the internal app (app.api.internal) listens on
-AGENTPAGES_INTERNAL_PORT (8002) in the same process. Compose publishes neither port in
+AGENTACK_INTERNAL_SECRET is set, the internal app (app.api.internal) listens on
+AGENTACK_INTERNAL_PORT (8002) in the same process. Compose publishes neither port in
 production and only the public one locally, and the tunnel routes only the public one.
 
 Both run in one event loop. Only the public server handles SIGTERM/SIGINT; when it stops,
@@ -27,7 +27,7 @@ from app.api.main import create_app
 from app.applog import show_app_logs
 from app.config import get_settings
 
-logger = logging.getLogger("agentpages.api")
+logger = logging.getLogger("agentack.api")
 
 
 class _InnerServer(uvicorn.Server):
@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> None:
         internal = _InnerServer(uvicorn.Config(internal_app, host=args.host, port=settings.internal_port))
         logger.info("internal key endpoint on port %d", settings.internal_port)
     else:
-        logger.info("internal key endpoint off (AGENTPAGES_INTERNAL_SECRET is not set)")
+        logger.info("internal key endpoint off (AGENTACK_INTERNAL_SECRET is not set)")
     asyncio.run(serve(public, internal))
 
 

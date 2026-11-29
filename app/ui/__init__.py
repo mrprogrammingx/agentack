@@ -121,7 +121,7 @@ FAVICON_LINKS = (
 OG_IMAGE_PATH = "/og-image.png"
 OG_IMAGE_BYTES: bytes = (_ICONS / "og-image.png").read_bytes()
 OG_IMAGE_SIZE = (1200, 630)
-SITE_NAME = "AgentPages"
+SITE_NAME = "AgenTack"
 
 CSS_MODES = ("inline", "link")
 
@@ -130,7 +130,7 @@ CSS_MODES = ("inline", "link")
 class Seo:
     """Search and social metadata for one indexable page.
 
-    title is the whole <title> (no " · AgentPages" suffix is added); canonical and image
+    title is the whole <title> (no " · AgenTack" suffix is added); canonical and image
     are absolute URLs built from the configured base URLs. json_ld objects are written as
     <script type="application/ld+json"> data blocks: browsers never execute them, so the
     API pages' CSP (script-src 'self') is unaffected."""
@@ -156,7 +156,7 @@ class Seo:
             f'<meta property="og:image" content="{e(self.image)}">',
             f'<meta property="og:image:width" content="{width}">',
             f'<meta property="og:image:height" content="{height}">',
-            '<meta property="og:image:alt" content="The AgentPages logo: a chevron on an orange square">',
+            '<meta property="og:image:alt" content="The AgenTack logo: a chevron on an orange square">',
             '<meta name="twitter:card" content="summary_large_image">',
             f'<meta name="twitter:title" content="{e(self.title)}">',
             f'<meta name="twitter:description" content="{e(self.description)}">',
@@ -196,7 +196,7 @@ def render_page(
     loaded with <script src defer>. analytics adds /static/analytics.js at the end of
     <body> (ga_only: GA4 without Clarity); footer adds the Privacy link when one is set.
     seo adds description, canonical, Open Graph, Twitter and JSON-LD tags, and its title
-    replaces "<title> · AgentPages".
+    replaces "<title> · AgenTack".
     """
     if css_mode not in CSS_MODES:
         raise ValueError(f"css_mode must be one of {CSS_MODES}, not {css_mode!r}")
@@ -211,7 +211,7 @@ def render_page(
     ]
     if noindex:
         head.append('<meta name="robots" content="noindex">')
-    full_title = seo.title if seo else f"{title} · AgentPages"
+    full_title = seo.title if seo else f"{title} · AgenTack"
     head += [
         f"<title>{html.escape(full_title)}</title>",
         *(seo.head_tags() if seo else ()),
@@ -231,7 +231,7 @@ def render_page(
             header_html
             if header_html is not None
             else '<header class="site-header">'
-            f'<a class="brand" href="{html.escape(home_href)}">{LOGO_SVG}<span>AgentPages</span></a>'
+            f'<a class="brand" href="{html.escape(home_href)}">{LOGO_SVG}<span>AgenTack</span></a>'
             "</header>\n"
         )
         + f"<main>\n{body_html}\n</main>\n"

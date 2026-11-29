@@ -28,8 +28,8 @@ REQUIRED_FORM = re.compile(r"^\$\{([A-Z][A-Z0-9_]*):\?[^}]+\}$")
 TOKEN_LITERAL = re.compile(r"TUNNEL_TOKEN\s*[:=]\s*[\"']?([A-Za-z0-9][^\s\"'`]*)")
 TOKEN_SHAPES = [
     re.compile(r"eyJ[A-Za-z0-9+/_-]{20,}"),  # base64 of JSON: Cloudflare tunnel tokens, JWTs
-    re.compile(r"\bap_[A-Za-z0-9_-]{43}\b"),  # AgentPages API keys
-    re.compile(r"\bap_trial_[A-Za-z0-9_-]{43}\b"),  # AgentPages trial keys
+    re.compile(r"\bap_[A-Za-z0-9_-]{43}\b"),  # AgenTack API keys
+    re.compile(r"\bap_trial_[A-Za-z0-9_-]{43}\b"),  # AgenTack trial keys
     re.compile(r"\b0x4AAAAAAA[A-Za-z0-9_-]{6,}"),  # real Turnstile site and secret keys
     re.compile(r"--token[\s=]+[A-Za-z0-9]"),  # the dashboard's `tunnel run --token <token>`
 ]
@@ -189,8 +189,8 @@ def test_prod_env_example_has_placeholders_only():
     env = _env_example()
     assert list(env) == [
         "COMPOSE_FILE",
-        "AGENTPAGES_API_BASE_URL",
-        "AGENTPAGES_SITES_BASE_URL",
+        "AGENTACK_API_BASE_URL",
+        "AGENTACK_SITES_BASE_URL",
         "CLOUDFLARED_VERSION",
         "TUNNEL_TOKEN",
         "TURNSTILE_SITE_KEY",
@@ -199,7 +199,7 @@ def test_prod_env_example_has_placeholders_only():
         "TRIAL_KEY_TTL_MINUTES",
         "TRIAL_KEYS_PER_IP_PER_DAY",
         "PURGE_INTERVAL_SECONDS",
-        "AGENTPAGES_ABUSE_EMAIL",
+        "AGENTACK_ABUSE_EMAIL",
         "TRIAL_MAX_SITES",
         "TRIAL_MAX_FILES",
         "TRIAL_MAX_SITE_BYTES",
@@ -207,30 +207,30 @@ def test_prod_env_example_has_placeholders_only():
         "TRIAL_MAX_UPDATES",
         "KEEPS_PER_IP_PER_DAY",
         "KEPT_KEYS_PER_EMAIL",
-        "AGENTPAGES_KEEP_ENABLED",
-        "AGENTPAGES_CONTACT_EMAIL",
-        "AGENTPAGES_CLIENT_IP_HEADER",
+        "AGENTACK_KEEP_ENABLED",
+        "AGENTACK_CONTACT_EMAIL",
+        "AGENTACK_CLIENT_IP_HEADER",
         "ADMIN_PASSWORD",
-        "AGENTPAGES_GA_ID",
-        "AGENTPAGES_CLARITY_ID",
-        "AGENTPAGES_PRIVACY_URL",
-        "AGENTPAGES_INDEX_USER_SITES",
-        "AGENTPAGES_MCP_URL",
-        "AGENTPAGES_INTERNAL_SECRET",
-        "AGENTPAGES_INTERNAL_PORT",
+        "AGENTACK_GA_ID",
+        "AGENTACK_CLARITY_ID",
+        "AGENTACK_PRIVACY_URL",
+        "AGENTACK_INDEX_USER_SITES",
+        "AGENTACK_MCP_URL",
+        "AGENTACK_INTERNAL_SECRET",
+        "AGENTACK_INTERNAL_PORT",
     ]
     # Trial keys are optional: their secrets are left empty here, never filled in.
     assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == env["ADMIN_PASSWORD"] == ""
     assert (env["TRIAL_KEY_TTL_MINUTES"], env["TRIAL_KEYS_PER_IP_PER_DAY"], env["PURGE_INTERVAL_SECONDS"]) == ("60", "3", "300")
-    assert env["AGENTPAGES_CLIENT_IP_HEADER"] == "CF-Connecting-IP"
-    assert env["AGENTPAGES_GA_ID"] == env["AGENTPAGES_CLARITY_ID"] == env["AGENTPAGES_PRIVACY_URL"] == ""
-    assert env["AGENTPAGES_MCP_URL"] == ""  # optional; the real hostname is set only on the server
+    assert env["AGENTACK_CLIENT_IP_HEADER"] == "CF-Connecting-IP"
+    assert env["AGENTACK_GA_ID"] == env["AGENTACK_CLARITY_ID"] == env["AGENTACK_PRIVACY_URL"] == ""
+    assert env["AGENTACK_MCP_URL"] == ""  # optional; the real hostname is set only on the server
     # A secret, generated on the server; never filled in here.
-    assert env["AGENTPAGES_INTERNAL_SECRET"] == "" and env["AGENTPAGES_INTERNAL_PORT"] == "8002"
+    assert env["AGENTACK_INTERNAL_SECRET"] == "" and env["AGENTACK_INTERNAL_PORT"] == "8002"
     assert env["COMPOSE_FILE"] == "docker-compose.yml:deploy/docker-compose.prod.yml"
     for path in env["COMPOSE_FILE"].split(":"):
         assert (ROOT / path).is_file(), path
-    placeholders = ["AGENTPAGES_API_BASE_URL", "AGENTPAGES_SITES_BASE_URL", "CLOUDFLARED_VERSION", "TUNNEL_TOKEN"]
+    placeholders = ["AGENTACK_API_BASE_URL", "AGENTACK_SITES_BASE_URL", "CLOUDFLARED_VERSION", "TUNNEL_TOKEN"]
     for name in placeholders[:2]:
         # A placeholder hostname only: no path, no trailing slash.
         assert re.fullmatch(r"https://<[^<>/]+>", env[name]), name

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AgentPages VPS baseline: a READ-ONLY snapshot of the shared server, taken before and
+# AgenTack VPS baseline: a READ-ONLY snapshot of the shared server, taken before and
 # after the deploy and diffed (deploy/RUNBOOK.md). Run it from the Mac over ssh:
 #
 #   ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh
@@ -14,7 +14,7 @@
 #
 # Lines that stay the same from run to run are sorted, so a diff shows only real changes.
 # Expected differences between the two runs: free and df numbers, the uptimes in
-# "container uptimes", the new agentpages containers, network, volume, images and /opt
+# "container uptimes", the new agentack containers, network, volume, images and /opt
 # entry, and the total and . lines of ls -la /opt.
 set -u
 

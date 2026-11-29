@@ -1,4 +1,4 @@
-"""agentpages CLI: output, exit codes, and that keys are shown once and stored hashed."""
+"""agentack CLI: output, exit codes, and that keys are shown once and stored hashed."""
 
 import hashlib
 

@@ -1,6 +1,8 @@
-# AgentPages
+# AgenTack
 
-AgentPages lets AI agents publish static websites through an HTTP API. An agent sends
+Website: [agentack.site](https://agentack.site)
+
+AgenTack lets AI agents publish static websites through an HTTP API. An agent sends
 the site's files as JSON, gets back a URL, and can replace or delete the site later.
 Uploaded pages are served from a separate origin, inside a CSP sandbox, and never run on
 the server.
@@ -15,18 +17,18 @@ the server.
 
 ## How it works in 12 seconds
 
-<img src="docs/images/how-it-works.webp" width="720" alt="Animated clip: the AgentPages title over screenshot cards in 3D, then close-ups of the sites home with its curl example, the dashboard sign-in key field, Publish a folder above two sites, the sample site's address strip, and the sandbox lab's All 5 promises hold line, before pulling back to the title">
+<img src="docs/images/how-it-works.webp" width="720" alt="Animated clip: the AgenTack title over screenshot cards in 3D, then close-ups of the sites home with its curl example, the dashboard sign-in key field, Publish a folder above two sites, the sample site's address strip, and the sandbox lab's All 5 promises hold line, before pulling back to the title">
 
-What AgentPages is, signing in with an API key, publishing a folder, the live address and the sandbox ([MP4 version](docs/images/how-it-works.mp4)).
+What AgenTack is, signing in with an API key, publishing a folder, the live address and the sandbox ([MP4 version](docs/images/how-it-works.mp4)).
 
 ## Screenshots
 
 These screenshots come from a local run of this code on the default ports with scratch
 data; times are UTC.
 
-<img src="docs/images/01-sites-home.webp" width="720" alt="Sites home page with the AgentPages headline, a curl command that publishes a site, and cards for publishing, serving and updating">
+<img src="docs/images/01-sites-home.webp" width="720" alt="Sites home page with the AgenTack headline, a curl command that publishes a site, and cards for publishing, serving and updating">
 
-Sites home (`http://localhost:8001/`): what AgentPages is, and a curl example for publishing.
+Sites home (`http://localhost:8001/`): what AgenTack is, and a curl example for publishing.
 
 <img src="docs/images/02-api-reference.webp" width="720" alt="API reference page showing the base URL, the Authorization header, a table of endpoints and the upload limits">
 
@@ -68,13 +70,13 @@ docker compose up -d --build --wait
 or FAIL for each check. On exit it deletes the demo site and revokes the demo key.
 
 The services listen on 127.0.0.1:8000 (API) and 127.0.0.1:8001 (sites). To change the
-ports, edit only `.env`: set the host ports `AGENTPAGES_API_PORT` / `AGENTPAGES_SITES_PORT`
-and the matching `AGENTPAGES_API_BASE_URL` / `AGENTPAGES_SITES_BASE_URL`. `docker compose`
+ports, edit only `.env`: set the host ports `AGENTACK_API_PORT` / `AGENTACK_SITES_PORT`
+and the matching `AGENTACK_API_BASE_URL` / `AGENTACK_SITES_BASE_URL`. `docker compose`
 reads the same `.env` for the host ports and for the base URLs both servers use to build
 their links and examples (and the site URLs the API returns), and `demo.sh` picks up both
 base URLs from it and checks that both home pages show its API base URL. After changing
 `.env`, run `docker compose up -d` again so the containers get the new values. An exported
-`AGENTPAGES_*_BASE_URL` overrides the file.
+`AGENTACK_*_BASE_URL` overrides the file.
 
 Without Docker (Python 3.12 and [uv](https://docs.astral.sh/uv/)), run `make api` and
 `make sites` in two terminals, then the demo:
@@ -83,19 +85,19 @@ Without Docker (Python 3.12 and [uv](https://docs.astral.sh/uv/)), run `make api
 uv sync
 make api      # terminal 1
 make sites    # terminal 2
-CREATE_KEY_CMD="uv run agentpages create-key --name demo" ./examples/demo.sh   # terminal 3
+CREATE_KEY_CMD="uv run agentack create-key --name demo" ./examples/demo.sh   # terminal 3
 ```
 
 Standard keys are managed only with the CLI, inside the API container (or with
-`uv run agentpages` locally). There is no signup endpoint; the only other way to get a key
+`uv run agentack` locally). There is no signup endpoint; the only other way to get a key
 is a [free trial key](#free-trial-keys), which works for an hour.
 
 ```bash
-docker compose exec api agentpages create-key --name me    # prints the key once
-docker compose exec api agentpages list-keys               # never prints keys
-docker compose exec api agentpages revoke-key 1            # immediate
-docker compose exec api agentpages trial-stats             # how trial keys are used
-docker compose exec api agentpages purge-expired --dry-run # what the purge would delete
+docker compose exec api agentack create-key --name me    # prints the key once
+docker compose exec api agentack list-keys               # never prints keys
+docker compose exec api agentack revoke-key 1            # immediate
+docker compose exec api agentack trial-stats             # how trial keys are used
+docker compose exec api agentack purge-expired --dry-run # what the purge would delete
 ```
 
 ## Free trial keys
@@ -129,21 +131,21 @@ support can tell them apart.
 | `TRIAL_KEYS_PER_IP_PER_DAY` | both | 3 | Trial keys per visitor IP in any 24 hours. |
 | `PURGE_INTERVAL_SECONDS` | purger | 300 | How often expired trial sites are deleted. |
 | `ADMIN_PASSWORD` | API | empty | Turns on the read-only `/admin` stats page; at least 16 characters. Empty: `/admin` is a 404. A secret: only in `.env`. |
-| `AGENTPAGES_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
-| `AGENTPAGES_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
-| `AGENTPAGES_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
-| `AGENTPAGES_PRIVACY_URL` | both | empty | Footer "Privacy" link on the two home pages. Empty: no link. |
-| `AGENTPAGES_MCP_URL` | API | empty | The hosted [agentpages-mcp](https://github.com/mrprogrammingx/agentpages-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
-| `AGENTPAGES_INTERNAL_SECRET` | API | empty | Bearer secret for the internal key endpoint agentpages-mcp calls, at least 32 characters (`openssl rand -hex 32`). Empty: the internal app does not start. **Secret.** See "Internal key endpoint". |
-| `AGENTPAGES_INTERNAL_PORT` | API | 8002 | Port of the internal app inside the api container. Never published, never in the tunnel. |
+| `AGENTACK_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
+| `AGENTACK_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
+| `AGENTACK_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
+| `AGENTACK_PRIVACY_URL` | both | empty | Footer "Privacy" link on the two home pages. Empty: no link. |
+| `AGENTACK_MCP_URL` | API | empty | The hosted [agentack-mcp](https://github.com/mrprogrammingx/agentack-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
+| `AGENTACK_INTERNAL_SECRET` | API | empty | Bearer secret for the internal key endpoint agentack-mcp calls, at least 32 characters (`openssl rand -hex 32`). Empty: the internal app does not start. **Secret.** See "Internal key endpoint". |
+| `AGENTACK_INTERNAL_PORT` | API | 8002 | Port of the internal app inside the api container. Never published, never in the tunnel. |
 
 Compose passes the secret and the salt to the API only; the sites server gets the public
 site key and the TTL. Set them in `.env` (or the server's `.env`, see
 [deploy/RUNBOOK.md](deploy/RUNBOOK.md)) and never commit real values.
 
 **Cloudflare setup.** In the Cloudflare dashboard, open **Turnstile** and choose **Add
-widget**. Name it `AgentPages`, add your sites hostname (the host of
-`AGENTPAGES_SITES_BASE_URL`, where the home page lives) under **Hostnames**, choose the
+widget**. Name it `AgenTack`, add your sites hostname (the host of
+`AGENTACK_SITES_BASE_URL`, where the home page lives) under **Hostnames**, choose the
 **Invisible** widget mode, answer **No** to pre-clearance, and create it. Copy the
 **Site Key** into `TURNSTILE_SITE_KEY` and the **Secret Key** into `TURNSTILE_SECRET_KEY`.
 
@@ -156,7 +158,7 @@ the passing test secret hands keys to anyone. Set `TRIAL_KEY_TTL_MINUTES=2` to w
 expire.
 
 **Expired trial sites are deleted.** The `purger` service in `docker-compose.yml` runs
-`agentpages purge-expired --loop`: every `PURGE_INTERVAL_SECONDS` (300) it finds trial keys
+`agentack purge-expired --loop`: every `PURGE_INTERVAL_SECONDS` (300) it finds trial keys
 past their `expires_at` that aren't purged yet, deletes each of their sites with the same
 code as `DELETE /v1/sites/{id}` (slug file first, so the site goes dark at once, then the
 DB row, then the files), and sets the key's `purged_at`. Key rows are never deleted, so
@@ -166,13 +168,13 @@ touched, and neither is a trial key that a later "Keep it" step turns into a sta
 A failure on one site is logged and the run carries on; that key is retried next time. The
 old site URL then answers 404 with a "This demo site has expired" page (noindex), using a
 small marker file in `slugs/expired/`; every other miss keeps the one generic 404. Run it by
-hand with `agentpages purge-expired` (`--dry-run` only lists), and pause it with
+hand with `agentack purge-expired` (`--dry-run` only lists), and pause it with
 `docker compose stop purger`. Logs carry counts only: keys purged, sites deleted, bytes freed.
 
 **Trial sites are marked as demos.** While a trial site is live, every response from it
 carries `X-Robots-Tag: noindex, nofollow`, and every HTML page gets `<meta name="robots"
 content="noindex, nofollow">` plus a fixed bar at the top: "Demo site · made with
-AgentPages · expires in 47 min · Make your own →" (phones drop "made with AgentPages").
+AgenTack · expires in 47 min · Make your own →" (phones drop "made with AgenTack").
 The sites server can't read the DB, so the API writes `slugs/trial/{slug}` (the key's
 `expires_at`) when a trial key publishes or updates, and removes it on delete and purge;
 a future "Keep it" only has to remove that file. The bar is a Declarative Shadow DOM (no
@@ -196,7 +198,7 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
 - **Banner placement by a real HTML tokenizer** (`app/storage/htmlscan.py`): right after
   the real `<body>`, ignoring "<body>" in scripts, comments, templates and attributes;
   without one, after `</head>` or the doctype, never before `<!DOCTYPE>`. The banner has a
-  "Report abuse" mailto link when `AGENTPAGES_ABUSE_EMAIL` is set.
+  "Report abuse" mailto link when `AGENTACK_ABUSE_EMAIL` is set.
 - **Expiry by time:** the sites server shows "This demo site has expired" as soon as the
   key's expiry passes; the purger still deletes the files.
 - **Upload rules** (422 `trial_limit`, checked on publish and update; each message ends
@@ -208,9 +210,9 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
   `<meta http-equiv="refresh">` of any kind. HTML must be valid UTF-8 (no UTF-16/32 byte
   order mark, no other declared charset), so the rules check what the browser will show.
   Rejections are counted by reason in `trial-stats`.
-- **Operator tools:** `agentpages trial-disable --yes` (emergency stop: revokes every
-  valid trial key and shows its sites as expired at once), `agentpages site-info SLUG`,
-  `agentpages delete-site SLUG --yes`. The purger also removes "expired" markers older
+- **Operator tools:** `agentack trial-disable --yes` (emergency stop: revokes every
+  valid trial key and shows its sites as expired at once), `agentack site-info SLUG`,
+  `agentack delete-site SLUG --yes`. The purger also removes "expired" markers older
   than 30 days. See deploy/RUNBOOK.md, "Abuse reports".
 
 **The rules, shown before trying.** The "Try it free" card on the sites home page and a
@@ -220,9 +222,9 @@ what's not allowed, how to keep a site, and the daily key limit. Both are render
 helper from the same settings and constants the API enforces (`app/trial_rules.py`), so
 the pages and the server can't disagree. The block has `id="trial-rules"`, and every
 trial 422 upload rejection carries `"docs": "<sites base URL>/#trial-rules"` in its error
-JSON. `AGENTPAGES_KEEP_ENABLED` (true) turns "Keep it" off everywhere: the pages then say
+JSON. `AGENTACK_KEEP_ENABLED` (true) turns "Keep it" off everywhere: the pages then say
 "(coming soon)" and the keep endpoint answers 503 `keep_disabled`.
-`AGENTPAGES_CONTACT_EMAIL` (or else `AGENTPAGES_ABUSE_EMAIL`) adds "Need JavaScript or
+`AGENTACK_CONTACT_EMAIL` (or else `AGENTACK_ABUSE_EMAIL`) adds "Need JavaScript or
 forms? Ask for a full key."
 
 **Keep it.** Before a trial key expires, its owner can keep their sites: the "Keep your
@@ -236,16 +238,16 @@ the email, moves the trial key's sites to it, and revokes the trial key; the rep
 A kept key never expires, its sites lose the banner and are never purged, but **every
 trial restriction stays**: the upload rules and limits, the trial CSP and noindex. An
 unverified email must not unlock open hosting. Only an operator lifts them, with
-`agentpages upgrade-key KEY_ID` (kept → standard). Limits: `KEEPS_PER_IP_PER_DAY` (3)
+`agentack upgrade-key KEY_ID` (kept → standard). Limits: `KEEPS_PER_IP_PER_DAY` (3)
 and `KEPT_KEYS_PER_EMAIL` (1). Errors: `trial_expired` (401), `email_used` (409),
 `invalid_email`, `not_a_trial_key` (422), `rate_limited` (429), `bot_check_failed` (403).
 Emails are personal data: they live only in the DB, never in logs or stats, and only the
-operator sees them (`agentpages list-kept`); `agentpages delete-key KEY_ID --yes`
+operator sees them (`agentack list-kept`); `agentack delete-key KEY_ID --yes`
 deletes a key, its sites and its email. The keep card says what the email is for and
-how to have it deleted (`AGENTPAGES_ABUSE_EMAIL`). `trial-stats` counts keeps (all, 24 h,
+how to have it deleted (`AGENTACK_ABUSE_EMAIL`). `trial-stats` counts keeps (all, 24 h,
 7 days), the keep rate (keeps ÷ trial keys that published) and rejected keeps by reason.
 
-**Measuring demand.** `agentpages trial-stats` (add `--json` for one JSON object) prints
+**Measuring demand.** `agentack trial-stats` (add `--json` for one JSON object) prints
 counts only: trial keys created (all time, last 24 hours, last 7 days), still valid,
 those that published at least one site, sites published per trial key, a breakdown by
 number of publishes, and trial sites live now. The API also logs `trial key N created` and
@@ -280,7 +282,7 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 | `GET /v1/healthz` | 200 | Liveness, no key. The sites server has `GET /healthz`. |
 
 ```bash
-KEY=$(docker compose exec -T api agentpages create-key --name me | tail -n 1)
+KEY=$(docker compose exec -T api agentack create-key --name me | tail -n 1)
 AUTH="Authorization: Bearer $KEY"
 
 # Publish. Text files use "utf8" (the default); binary files use "base64".
@@ -339,9 +341,9 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 
 | URL | What it is |
 |---|---|
-| `http://localhost:8001/` | Sites home: what AgentPages is, a curl example for publishing, "Try it free" (or, with trial keys off, how an operator makes a key), and a link to the dashboard. |
+| `http://localhost:8001/` | Sites home: what AgenTack is, a curl example for publishing, "Try it free" (or, with trial keys off, how an operator makes a key), and a link to the dashboard. |
 | `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
-| `http://localhost:8000/` | Product home (the one canonical home for search): what AgentPages is, the curl example, and a FAQ. |
+| `http://localhost:8000/` | Product home (the one canonical home for search): what AgenTack is, the curl example, and a FAQ. |
 | `http://localhost:8000/docs` | API reference: base URL, auth header, endpoints and limits, with a last-updated date. |
 | `http://localhost:8000/dashboard` | The owner dashboard: sign in with your key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
 | `http://localhost:8000/admin` | Operator stats, read-only, behind `ADMIN_PASSWORD`; a 404 when it isn't set. See below. |
@@ -351,7 +353,7 @@ and `/admin` when it's turned on, plus `/robots.txt`, `/sitemap.xml`, `/llms.txt
 `/llms-full.txt` and `/og-image.png`. Everything else on it, `/v1` included, stays JSON as
 before.
 
-**Analytics.** Set `AGENTPAGES_GA_ID` (and optionally `AGENTPAGES_CLARITY_ID`) to load
+**Analytics.** Set `AGENTACK_GA_ID` (and optionally `AGENTACK_CLARITY_ID`) to load
 Google Analytics 4 and Microsoft Clarity from one same-origin file, `/static/analytics.js`,
 which reads the ids from data attributes on its own `<script>` tag. It runs on the sites
 home page and the API home page (GA4 + Clarity) and on `/dashboard` (GA4 page views only:
@@ -361,23 +363,23 @@ analytics hosts; there is no inline script. Every element that shows or takes an
 an email carries `data-clarity-mask="True"`. Events are fixed names with fixed reasons only
 (`trial_key_click`, `trial_key_created`, `trial_key_error`, `keep_submit`, `keep_success`,
 `keep_error`, `read_api_click`, `open_dashboard_click`, `dashboard_sign_in`); no key, email,
-slug or URL is ever sent. Nothing loads on `localhost`. Set `AGENTPAGES_PRIVACY_URL` to the
+slug or URL is ever sent. Nothing loads on `localhost`. Set `AGENTACK_PRIVACY_URL` to the
 policy that discloses it.
 
 **Search engines.** The API host's `/` is the canonical home; the sites home page points
 its `rel=canonical` there. `/` and `/docs` carry a description, canonical, Open Graph and
 Twitter tags and JSON-LD (WebSite, Organization, SoftwareApplication and FAQPage on `/`,
-TechArticle on `/docs`); every URL in them is built from `AGENTPAGES_API_BASE_URL`.
+TechArticle on `/docs`); every URL in them is built from `AGENTACK_API_BASE_URL`.
 `/robots.txt` allows all crawlers (AI crawlers named too) except `/v1/` and `/admin`, and
-`/sitemap.xml` lists `/` and `/docs` only. Users' sites never rank under the AgentPages
+`/sitemap.xml` lists `/` and `/docs` only. Users' sites never rank under the AgenTack
 name: trial and kept sites send `X-Robots-Tag: noindex, nofollow`, and standard sites send
-`X-Robots-Tag: noindex` unless `AGENTPAGES_INDEX_USER_SITES=true`. It is a header only, so
+`X-Robots-Tag: noindex` unless `AGENTACK_INDEX_USER_SITES=true`. It is a header only, so
 uploaded HTML is never changed. An expired trial site answers 410 Gone; any other miss is
 the usual 404. After changing the logo, redraw the social card with
 `uv run python scripts/make_og_image.py`.
 
 **Admin page.** Set `ADMIN_PASSWORD` (at least 16 characters; try
-`openssl rand -base64 24`) to get `/admin`: the numbers of `agentpages trial-stats`
+`openssl rand -base64 24`) to get `/admin`: the numbers of `agentack trial-stats`
 as tiles and charts (trial keys per day, keeps, publishes per key, rejected uploads by
 reason), key and site counts by kind, disk use and the last purge. It is read-only and
 shows counts only: no keys, hashes, emails or addresses.
@@ -418,40 +420,40 @@ travels in a header, and the clipboard API and password managers behave better t
 
 ## MCP server
 
-[agentpages-mcp](https://github.com/mrprogrammingx/agentpages-mcp) is a separate MCP server
+[agentack-mcp](https://github.com/mrprogrammingx/agentack-mcp) is a separate MCP server
 that gives an AI assistant one tool, `create_website`, which calls `POST /v1/sites`. It runs
 two ways:
 
 - **Hosted** (Streamable HTTP): users add it by URL with their own key as a Bearer header.
   It runs next to this deployment on `agentpages_net` and calls `api:8000`; see its
-  `docs/DEPLOY.md`. Set `AGENTPAGES_MCP_URL` to its public URL to show it on the home page,
+  `docs/DEPLOY.md`. Set `AGENTACK_MCP_URL` to its public URL to show it on the home page,
   `/docs` and `llms.txt`.
 
   ```bash
-  claude mcp add --transport http agentpages https://mcp.example.com/mcp --header "Authorization: Bearer ap_..."
+  claude mcp add --transport http agentack https://mcp.example.com/mcp --header "Authorization: Bearer ap_..."
   ```
 
-- **Local** (stdio): `uv run agentpages-mcp` with `AGENTPAGES_API_URL` and
-  `AGENTPAGES_API_KEY` in the environment.
+- **Local** (stdio): `uv run agentack-mcp` with `AGENTACK_API_URL` and
+  `AGENTACK_API_KEY` in the environment.
 
 Any MCP client can also publish with the HTTP or fetch tool it already has.
 
 ### Internal key endpoint
 
-Chat apps (claude.ai, ChatGPT, the Gemini app) connect to the hosted agentpages-mcp with
-OAuth: the user signs in there with an email magic link. Once agentpages-mcp has verified
-the email, it asks AgentPages for that email's key:
+Chat apps (claude.ai, ChatGPT, the Gemini app) connect to the hosted agentack-mcp with
+OAuth: the user signs in there with an email magic link. Once agentack-mcp has verified
+the email, it asks AgenTack for that email's key:
 
 ```
 POST /internal/v1/accounts/key
-Authorization: Bearer <AGENTPAGES_INTERNAL_SECRET>
+Authorization: Bearer <AGENTACK_INTERNAL_SECRET>
 {"email": "someone@example.org"}
 ```
 
 - No key has this email: a new **kept** key (never expires, every trial restriction, as
   after "Keep it") with the email. `201`.
 - An unrevoked kept or standard key has this email (from "Keep it", an earlier sign-in, or
-  `upgrade-key`): AgentPages can't return a key (it stores only hashes), so it **rotates**
+  `upgrade-key`): AgenTack can't return a key (it stores only hashes), so it **rotates**
   it. A new key of the same kind takes over the sites, the name, the keep record and the
   counters (so the trial update limit can't be reset by signing in again), and the old key
   is revoked and loses the email. `200`. This is also how "Keep it" sites join the account.
@@ -462,10 +464,10 @@ Authorization: Bearer <AGENTPAGES_INTERNAL_SECRET>
 
 It is **not** on the public API. The tunnel sends the whole API hostname to `api:8000`, so
 the endpoint lives on a separate small app that `python -m app.api.serve` (the api
-container's command) runs on `AGENTPAGES_INTERNAL_PORT` (8002) next to the public one.
+container's command) runs on `AGENTACK_INTERNAL_PORT` (8002) next to the public one.
 That port is never published and never in the tunnel: only containers on `agentpages_net`
 reach it, as `http://api:8002`. Every call also needs the bearer secret, compared in
-constant time; without `AGENTPAGES_INTERNAL_SECRET` the internal app does not start.
+constant time; without `AGENTACK_INTERNAL_SECRET` the internal app does not start.
 
 ## Try the sample site
 
@@ -478,14 +480,14 @@ checks the sandbox live and explains the rules. Publish it in any of three ways:
   from a folder, sends it and prints the URL. Add `--update SITE_ID` to replace a site.
 
   ```bash
-  export AGENTPAGES_API_KEY=ap_...
-  export AGENTPAGES_API_BASE_URL=<api-base-url>   # default http://localhost:8000
+  export AGENTACK_API_KEY=ap_...
+  export AGENTACK_API_BASE_URL=<api-base-url>   # default http://localhost:8000
   python3 examples/publish_folder.py examples/sample-site
   ```
 - **curl:** let the script print the body (`--json` sends nothing) and pipe it in:
 
   ```bash
-  python3 examples/publish_folder.py examples/sample-site --json | curl -X POST "$AGENTPAGES_API_BASE_URL/v1/sites" -H "Authorization: Bearer $AGENTPAGES_API_KEY" -H "Content-Type: application/json" -d @-
+  python3 examples/publish_folder.py examples/sample-site --json | curl -X POST "$AGENTACK_API_BASE_URL/v1/sites" -H "Authorization: Bearer $AGENTACK_API_KEY" -H "Content-Type: application/json" -d @-
   ```
 
 ## Claude agent demo
@@ -496,7 +498,7 @@ so it can fix the files and retry; the final URL is taken from the API's respons
 
 ```bash
 export ANTHROPIC_API_KEY=...
-export AGENTPAGES_API_KEY=$(docker compose exec -T api agentpages create-key --name agent | tail -n 1)
+export AGENTACK_API_KEY=$(docker compose exec -T api agentack create-key --name agent | tail -n 1)
 uv run --group agent python examples/claude_agent.py "a landing page for a tiny bakery"
 ```
 

@@ -1,7 +1,7 @@
 // Google Analytics 4 and Microsoft Clarity for the two home pages and /dashboard.
 // Never served on users' sites (/s/...). The ids come from data attributes on this
-// script's own tag (data-ga-id, data-clarity-id), set from AGENTPAGES_GA_ID and
-// AGENTPAGES_CLARITY_ID; there is no id in this file. Nothing loads on local hosts.
+// script's own tag (data-ga-id, data-clarity-id), set from AGENTACK_GA_ID and
+// AGENTACK_CLARITY_ID; there is no id in this file. Nothing loads on local hosts.
 // <body data-analytics="ga-only"> (the dashboard) gets GA4 page views and no Clarity.
 (function () {
   var tag = document.currentScript;

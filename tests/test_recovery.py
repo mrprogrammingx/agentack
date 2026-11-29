@@ -84,7 +84,7 @@ def test_orphans_are_logged_not_deleted(one_site, data_dir, restart_api, caplog)
     orphan_slug.write_text(orphan_id)
     temp_file = data_dir / "slugs" / ".abc.xyz.tmp"
     temp_file.write_text("junk")
-    with caplog.at_level(logging.WARNING, logger="agentpages.api"):
+    with caplog.at_level(logging.WARNING, logger="agentack.api"):
         restart_api()
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert any("2 orphan entries" in m and "1 in" in m and "not deleting" in m for m in warnings), warnings

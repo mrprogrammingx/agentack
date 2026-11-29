@@ -43,7 +43,7 @@ from app.ui.pages import TrialInfo
 from app.ui.seo import SITES_ROBOTS_TXT
 from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXPIRED, sites_landing
 
-logger = logging.getLogger("agentpages.sites")
+logger = logging.getLogger("agentack.sites")
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox",
@@ -92,7 +92,7 @@ def home_page_headers(
 
 
 def _favicon(path: str) -> Response:
-    """The default AgentPages icon. Fixed bytes, never user content."""
+    """The default AgenTack icon. Fixed bytes, never user content."""
     body, media_type = FAVICONS[path]
     return Response(body, media_type=media_type, headers={"Cache-Control": FAVICON_CACHE})
 

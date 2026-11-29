@@ -32,7 +32,7 @@ from app.storage import db, htmlscan, mime, paths
 from app.trial_rules import TRIAL_EXTENSIONS, TrialLimits, rules_url, size_words
 from app.storage.layout import KEPT_MARKER, MARKER_DIRNAMES, SITE_ID_RE, Layout, remove_entry, tree_size
 
-logger = logging.getLogger("agentpages.api")
+logger = logging.getLogger("agentack.api")
 
 MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES = 100

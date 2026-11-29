@@ -30,9 +30,9 @@ FROM python:3.12-slim
 
 # Unprivileged runtime user. /data and its subfolders are created here and owned by it,
 # so a fresh named volume copies that ownership on first use.
-RUN groupadd --gid 10001 agentpages \
+RUN groupadd --gid 10001 agentack \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent \
-        --shell /usr/sbin/nologin agentpages \
+        --shell /usr/sbin/nologin agentack \
     && mkdir -p /data/sites /data/slugs \
     && chown -R 10001:10001 /data
 
@@ -46,7 +46,7 @@ COPY app ./app
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    AGENTPAGES_DATA_DIR=/data
+    AGENTACK_DATA_DIR=/data
 
 USER 10001:10001
 EXPOSE 8000 8001

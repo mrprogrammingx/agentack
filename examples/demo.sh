@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# AgentPages end-to-end demo: health, web pages, key, publish, serve, list, update,
+# AgenTack end-to-end demo: health, web pages, key, publish, serve, list, update,
 # negative checks, delete. Every check (29 in all) prints PASS or FAIL, and the script stops
 # at the first FAIL. On exit, success or not, it deletes the demo site and revokes the demo
 # key.
 #
 #   ./examples/demo.sh                                                          # docker compose
-#   CREATE_KEY_CMD="uv run agentpages create-key --name demo" ./examples/demo.sh   # local
+#   CREATE_KEY_CMD="uv run agentack create-key --name demo" ./examples/demo.sh   # local
 #
 # The script first changes to the repo root, so it works from any directory. Relative paths
 # inside CREATE_KEY_CMD are relative to the repo root.
 #
 # Base URLs, each resolved as: the environment variable if set and non-empty, else the last
 # assignment in the repo root's .env, else the default. An empty value counts as unset.
-#   AGENTPAGES_API_BASE_URL    default http://localhost:8000
-#   AGENTPAGES_SITES_BASE_URL  default http://localhost:8001
+#   AGENTACK_API_BASE_URL    default http://localhost:8000
+#   AGENTACK_SITES_BASE_URL  default http://localhost:8001
 # Only these two keys are read from .env, as KEY=value at the very start of a line (no
 # `export`). A trailing CR, surrounding whitespace and one pair of matching quotes are
 # stripped; inline comments are not supported. The file is never sourced or evaluated, and
 # nothing from it is printed except the two URLs. Trailing slashes are removed.
 #
 # Other settings (environment only):
-#   CREATE_KEY_CMD             default "docker compose exec -T api agentpages create-key --name demo"
+#   CREATE_KEY_CMD             default "docker compose exec -T api agentack create-key --name demo"
 #                              The revoke command is the same command with "create-key ..."
 #                              replaced by "revoke-key <id>".
 #   HEALTH_TIMEOUT             default 30: seconds to wait for each service's health check
@@ -28,7 +28,7 @@
 set -euo pipefail
 cd -- "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/.."
 
-CREATE_KEY_CMD="${CREATE_KEY_CMD:-docker compose exec -T api agentpages create-key --name demo}"
+CREATE_KEY_CMD="${CREATE_KEY_CMD:-docker compose exec -T api agentack create-key --name demo}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-30}"
 API=""
 SITES=""
@@ -91,10 +91,13 @@ env_file_value() {
 # resolve_url NAME DEFAULT: set RESOLVED (no trailing slash) and RESOLVED_FROM
 # (env, .env or default).
 resolve_url() {
-  local value=${!1:-}
+  # $1 is an AGENTACK_* name; its pre-rename AGENTPAGES_* name is read when it is unset.
+  local old=AGENTPAGES_${1#AGENTACK_}
+  local value=${!1:-${!old:-}}
   RESOLVED_FROM=env
   if [[ -z $value ]]; then
     value=$(env_file_value "$1")
+    [[ -n $value ]] || value=$(env_file_value "$old")
     RESOLVED_FROM=.env
   fi
   if [[ -z $value ]]; then
@@ -170,7 +173,7 @@ revoke_cmd_from() {
   return 1
 }
 
-# parse_key_output TEXT: set KEY and KEY_ID from "agentpages create-key" output.
+# parse_key_output TEXT: set KEY and KEY_ID from "agentack create-key" output.
 parse_key_output() {
   local line
   KEY=""
@@ -203,7 +206,7 @@ cleanup() {
 
 main() {
   local code out url slug create_cmd api_html
-  WORK=$(mktemp -d "${TMPDIR:-/tmp}/agentpages-demo.XXXXXX")
+  WORK=$(mktemp -d "${TMPDIR:-/tmp}/agentack-demo.XXXXXX")
   trap cleanup EXIT
 
   read -r -a create_cmd <<<"$CREATE_KEY_CMD"
@@ -211,9 +214,9 @@ main() {
   [[ $HEALTH_TIMEOUT =~ ^[0-9]+$ ]] || fail "HEALTH_TIMEOUT must be a whole number of seconds: $HEALTH_TIMEOUT"
 
   local api_from sites_from
-  resolve_url AGENTPAGES_API_BASE_URL http://localhost:8000
+  resolve_url AGENTACK_API_BASE_URL http://localhost:8000
   API=$RESOLVED api_from=$RESOLVED_FROM
-  resolve_url AGENTPAGES_SITES_BASE_URL http://localhost:8001
+  resolve_url AGENTACK_SITES_BASE_URL http://localhost:8001
   SITES=$RESOLVED sites_from=$RESOLVED_FROM
   echo "using API=$API ($api_from) SITES=$SITES ($sites_from)"
 
@@ -229,18 +232,18 @@ main() {
     fail "sites / is an HTML page (HTTP $code)"
   fi
   # Both home pages show the API base URL the servers were started with; these two checks
-  # catch a server whose AGENTPAGES_API_BASE_URL differs from the one this script uses.
+  # catch a server whose AGENTACK_API_BASE_URL differs from the one this script uses.
   api_html=$(html_escape "$API")
   if body_has "href=\"$api_html/dashboard\""; then
     pass "sites / links to the dashboard at $API/dashboard"
   else
-    fail "sites / links to the dashboard at $API/dashboard (the sites server has another AGENTPAGES_API_BASE_URL; after changing .env, run docker compose up -d again)"
+    fail "sites / links to the dashboard at $API/dashboard (the sites server has another AGENTACK_API_BASE_URL; after changing .env, run docker compose up -d again)"
   fi
   code=$(req GET "$API/")
   if [[ $code == 200 ]] && body_has "Base URL: <code>$api_html</code>"; then
     pass "API / shows the base URL $API"
   else
-    fail "API / shows the base URL $API (HTTP $code; the API server may have another AGENTPAGES_API_BASE_URL)"
+    fail "API / shows the base URL $API (HTTP $code; the API server may have another AGENTACK_API_BASE_URL)"
   fi
   code=$(req GET "$SITES/s/aaaaaaaaaaaaaaaa/missing.html")
   if [[ $code == 404 ]] && header_has "content-type: text/html"; then
@@ -265,7 +268,7 @@ main() {
 
   echo "== 4. publish a 2-file site"
   code=$(req POST "$API/v1/sites" -H "@$WORK/auth" -H 'Content-Type: application/json' --data-binary \
-    '{"files":[{"path":"index.html","content":"<!doctype html><title>AgentPages demo</title><link rel=\"stylesheet\" href=\"style.css\"><h1>Hello from AgentPages v1</h1>"},{"path":"style.css","content":"h1 { color: teal; }"}]}')
+    '{"files":[{"path":"index.html","content":"<!doctype html><title>AgenTack demo</title><link rel=\"stylesheet\" href=\"style.css\"><h1>Hello from AgenTack v1</h1>"},{"path":"style.css","content":"h1 { color: teal; }"}]}')
   expect "POST /v1/sites" 201 "$code"
   SITE_ID=$(json_str id) || fail "site id in the response"
   slug=$(json_str slug) || fail "slug in the response"
@@ -275,7 +278,7 @@ main() {
   echo "== 5. fetch the served page"
   code=$(req GET "$url")
   expect "GET the page" 200 "$code"
-  if body_has "Hello from AgentPages v1"; then pass "page content"; else fail "page content"; fi
+  if body_has "Hello from AgenTack v1"; then pass "page content"; else fail "page content"; fi
   if header_has "content-security-policy: sandbox allow-scripts allow-forms allow-popups"; then
     pass "CSP sandbox header"
   else
@@ -298,11 +301,11 @@ main() {
 
   echo "== 7. update"
   code=$(req PUT "$API/v1/sites/$SITE_ID" -H "@$WORK/auth" -H 'Content-Type: application/json' --data-binary \
-    '{"files":[{"path":"index.html","content":"<!doctype html><title>AgentPages demo</title><h1>Hello from AgentPages v2</h1>"}]}')
+    '{"files":[{"path":"index.html","content":"<!doctype html><title>AgenTack demo</title><h1>Hello from AgenTack v2</h1>"}]}')
   expect "PUT /v1/sites/{id}" 200 "$code"
   if [[ $(json_num version) == 2 ]]; then pass "version is 2"; else fail "version is 2"; fi
   code=$(req GET "$url")
-  if [[ $code == 200 ]] && body_has "Hello from AgentPages v2"; then pass "new content is served"; else fail "new content is served"; fi
+  if [[ $code == 200 ]] && body_has "Hello from AgenTack v2"; then pass "new content is served"; else fail "new content is served"; fi
   code=$(req GET "${url}style.css")
   expect "removed style.css is gone" 404 "$code"
 

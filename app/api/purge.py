@@ -1,6 +1,6 @@
 """Scheduled cleanup: delete every site of every expired trial key, then mark the key purged.
 
-Run by `agentpages purge-expired` (once, `--dry-run`, or `--loop` in the purger service).
+Run by `agentack purge-expired` (once, `--dry-run`, or `--loop` in the purger service).
 Which keys qualify is decided from each key's current state (kind trial, expires_at passed,
 not purged yet), and re-checked under the write lock for every site, so standard keys and
 their sites are never touched. Each site is removed with the same code as
@@ -18,7 +18,7 @@ from app.api.errors import ApiError
 from app.api.service import SiteService
 from app.storage import db
 
-logger = logging.getLogger("agentpages.purge")
+logger = logging.getLogger("agentack.purge")
 MARKER_DAYS = 30
 
 

@@ -1,4 +1,4 @@
-// AgentPages dashboard. Served from the API origin; talks only to /v1/ on that origin.
+// AgenTack dashboard. Served from the API origin; talks only to /v1/ on that origin.
 // The API key lives in one variable inside this closure, for this tab only; only when the
 // owner ticks the box is it also kept in this tab's sessionStorage, under one name, and it
 // is removed from there on sign-out, on any 401 and when the box is unticked. Every node is
@@ -12,7 +12,7 @@
   const KEY_FORMAT = /^ap_(trial_|kept_)?[A-Za-z0-9_-]{43}$/;
   const INVALID_KEY = "That key is invalid or was revoked.";
   const UNREACHABLE = "Could not reach the API.";
-  const STORED_KEY_NAME = "agentpages.dashboard.key";
+  const STORED_KEY_NAME = "agentack.dashboard.key";
 
   // Upload limits, mirrored from the server for fast feedback only; the server decides.
   const ALLOWED_EXTENSIONS = ["html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"];

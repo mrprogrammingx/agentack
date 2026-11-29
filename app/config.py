@@ -69,6 +69,9 @@ class Settings:
     # The hosted agentpages-mcp endpoint (Streamable HTTP), e.g. https://mcp.example.com/mcp.
     # Shown on the home page, /docs and llms.txt. Empty (default): those pages don't mention it.
     mcp_url: str = ""
+    # The project's source repository, linked as "GitHub" in the API home page header.
+    # Empty (default): the link is left out.
+    github_url: str = ""
     # The internal key endpoint for agentpages-mcp (POST /internal/v1/accounts/key), served by
     # a separate app on its own port, reachable only on the Docker network. Empty secret: that
     # app does not start. A secret: only in .env, only the API (try: openssl rand -hex 32).
@@ -155,6 +158,7 @@ def load_settings() -> Settings:
         privacy_url=_env_url("AGENTPAGES_PRIVACY_URL"),
         index_user_sites=_env_bool("AGENTPAGES_INDEX_USER_SITES", False),
         mcp_url=_env_url("AGENTPAGES_MCP_URL"),
+        github_url=_env_url("AGENTPAGES_GITHUB_URL"),
         internal_secret=_env("AGENTPAGES_INTERNAL_SECRET", "").strip(),
         internal_port=_env_int("AGENTPAGES_INTERNAL_PORT", 8002),
     )

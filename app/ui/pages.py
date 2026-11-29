@@ -413,7 +413,7 @@ def _mcp_docs_section(mcp_url: str) -> str:
         )
 
     return (
-        '<section class="section" aria-labelledby="mcp-title">\n'
+        '<section id="mcp" class="section" aria-labelledby="mcp-title">\n'
         '<h2 id="mcp-title">MCP server</h2>\n'
         f"<p>MCP clients can add AgentPages by URL: <code>{mcp}</code> (Streamable HTTP). It gives the "
         "model one tool, <code>create_website</code>, which publishes with the same limits and errors as "
@@ -688,6 +688,7 @@ class ProductFacts:
     trial: TrialInfo | None = None
     index_user_sites: bool = False
     mcp_url: str = ""
+    github_url: str = ""
 
     @property
     def api(self) -> str:
@@ -855,9 +856,69 @@ def _faq_html(facts: ProductFacts) -> str:
     )
 
 
+_ICON_PLUS = (
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>'
+)
+_ICON_MIC = (
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
+)
+_ICON_SEND = (
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'
+)
+AGENTACK_FAVICON_LINKS = ('<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">',)
+
+
+def _ag_header(facts: ProductFacts) -> str:
+    github = (
+        f'<a href="{escape(facts.github_url)}" rel="noopener">GitHub</a>\n' if facts.github_url else ""
+    )
+    return (
+        '<header class="ag-header">\n'
+        '<a class="ag-logo" href="/"><img src="/agentack-logo.svg" alt="AgenTack" width="124" height="36"></a>\n'
+        '<nav class="ag-nav" aria-label="Main">\n'
+        f'<a href="{DOCS_PATH}">Docs</a>\n{github}'
+        "</nav>\n"
+        '<div class="ag-cta">\n'
+        '<a class="ag-pill ag-pill-outline" href="/dashboard" data-track="open_dashboard_click">Dashboard</a>\n'
+        '<a class="ag-pill ag-pill-navy" href="/dashboard">Get a key</a>\n'
+        "</div>\n"
+        "</header>\n"
+    )
+
+
+def _ag_hero() -> str:
+    """Headline over a soft CSS glow, then a prompt box that is shown but switched off."""
+    return (
+        '<section class="ag-hero" aria-labelledby="ag-title">\n'
+        '<div class="ag-glow" aria-hidden="true"></div>\n'
+        '<h1 id="ag-title">Build something with your agent</h1>\n'
+        '<p class="ag-sub">Describe it, and AgenTack builds and publishes it live.</p>\n'
+        '<div class="ag-box" aria-disabled="true">\n'
+        '<span class="ag-soon">Coming soon</span>\n'
+        '<label class="visually-hidden" for="ag-prompt">Describe the page to build (coming soon)</label>\n'
+        '<textarea id="ag-prompt" rows="3" placeholder="Ask AgenTack to build a page…" '
+        'disabled readonly aria-disabled="true"></textarea>\n'
+        '<div class="ag-controls">\n'
+        f'<button type="button" class="ag-icon-btn" disabled aria-disabled="true" aria-label="Add files">{_ICON_PLUS}</button>\n'
+        '<span class="ag-right">\n'
+        '<button type="button" class="ag-mode" disabled aria-disabled="true">Build <span aria-hidden="true">▾</span></button>\n'
+        f'<button type="button" class="ag-icon-btn" disabled aria-disabled="true" aria-label="Voice input">{_ICON_MIC}</button>\n'
+        f'<button type="button" class="ag-send" disabled aria-disabled="true" aria-label="Send">{_ICON_SEND}</button>\n'
+        "</span>\n"
+        "</div>\n"
+        "</div>\n"
+        '<p class="ag-note">The AgenTack builder is coming soon. Today, connect your own agent: '
+        f'<a href="{DOCS_PATH}#mcp">Set up MCP</a> · '
+        '<a href="/dashboard">Get a free key</a></p>\n'
+        "</section>\n"
+    )
+
+
 def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     """The product home page on the API host: the one canonical home for search. No
-    JavaScript of its own and no inline styles (the API pages' CSP)."""
+    JavaScript of its own and no inline styles (the API pages' CSP). The prompt box is
+    disabled markup only: the builder is not live yet."""
     api, sites = escape(facts.api), escape(facts.sites)
     docs = DOCS_PATH
     actions = (
@@ -868,16 +929,18 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         actions = f'<a class="button" href="{sites}/#try">Try it free</a>\n' + actions.replace('"button"', '"button ghost"', 1)
     exts = ", ".join(f"<code>{escape(e)}</code>" for e in facts.extensions)
     body = (
-        _hero(
-            "AI agent website publishing",
-            "Let AI agents publish websites via API",
-            "AgentPages is a static site hosting API for AI agents: your agent sends HTML, CSS and images "
-            "as JSON in one HTTP request and gets a live URL back. No build step, no Git, no clicks.",
-            actions,
-            _terminal(api, sites),
-        )
+        _ag_hero()
         + _steps()
-        + '<section class="section" aria-labelledby="one-request-title">\n'
+        + '<section class="section ag-example" aria-labelledby="api-title">\n'
+        '<div class="ag-example-copy">\n'
+        '<h2 id="api-title">Let AI agents publish websites via API</h2>\n'
+        '<p class="hero-lead">AgentPages is a static site hosting API for AI agents: your agent sends HTML, CSS and images '
+        "as JSON in one HTTP request and gets a live URL back. No build step, no Git, no clicks.</p>\n"
+        f'<p class="hero-actions">{actions}</p>\n'
+        "</div>\n"
+        + _terminal(api, sites)
+        + "\n</section>\n"
+        '<section class="section" aria-labelledby="one-request-title">\n'
         '<h2 id="one-request-title">Publish a website via API in one request</h2>\n'
         "<p>Send <code>POST /v1/sites</code> with a list of files and your API key. The reply carries the "
         f"site's address, <code>{sites}/s/&lt;slug&gt;/</code>, and it is live at once. Send "
@@ -918,4 +981,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         f"{facts.api}{OG_IMAGE_PATH}",
         json_ld=home_json_ld(facts),
     )
-    return render_page("Home", body, "link", analytics=analytics, footer=True, seo=seo).encode("utf-8")
+    return render_page(
+        "Home", body, "link", analytics=analytics, footer=True, seo=seo,
+        header_html=_ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
+    ).encode("utf-8")

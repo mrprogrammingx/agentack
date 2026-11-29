@@ -193,10 +193,10 @@ def test_error_pages_have_decorative_art_and_a_way_home(page):
 
 
 def test_home_pages_share_the_hero_terminal_and_steps(sites, api):
-    for text in (asgi_get(sites.app, "/").body.decode(), api.get("/").text):
+    for text, hero in ((asgi_get(sites.app, "/").body.decode(), {"hero", "hero-copy"}), (api.get("/").text, {"ag-hero"})):
         tags = parse_page(text).tags
         classes = [attrs.get("class") for _, attrs in tags]
-        assert {"hero", "hero-copy", "hero-actions", "term", "steps"} <= set(classes)
+        assert hero | {"hero-actions", "term", "steps"} <= set(classes)
         assert classes.count("step") == 3
         assert text.count('<span class="t-line') == 4 and '<span class="caret"></span>' in text
         assert all(attrs.get("aria-hidden") == "true" for tag, attrs in tags if tag == "svg")
@@ -207,6 +207,31 @@ def test_home_pages_share_the_hero_terminal_and_steps(sites, api):
     assert '<a class="button ghost" href="#reference" data-track="read_api_click">Read the API</a>' in docs
     assert 'id="reference"' in docs
     assert '<a class="button" href="/docs" data-track="read_api_click">Read the API docs</a>' in api.get("/").text
+
+
+def test_api_home_has_the_agentack_header_and_a_disabled_prompt_box(api):
+    text = api.get("/").text
+    assert '<body class="ag-home"' in text
+    assert '<img src="/agentack-logo.svg" alt="AgenTack"' in text
+    assert '<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">' in text
+    assert '<a href="/docs">Docs</a>' in text
+    assert ">GitHub</a>" not in text  # no repository configured in tests
+    assert ">Dashboard</a>" in text and ">Get a key</a>" in text
+    assert '<h1 id="ag-title">Build something with your agent</h1>' in text
+    assert "Describe it, and AgenTack builds and publishes it live." in text
+    assert '<div class="ag-box" aria-disabled="true">' in text
+    assert 'placeholder="Ask AgenTack to build a page…" disabled readonly aria-disabled="true"' in text
+    tags = parse_page(text).tags
+    buttons = [attrs for tag, attrs in tags if tag == "button"]
+    assert len(buttons) == 4
+    assert all("disabled" in b and b.get("aria-disabled") == "true" for b in buttons)
+    assert '<span class="ag-soon">Coming soon</span>' in text
+    assert "The AgenTack builder is coming soon. Today, connect your own agent:" in text
+    assert '<a href="/docs#mcp">Set up MCP</a>' in text and ">Get a free key</a>" in text
+    assert "<script>" not in text and " style=" not in text
+    for path in ("/agentack-logo.svg", "/agentack-favicon.svg"):
+        r = api.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
 
 
 def test_render_page():

@@ -105,6 +105,7 @@ def create_app(
         trial=TrialInfo.from_settings(settings) if trial_keys else None,
         index_user_sites=settings.index_user_sites,
         mcp_url=settings.mcp_url,
+        github_url=settings.github_url,
     )
     app.state.home_page = api_home(facts, analytics)
     app.state.robots_txt = seo.robots_txt(settings.api_base_url).encode()

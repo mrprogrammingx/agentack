@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AgenTack">
+  <title>AgenTack</title>
+  <defs>
+    <linearGradient id="swoosh" x1="38" y1="294" x2="340" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#2CC3C7"/>
+    </linearGradient>
+    <clipPath id="t-right"><rect x="306" y="0" width="200" height="360"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#1B2F4E"/>
+  <!-- no circuit traces: they vanish at favicon sizes -->
+  <g transform="translate(256 262) scale(1.08) translate(-207 -186)">
+    <path d="M20 290 L140 40 L260 290 L212 290 L140 140 L68 290 Z" fill="#FFFFFF"/>
+    <path d="M30 296 C150 268 252 186 346 84 C282 214 196 282 124 296 Z" fill="url(#swoosh)"/>
+    <path d="M240 168 H394 L382 200 H331 V262 L306 332 L281 262 V200 H240 Z" fill="#FFFFFF"/>
+    <path d="M240 168 H394 L382 200 H331 V262 L306 332 L281 262 V200 H240 Z" fill="#2CC3C7" clip-path="url(#t-right)"/>
+  </g>
+</svg>

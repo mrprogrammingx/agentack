@@ -89,7 +89,8 @@ def test_both_home_pages_load_analytics_and_link_privacy(api_on, sites_on):
         assert f'<script src="/static/analytics.js" data-ga-id="{GA}" data-clarity-id="{CLARITY}" defer></script>' in page
         assert f'<footer class="site-footer"><a href="{PRIVACY}">Privacy</a></footer>' in page
         assert page.index("/static/analytics.js") > page.index("</main>")  # end of <body>
-        assert "<body>\n" in page  # Clarity allowed
+        body = re.search(r"<body[^>]*>", page).group(0)
+        assert "ga-only" not in body  # Clarity allowed
 
 
 def test_analytics_js_is_served_on_both_hosts(api_on, sites_on):

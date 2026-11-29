@@ -1,7 +1,7 @@
-"""The internal key endpoint for agentpages-mcp: POST /internal/v1/accounts/key.
+"""The internal key endpoint for agentack-mcp: POST /internal/v1/accounts/key.
 
-agentpages-mcp signs people in with an email magic link. Once it has verified an email, it
-asks this endpoint for that email's key. AgentPages stores only key hashes, so it can never
+agentack-mcp signs people in with an email magic link. Once it has verified an email, it
+asks this endpoint for that email's key. AgenTack stores only key hashes, so it can never
 hand back an existing key: it rotates it instead.
 
 - No key for the email: a new kept key (restricted, never expires) with the email. 201.
@@ -9,11 +9,11 @@ hand back an existing key: it rotates it instead.
   upgrade-key): a new key of the same kind takes over its sites, name, email and counters,
   and the old key is revoked. 200.
 
-This is a separate app on its own port (AGENTPAGES_INTERNAL_PORT), never the public one:
+This is a separate app on its own port (AGENTACK_INTERNAL_PORT), never the public one:
 the tunnel sends the whole API hostname to api:8000, so a route there would be on the
 internet. The port is not published and not in the tunnel; only containers on
 agentpages_net reach it. Every call must also carry Authorization: Bearer
-AGENTPAGES_INTERNAL_SECRET. Without the secret the app is not created at all.
+AGENTACK_INTERNAL_SECRET. Without the secret the app is not created at all.
 
 The reply holds a live key: Cache-Control: no-store. Neither the key nor the email is ever
 logged.
@@ -39,7 +39,7 @@ from app import trial_rules
 from app.storage import db
 from app.storage.layout import Layout
 
-logger = logging.getLogger("agentpages.api")
+logger = logging.getLogger("agentack.api")
 
 INTERNAL_SECRET_MIN_LENGTH = 32
 MAX_INTERNAL_BODY_BYTES = 4 * 1024
@@ -98,7 +98,7 @@ class AccountKeys:
 def check_secret(settings: Settings) -> None:
     if len(settings.internal_secret) < INTERNAL_SECRET_MIN_LENGTH:
         raise ValueError(
-            f"AGENTPAGES_INTERNAL_SECRET must be at least {INTERNAL_SECRET_MIN_LENGTH} characters "
+            f"AGENTACK_INTERNAL_SECRET must be at least {INTERNAL_SECRET_MIN_LENGTH} characters "
             "(try: openssl rand -hex 32)"
         )
 
@@ -111,7 +111,7 @@ def _authorized(request: Request, secret: bytes) -> bool:
 
 
 def create_internal_app(settings: Settings, *, clock: Clock = system_clock) -> FastAPI:
-    """The internal app. Raises ValueError when AGENTPAGES_INTERNAL_SECRET is unset or short,
+    """The internal app. Raises ValueError when AGENTACK_INTERNAL_SECRET is unset or short,
     so it can never run unprotected."""
     check_secret(settings)
     secret = settings.internal_secret.encode("utf-8")

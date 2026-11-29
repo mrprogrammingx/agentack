@@ -58,8 +58,8 @@ def test_trial_html_gets_meta_robots_and_the_banner_right_after_body(sites_app, 
     assert int(r.headers["content-length"]) == len(r.body)
     assert body.startswith("<!doctype html><html><head><meta name=\"robots\" content=\"noindex, nofollow\"><title>")
     after_body = body.split("<body>", 1)[1]
-    assert after_body.startswith('<agentpages-demo id="agentpages-demo" data-expires="2026-11-27T13:00:00Z"')
-    assert "Demo site" in body and "made with AgentPages" in body and "expires at 13:00 UTC" in body
+    assert after_body.startswith('<agentack-demo id="agentack-demo" data-expires="2026-11-27T13:00:00Z"')
+    assert "Demo site" in body and "made with AgenTack" in body and "expires at 13:00 UTC" in body
     assert 'href="/#try"' in body and "Make your own →" in body
     assert after_body.endswith("<h1>Hi</h1></body></html>")
     # Still sandboxed like every site page.
@@ -68,7 +68,7 @@ def test_trial_html_gets_meta_robots_and_the_banner_right_after_body(sites_app, 
 
 def test_page_without_a_body_tag_gets_the_banner_first(sites_app, trial_site):
     body = get(sites_app, trial_site, "bare.html").body.decode()
-    assert body.startswith('<meta name="robots" content="noindex, nofollow"><agentpages-demo ')
+    assert body.startswith('<meta name="robots" content="noindex, nofollow"><agentack-demo ')
     assert body.endswith("<p>no body tag</p>")
 
 
@@ -106,7 +106,7 @@ def test_standard_sites_are_byte_for_byte_unchanged(sites_app, standard_site, da
         expected = content if isinstance(content, bytes) else content.encode()
         assert r.body == expected, path
         assert r.headers["x-robots-tag"] == "noindex"  # a header only; the bytes are unchanged
-        assert b"agentpages-demo" not in r.body
+        assert b"agentack-demo" not in r.body
         assert r.headers["cache-control"] == "no-cache"
         assert "etag" in r.headers
     assert not (data_dir / "slugs" / "trial").exists()
@@ -164,7 +164,7 @@ def test_a_tampered_marker_is_ignored(sites_app, standard_site, data_dir):
 def test_banner_is_self_contained_and_pinned():
     html = banner.banner_html("2026-11-27T13:00:00Z").decode()
     parts = parse_page(html)
-    host = next(attrs for tag, attrs in parts.tags if tag == "agentpages-demo")
+    host = next(attrs for tag, attrs in parts.tags if tag == "agentack-demo")
     style = host["style"]
     for rule in ("display:block!important", "position:fixed!important", "z-index:2147483647!important",
                  "visibility:visible!important", "opacity:1!important", "top:0!important"):
@@ -187,7 +187,7 @@ def test_purge_tests_still_see_no_trial_dir_as_orphan(trial_api, trial_site, tri
 
     from app.api.main import create_app as create_api
 
-    caplog.set_level(logging.WARNING, logger="agentpages")
+    caplog.set_level(logging.WARNING, logger="agentack")
     with TestClient(create_api(trial_settings)):
         pass
     assert "orphan" not in caplog.text

@@ -13,7 +13,7 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-logger = logging.getLogger("agentpages.api")
+logger = logging.getLogger("agentack.api")
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 # Cloudflare documents tokens of up to 2048 characters.

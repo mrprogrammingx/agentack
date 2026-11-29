@@ -1,4 +1,4 @@
-// AgentPages sites home page: the "Try it free" and "Keep your site" cards. Served from the sites origin as
+// AgenTack sites home page: the "Try it free" and "Keep your site" cards. Served from the sites origin as
 // /home.js, the page's only script. Cloudflare Turnstile is loaded only when the visitor
 // asks for a key, so nobody else loads a third-party script. The key is shown once, in
 // this page only: it is never stored, and it reaches the dashboard in the URL fragment,

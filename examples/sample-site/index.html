@@ -6,7 +6,7 @@
   <title>Sample site: published with one HTTP request</title>
   <meta name="theme-color" content="#111315">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="A tiny interactive site that teaches how AgentPages works. Publish it, poke it, change it, publish it again.">
+  <meta name="description" content="A tiny interactive site that teaches how AgenTack works. Publish it, poke it, change it, publish it again.">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
@@ -16,7 +16,7 @@
 
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="./"><img src="logo.svg" alt="" width="32" height="32"> <b>AgentPages</b> <span>Sample</span></a>
+      <a class="brand" href="./"><img src="logo.svg" alt="" width="32" height="32"> <b>AgenTack</b> <span>Sample</span></a>
       <nav aria-label="Sections">
         <a href="#lab">Sandbox lab</a>
         <a href="#publish">Publish it</a>
@@ -35,7 +35,7 @@
         <div class="hero-copy">
         <p class="eyebrow">You are looking at a published site</p>
         <h1>Published by one HTTP request<span class="dot" aria-hidden="true"></span></h1>
-        <p class="lead">Every byte of this page (HTML, CSS, JavaScript, SVG, WebP) travelled as JSON through <code>POST /v1/sites</code>. Poke around. This page is built to teach you how AgentPages behaves.</p>
+        <p class="lead">Every byte of this page (HTML, CSS, JavaScript, SVG, WebP) travelled as JSON through <code>POST /v1/sites</code>. Poke around. This page is built to teach you how AgenTack behaves.</p>
         <ul class="chips" aria-label="What this page contains">
           <li class="chip">7 files</li>
           <li class="chip">no build step</li>
@@ -69,7 +69,7 @@
         <figure class="clip">
           <picture>
             <source media="(prefers-reduced-motion: reduce)" srcset="how-it-works-poster.webp">
-            <img src="how-it-works.webp" width="720" height="302" alt="Animated clip: the AgentPages title over screenshot cards in 3D, then close-ups of signing in with an API key, publishing a folder, a site's address and the sandbox lab, before pulling back to the title">
+            <img src="how-it-works.webp" width="720" height="302" alt="Animated clip: the AgenTack title over screenshot cards in 3D, then close-ups of signing in with an API key, publishing a folder, a site's address and the sandbox lab, before pulling back to the title">
           </picture>
           <figcaption>Sign in with an API key, publish a folder, get your own address, stay sandboxed.</figcaption>
         </figure>
@@ -80,7 +80,7 @@
       <div class="wrap">
         <p class="kicker">1 &middot; Sandbox lab</p>
         <h2 id="lab-title">Five promises, checked live in your browser.</h2>
-        <p class="sub">AgentPages serves every site under <code>Content-Security-Policy: sandbox</code>. That gives this page an opaque origin: it can run scripts, but it cannot touch cookies, storage or other sites. These checks try, and report what really happened.</p>
+        <p class="sub">AgenTack serves every site under <code>Content-Security-Policy: sandbox</code>. That gives this page an opaque origin: it can run scripts, but it cannot touch cookies, storage or other sites. These checks try, and report what really happened.</p>
         <div class="lab-head">
           <p class="verdict" id="verdict" role="status" aria-live="polite">Running checks&hellip;</p>
           <button class="btn primary" type="button" id="replay">Run them again</button>
@@ -94,7 +94,7 @@
       <div class="wrap tabs">
         <p class="kicker">2 &middot; Publish it yourself</p>
         <h2 id="publish-title">Three ways to put a site online in under a minute.</h2>
-        <p class="sub">You need an API key (an operator creates it with <code>agentpages create-key</code>) and the API address. Then pick a path.</p>
+        <p class="sub">You need an API key (an operator creates it with <code>agentack create-key</code>) and the API address. Then pick a path.</p>
         <div role="tablist" aria-label="How to publish">
           <button role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true" type="button">Dashboard</button>
           <button role="tab" id="tab-py" aria-controls="panel-py" aria-selected="false" tabindex="-1" type="button">Python script</button>
@@ -112,11 +112,11 @@
 
         <div role="tabpanel" id="panel-py" aria-labelledby="tab-py" tabindex="0" hidden>
           <p>The repo ships a tiny script (standard library only) that turns any folder into the request body, sends it, and prints the URL.</p>
-          <div class="code"><button class="copy" type="button" data-copy="export AGENTPAGES_API_BASE_URL=https://your-api-address
-export AGENTPAGES_API_KEY=ap_your_key
+          <div class="code"><button class="copy" type="button" data-copy="export AGENTACK_API_BASE_URL=https://your-api-address
+export AGENTACK_API_KEY=ap_your_key
 python3 examples/publish_folder.py examples/sample-site">Copy</button><pre class="has-copy" tabindex="0"><span class="dim"># 1. publish</span>
-export AGENTPAGES_API_BASE_URL=https://your-api-address
-export AGENTPAGES_API_KEY=ap_your_key
+export AGENTACK_API_BASE_URL=https://your-api-address
+export AGENTACK_API_KEY=ap_your_key
 python3 examples/publish_folder.py examples/sample-site
 
 <span class="dim"># 2. change something, then replace the same site (version goes up by one)</span>

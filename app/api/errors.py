@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-logger = logging.getLogger("agentpages.api")
+logger = logging.getLogger("agentack.api")
 
 _CODES = {
     400: "bad_request",

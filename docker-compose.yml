@@ -1,4 +1,4 @@
-# AgentPages: one image, two services on two origins (see docs/DESIGN.md "Overview").
+# AgenTack: one image, two services on two origins (see docs/DESIGN.md "Overview").
 # Needs Docker Engine 26+ / Compose 2.26+ for volume subpaths.
 name: agentpages
 
@@ -25,15 +25,15 @@ services:
   api:
     <<: *service
     build: . # Only api builds the shared image; building it twice in parallel races on the tag.
-    # The public API on 8000, plus the internal key endpoint on AGENTPAGES_INTERNAL_PORT when
-    # AGENTPAGES_INTERNAL_SECRET is set (app/api/serve.py). Only 8000 is ever published.
+    # The public API on 8000, plus the internal key endpoint on AGENTACK_INTERNAL_PORT when
+    # AGENTACK_INTERNAL_SECRET is set (app/api/serve.py). Only 8000 is ever published.
     command: ["python", "-m", "app.api.serve", "--host", "0.0.0.0", "--port", "8000"]
     environment: # DESIGN.md: explicit settings only, no env_file, so nothing else from .env reaches the container.
-      AGENTPAGES_DATA_DIR: /data
+      AGENTACK_DATA_DIR: /data
       # Public base URLs (not secrets) from .env: site URLs in API responses, and the links
       # and examples on the home pages.
-      AGENTPAGES_API_BASE_URL: ${AGENTPAGES_API_BASE_URL:-http://localhost:8000}
-      AGENTPAGES_SITES_BASE_URL: ${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}
+      AGENTACK_API_BASE_URL: ${AGENTACK_API_BASE_URL:-${AGENTPAGES_API_BASE_URL:-http://localhost:8000}}
+      AGENTACK_SITES_BASE_URL: ${AGENTACK_SITES_BASE_URL:-${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}}
       # Free trial keys (README "Free trial keys"). Empty TURNSTILE_SECRET_KEY: trial keys off.
       # The secret and the salt are secrets: only in .env, and only the API gets them.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
@@ -49,30 +49,30 @@ services:
       # "Keep it" (README): keeps per visitor IP per day, kept keys per email address.
       KEEPS_PER_IP_PER_DAY: ${KEEPS_PER_IP_PER_DAY:-3}
       KEPT_KEYS_PER_EMAIL: ${KEPT_KEYS_PER_EMAIL:-1}
-      AGENTPAGES_KEEP_ENABLED: ${AGENTPAGES_KEEP_ENABLED:-true}
-      AGENTPAGES_CONTACT_EMAIL: ${AGENTPAGES_CONTACT_EMAIL:-}
+      AGENTACK_KEEP_ENABLED: ${AGENTACK_KEEP_ENABLED:-${AGENTPAGES_KEEP_ENABLED:-true}}
+      AGENTACK_CONTACT_EMAIL: ${AGENTACK_CONTACT_EMAIL:-${AGENTPAGES_CONTACT_EMAIL:-}}
       # The header the proxy puts the visitor's IP in (CF-Connecting-IP behind Cloudflare).
-      AGENTPAGES_CLIENT_IP_HEADER: ${AGENTPAGES_CLIENT_IP_HEADER:-}
+      AGENTACK_CLIENT_IP_HEADER: ${AGENTACK_CLIENT_IP_HEADER:-${AGENTPAGES_CLIENT_IP_HEADER:-}}
       # The read-only /admin stats page (a secret: only in .env, only the API). Empty: no /admin.
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # Analytics on the home pages and /dashboard (README "Analytics"); public ids, not
-      # secrets. Empty AGENTPAGES_GA_ID: no analytics. Users' sites never get it.
-      AGENTPAGES_GA_ID: ${AGENTPAGES_GA_ID:-}
-      AGENTPAGES_CLARITY_ID: ${AGENTPAGES_CLARITY_ID:-}
-      AGENTPAGES_PRIVACY_URL: ${AGENTPAGES_PRIVACY_URL:-}
+      # secrets. Empty AGENTACK_GA_ID: no analytics. Users' sites never get it.
+      AGENTACK_GA_ID: ${AGENTACK_GA_ID:-${AGENTPAGES_GA_ID:-}}
+      AGENTACK_CLARITY_ID: ${AGENTACK_CLARITY_ID:-${AGENTPAGES_CLARITY_ID:-}}
+      AGENTACK_PRIVACY_URL: ${AGENTACK_PRIVACY_URL:-${AGENTPAGES_PRIVACY_URL:-}}
       # Search engines may index sites made with standard keys (true); default: noindex.
-      AGENTPAGES_INDEX_USER_SITES: ${AGENTPAGES_INDEX_USER_SITES:-false}
-      # The hosted agentpages-mcp endpoint shown on the home page, /docs and llms.txt (public, not a secret). Empty: not shown.
-      AGENTPAGES_MCP_URL: ${AGENTPAGES_MCP_URL:-}
-      # The internal key endpoint for agentpages-mcp (README "Internal key endpoint"): a separate
+      AGENTACK_INDEX_USER_SITES: ${AGENTACK_INDEX_USER_SITES:-${AGENTPAGES_INDEX_USER_SITES:-false}}
+      # The hosted agentack-mcp endpoint shown on the home page, /docs and llms.txt (public, not a secret). Empty: not shown.
+      AGENTACK_MCP_URL: ${AGENTACK_MCP_URL:-${AGENTPAGES_MCP_URL:-}}
+      # The internal key endpoint for agentack-mcp (README "Internal key endpoint"): a separate
       # app on this port, reachable only on agentpages_net, never published, never in the tunnel.
       # The secret is a secret: only in .env, only the API. Empty: the internal app does not start.
-      AGENTPAGES_INTERNAL_SECRET: ${AGENTPAGES_INTERNAL_SECRET:-}
-      AGENTPAGES_INTERNAL_PORT: ${AGENTPAGES_INTERNAL_PORT:-8002}
+      AGENTACK_INTERNAL_SECRET: ${AGENTACK_INTERNAL_SECRET:-${AGENTPAGES_INTERNAL_SECRET:-}}
+      AGENTACK_INTERNAL_PORT: ${AGENTACK_INTERNAL_PORT:-${AGENTPAGES_INTERNAL_PORT:-8002}}
     volumes:
       - agentpages_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
     ports:
-      - "127.0.0.1:${AGENTPAGES_API_PORT:-8000}:8000" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
+      - "127.0.0.1:${AGENTACK_API_PORT:-${AGENTPAGES_API_PORT:-8000}}:8000" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/v1/healthz', timeout=3)"]
       interval: 10s
@@ -89,27 +89,27 @@ services:
     # them secrets), and nothing else: no keys, no Turnstile secret, no salt, no
     # ANTHROPIC_API_KEY, no env_file, and no DB mount.
     environment:
-      AGENTPAGES_DATA_DIR: /data
-      AGENTPAGES_API_BASE_URL: ${AGENTPAGES_API_BASE_URL:-http://localhost:8000}
-      AGENTPAGES_SITES_BASE_URL: ${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}
+      AGENTACK_DATA_DIR: /data
+      AGENTACK_API_BASE_URL: ${AGENTACK_API_BASE_URL:-${AGENTPAGES_API_BASE_URL:-http://localhost:8000}}
+      AGENTACK_SITES_BASE_URL: ${AGENTACK_SITES_BASE_URL:-${AGENTPAGES_SITES_BASE_URL:-http://localhost:8001}}
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TRIAL_KEY_TTL_MINUTES: ${TRIAL_KEY_TTL_MINUTES:-60}
-      AGENTPAGES_ABUSE_EMAIL: ${AGENTPAGES_ABUSE_EMAIL:-} # "Report abuse" in the trial banner; public.
+      AGENTACK_ABUSE_EMAIL: ${AGENTACK_ABUSE_EMAIL:-${AGENTPAGES_ABUSE_EMAIL:-}} # "Report abuse" in the trial banner; public.
       # The trial rules shown on the home page: the same values the API enforces.
       TRIAL_MAX_SITES: ${TRIAL_MAX_SITES:-3}
       TRIAL_MAX_FILES: ${TRIAL_MAX_FILES:-20}
       TRIAL_MAX_SITE_BYTES: ${TRIAL_MAX_SITE_BYTES:-2097152}
       TRIAL_MAX_FILE_BYTES: ${TRIAL_MAX_FILE_BYTES:-524288}
       TRIAL_KEYS_PER_IP_PER_DAY: ${TRIAL_KEYS_PER_IP_PER_DAY:-3}
-      AGENTPAGES_KEEP_ENABLED: ${AGENTPAGES_KEEP_ENABLED:-true}
-      AGENTPAGES_CONTACT_EMAIL: ${AGENTPAGES_CONTACT_EMAIL:-}
+      AGENTACK_KEEP_ENABLED: ${AGENTACK_KEEP_ENABLED:-${AGENTPAGES_KEEP_ENABLED:-true}}
+      AGENTACK_CONTACT_EMAIL: ${AGENTACK_CONTACT_EMAIL:-${AGENTPAGES_CONTACT_EMAIL:-}}
       # Analytics on the home pages and /dashboard (README "Analytics"); public ids, not
-      # secrets. Empty AGENTPAGES_GA_ID: no analytics. Users' sites never get it.
-      AGENTPAGES_GA_ID: ${AGENTPAGES_GA_ID:-}
-      AGENTPAGES_CLARITY_ID: ${AGENTPAGES_CLARITY_ID:-}
-      AGENTPAGES_PRIVACY_URL: ${AGENTPAGES_PRIVACY_URL:-}
+      # secrets. Empty AGENTACK_GA_ID: no analytics. Users' sites never get it.
+      AGENTACK_GA_ID: ${AGENTACK_GA_ID:-${AGENTPAGES_GA_ID:-}}
+      AGENTACK_CLARITY_ID: ${AGENTACK_CLARITY_ID:-${AGENTPAGES_CLARITY_ID:-}}
+      AGENTACK_PRIVACY_URL: ${AGENTACK_PRIVACY_URL:-${AGENTPAGES_PRIVACY_URL:-}}
       # Search engines may index sites made with standard keys (true); default: noindex.
-      AGENTPAGES_INDEX_USER_SITES: ${AGENTPAGES_INDEX_USER_SITES:-false}
+      AGENTACK_INDEX_USER_SITES: ${AGENTACK_INDEX_USER_SITES:-${AGENTPAGES_INDEX_USER_SITES:-false}}
     volumes: # DESIGN.md overview: only data/sites and data/slugs, read-only; agentpages.db is never mounted here.
       - type: volume
         source: agentpages_data
@@ -126,7 +126,7 @@ services:
           subpath: slugs
           nocopy: true
     ports:
-      - "127.0.0.1:${AGENTPAGES_SITES_PORT:-8001}:8001" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
+      - "127.0.0.1:${AGENTACK_SITES_PORT:-${AGENTPAGES_SITES_PORT:-8001}}:8001" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
     depends_on:
       api:
         condition: service_healthy # The API creates sites/ and slugs/ in the volume before the subpaths are mounted.
@@ -143,9 +143,9 @@ services:
     # The one runner of the scheduled cleanup: deletes the sites of expired trial keys every
     # PURGE_INTERVAL_SECONDS. One container, so never two purges at once; never inside the
     # API workers. Pause it with `docker compose stop purger` (deploy/RUNBOOK.md).
-    command: ["agentpages", "purge-expired", "--loop"]
+    command: ["agentack", "purge-expired", "--loop"]
     environment: # Explicit settings only, no env_file: no Turnstile secret, no salt.
-      AGENTPAGES_DATA_DIR: /data
+      AGENTACK_DATA_DIR: /data
       PURGE_INTERVAL_SECONDS: ${PURGE_INTERVAL_SECONDS:-300}
     volumes:
       - agentpages_data:/data # Same volume and kernel as the API: SQLite locking and WAL work across both.

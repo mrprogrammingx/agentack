@@ -210,7 +210,7 @@ def test_numbers_on_the_page(admin_api, make_key):
     assert "sites: 1 standard, 0 kept, 1 trial" in page
     assert ">script</text>" in page  # the rejection reason in the chart
     assert "100%" in page or "0%" in page
-    assert "disk used" in page and "AgentPages data" in page
+    assert "disk used" in page and "AgenTack data" in page
 
 
 def test_no_secrets_on_the_page(admin_api, make_key, data_dir):

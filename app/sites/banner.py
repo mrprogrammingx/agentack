@@ -58,7 +58,7 @@ _SHADOW_CSS = (
 # script removes it, hides it with the hidden attribute or rewrites its inline style. On
 # any error the static text and the parser-built bar stay as they are.
 _SCRIPT = (
-    "(function(){try{var h=document.getElementById('agentpages-demo');if(!h)return;"
+    "(function(){try{var h=document.getElementById('agentack-demo');if(!h)return;"
     "var s=h.nextElementSibling,hs=h.getAttribute('style'),ss=s&&s.getAttribute('style');"
     "var e=Date.parse(h.getAttribute('data-expires'));"
     "function u(){try{var t=h.shadowRoot&&h.shadowRoot.getElementById('t');if(!t)return;"
@@ -112,16 +112,16 @@ def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = 
         f'<a class="report" href="{escape(report)}" target="_top">Report abuse</a>' if report else ""
     )
     return (
-        f'<agentpages-demo id="agentpages-demo" data-expires="{escape(expires_at)}" style="{_HOST_STYLE}">'
+        f'<agentack-demo id="agentack-demo" data-expires="{escape(expires_at)}" style="{_HOST_STYLE}">'
         '<template shadowrootmode="open">'
         f"<style>{_SHADOW_CSS}</style>"
         '<div class="bar" role="note" aria-label="Demo site notice">'
-        '<span class="msg">Demo site<span class="long"> · made with AgentPages</span> · '
+        '<span class="msg">Demo site<span class="long"> · made with AgenTack</span> · '
         f'<span id="t">{escape(static_expiry(expires_at))}</span></span>'
         + ('<a class="keep" href="/#keep" target="_top">Keep this site →</a>' if keep else "")
         + f'<a class="make" href="{escape(home_href)}" target="_top">Make your own →</a>'
         f"{report_link}"
-        "</div></template></agentpages-demo>"
+        "</div></template></agentack-demo>"
         f'<div aria-hidden="true" style="{_SPACER_STYLE}"></div>'
         f"<script>{_SCRIPT}</script>"
     ).encode("utf-8")

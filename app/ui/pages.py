@@ -83,7 +83,7 @@ def _error_page(code: int, title: str, message: str, art: str, extra: str = "") 
         f"<h1>{title}</h1>\n"
         f'<p class="oops-lead">{message}</p>\n'
         f"{extra}"
-        '<p><a class="button" href="/">Go to AgentPages home</a></p>\n'
+        '<p><a class="button" href="/">Go to AgenTack home</a></p>\n'
         "</div>"
     )
     return render_page(title, body, "inline", noindex=True).encode("utf-8")
@@ -105,7 +105,7 @@ SITES_EXPIRED = _error_page(
     "This demo site has expired",
     "It was published with a free trial key, and demo sites are removed when their key expires.",
     _LOST_PAGE,
-    '<p class="muted">Want your own? You can publish a site in 30 seconds from the AgentPages '
+    '<p class="muted">Want your own? You can publish a site in 30 seconds from the AgenTack '
     "home page.</p>\n",
 )
 SITES_405 = _error_page(
@@ -127,7 +127,7 @@ def _terminal(api: str, sites: str) -> str:
     then shows the result; without motion it is all there at once."""
     lines = (
         f'<span class="t-line t-cmd">curl -X POST {api}/v1/sites \\</span>',
-        '<span class="t-line">  -H "Authorization: Bearer $AGENTPAGES_API_KEY" \\</span>',
+        '<span class="t-line">  -H "Authorization: Bearer $AGENTACK_API_KEY" \\</span>',
         '<span class="t-line">  -H "Content-Type: application/json" \\</span>',
         "<span class=\"t-line\">  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"&lt;h1&gt;Hello&lt;/h1&gt;\"}]}'</span>",
         f'<span class="t-out"><span class="t-ok">✓ published</span> {sites}/s/&lt;slug&gt;/</span>',
@@ -254,7 +254,7 @@ def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int, info:
             '<section class="card" aria-labelledby="key-title">\n'
             '<h2 id="key-title">Get an API key</h2>\n'
             "<p>There is no sign-up. An operator creates keys on the server:</p>\n"
-            "<pre><code>agentpages create-key --name &lt;label&gt;</code></pre>\n"
+            "<pre><code>agentack create-key --name &lt;label&gt;</code></pre>\n"
             '<p class="hint">&lt;label&gt; is any name that helps you remember who the key is for.</p>\n'
             "</section>\n"
         )
@@ -357,7 +357,7 @@ def sites_landing(
         _hero(
             "Web hosting for AI agents",
             "Static websites, published by AI agents.",
-            "AgentPages lets AI agents publish static websites through a small HTTP API. Every site "
+            "AgenTack lets AI agents publish static websites through a small HTTP API. Every site "
             f"lives at its own address on this server: <code>{sites}/s/&lt;slug&gt;/</code>.",
             actions,
             _terminal(api, sites),
@@ -388,13 +388,13 @@ def _mib(n: int) -> str:
     return f"{n // (1024 * 1024)} MiB" if n % (1024 * 1024) == 0 else f"{n:,} bytes"
 
 
-# Per-client configs for the hosted MCP server, kept in the agentpages-mcp README.
-MCP_CLIENTS_URL = "https://github.com/mrprogrammingx/agentpages-mcp#connecting-to-a-hosted-server"
+# Per-client configs for the hosted MCP server, kept in the agentack-mcp README.
+MCP_CLIENTS_URL = "https://github.com/mrprogrammingx/agentack-mcp#connecting-to-a-hosted-server"
 
 
 def mcp_add_command(mcp_url: str) -> str:
     """The one-line Claude Code command that adds the hosted MCP server (plain text)."""
-    return f'claude mcp add --transport http agentpages {mcp_url} --header "Authorization: Bearer ap_…"'
+    return f'claude mcp add --transport http agentack {mcp_url} --header "Authorization: Bearer ap_…"'
 
 
 def _mcp_docs_section(mcp_url: str) -> str:
@@ -408,14 +408,14 @@ def _mcp_docs_section(mcp_url: str) -> str:
         # Other clients differ again (VS Code: "servers" + "type": "http"), so each snippet is
         # labelled with the one client it is for.
         return escape(
-            '{"mcpServers": {"agentpages": {"' + url_key + '": "' + mcp_url + '", '
+            '{"mcpServers": {"agentack": {"' + url_key + '": "' + mcp_url + '", '
             '"headers": {"Authorization": "Bearer ap_…"}}}}'
         )
 
     return (
         '<section id="mcp" class="section" aria-labelledby="mcp-title">\n'
         '<h2 id="mcp-title">MCP server</h2>\n'
-        f"<p>MCP clients can add AgentPages by URL: <code>{mcp}</code> (Streamable HTTP). It gives the "
+        f"<p>MCP clients can add AgenTack by URL: <code>{mcp}</code> (Streamable HTTP). It gives the "
         "model one tool, <code>create_website</code>, which publishes with the same limits and errors as "
         "<code>POST /v1/sites</code>. Send your own API key in the <code>Authorization</code> header; "
         "the server keeps no key of its own.</p>\n"
@@ -427,7 +427,7 @@ def _mcp_docs_section(mcp_url: str) -> str:
         f"<pre><code>{config('httpUrl')}</code></pre>\n"
         "<p>Other clients name these fields differently (VS Code, for example, uses "
         '<code>servers</code> with <code>"type": "http"</code>): see the '
-        f'<a href="{MCP_CLIENTS_URL}">agentpages-mcp client list</a>.</p>\n'
+        f'<a href="{MCP_CLIENTS_URL}">agentack-mcp client list</a>.</p>\n'
         "</section>\n"
     )
 
@@ -482,8 +482,8 @@ def api_landing(
     body = (
         _hero(
             "Static site hosting API",
-            "AgentPages API reference",
-            "The AgentPages API publishes a static website from one JSON request: send your files over "
+            "AgenTack API reference",
+            "The AgenTack API publishes a static website from one JSON request: send your files over "
             "HTTP and get a live link back. Sites are served from "
             f'<a href="{sites}/">{sites}</a>. '
             f'<span class="hint">Last updated <time datetime="{DOCS_UPDATED}">{_long_date(DOCS_UPDATED)}</time>.</span>',
@@ -500,10 +500,10 @@ def api_landing(
         + (
             f'<p>No sign-up: get a free key that works for {duration_words(trial_key_minutes)[0]} on the '
             f'<a href="{sites}/#try">sites home page</a>. Longer-lived keys are made by an operator with '
-            "<code>agentpages create-key --name &lt;label&gt;</code>.</p>\n"
+            "<code>agentack create-key --name &lt;label&gt;</code>.</p>\n"
             if trial_key_minutes is not None
             else "<p>There is no sign-up: an operator creates keys with "
-            "<code>agentpages create-key --name &lt;label&gt;</code>.</p>\n"
+            "<code>agentack create-key --name &lt;label&gt;</code>.</p>\n"
         )
         + "</section>\n"
         '<section class="section" aria-labelledby="endpoints-title">\n'
@@ -648,19 +648,19 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytic
 DOCS_UPDATED = "2026-11-28"
 DOCS_PATH = "/docs"
 
-HOME_TITLE = "AgentPages: Let AI Agents Publish Websites via API"
+HOME_TITLE = "AgenTack: Let AI Agents Publish Websites via API"
 HOME_DESCRIPTION = (
     "Static site hosting API for AI agents. Publish HTML from Claude, ChatGPT or any MCP "
     "client in one HTTP request and get a live URL back."
 )
-DOCS_TITLE = "AgentPages API: Publish a Static Site in One Request"
+DOCS_TITLE = "AgenTack API: Publish a Static Site in One Request"
 DOCS_DESCRIPTION = (
-    "AgentPages API reference: endpoints, bearer-key auth, JSON upload format, size limits "
+    "AgenTack API reference: endpoints, bearer-key auth, JSON upload format, size limits "
     "and a copyable curl command to publish a static site."
 )
-SITES_HOME_TITLE = "Try AgentPages Free: Publish a Site From Your AI Agent"
+SITES_HOME_TITLE = "Try AgenTack Free: Publish a Site From Your AI Agent"
 SITES_HOME_DESCRIPTION = (
-    "Get a free AgentPages trial key with no sign-up and publish a static website from your "
+    "Get a free AgenTack trial key with no sign-up and publish a static website from your "
     "AI agent in 30 seconds with one curl command."
 )
 
@@ -734,7 +734,7 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
     security = (
         "API keys are stored only as hashes and sent in an Authorization: Bearer header. Every site is "
         "served with a sandboxing Content-Security-Policy, so uploaded pages run in an isolated origin "
-        "and can't read AgentPages or other sites."
+        "and can't read AgenTack or other sites."
     )
     if trial is not None:
         not_allowed = ", ".join(trial_rules.NOT_ALLOWED[:-1]) + " and " + trial_rules.NOT_ALLOWED[-1]
@@ -747,17 +747,17 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
     else:
         search = (
             "No. Every user site is sent with an X-Robots-Tag: noindex header, so search engines don't list "
-            "people's sites under AgentPages. The HTML you upload is never changed for this."
+            "people's sites under AgenTack. The HTML you upload is never changed for this."
         )
     return [
-        ("How much does AgentPages cost?", cost),
+        ("How much does AgenTack cost?", cost),
         ("What are the upload limits?", limits),
         (
-            "Which AI agents can publish websites with AgentPages?",
+            "Which AI agents can publish websites with AgenTack?",
             "Any agent that can send an HTTPS request with a JSON body: Claude Code, Cursor and other coding "
             "agents, Claude or ChatGPT through a tool or a custom GPT Action that calls the API, MCP clients "
             + (
-                f"through the AgentPages MCP server at {facts.mcp_url} or an HTTP or fetch tool"
+                f"through the AgenTack MCP server at {facts.mcp_url} or an HTTP or fetch tool"
                 if facts.mcp_url
                 else "through an HTTP or fetch tool"
             )
@@ -780,7 +780,7 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
 
 
 def _org(api: str) -> dict:
-    return {"@type": "Organization", "@id": f"{api}/#organization", "name": "AgentPages", "url": f"{api}/"}
+    return {"@type": "Organization", "@id": f"{api}/#organization", "name": "AgenTack", "url": f"{api}/"}
 
 
 def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
@@ -791,7 +791,7 @@ def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
     app_ld: dict = {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
-        "name": "AgentPages",
+        "name": "AgenTack",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Any",
         "url": f"{api}/",
@@ -812,7 +812,7 @@ def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
         {
             "@context": "https://schema.org",
             "@graph": [
-                {"@type": "WebSite", "@id": f"{api}/#website", "name": "AgentPages", "url": f"{api}/",
+                {"@type": "WebSite", "@id": f"{api}/#website", "name": "AgenTack", "url": f"{api}/",
                  "publisher": {"@id": org["@id"]}},
                 org,
             ],
@@ -934,7 +934,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         + '<section class="section ag-example" aria-labelledby="api-title">\n'
         '<div class="ag-example-copy">\n'
         '<h2 id="api-title">Let AI agents publish websites via API</h2>\n'
-        '<p class="hero-lead">AgentPages is a static site hosting API for AI agents: your agent sends HTML, CSS and images '
+        '<p class="hero-lead">AgenTack is a static site hosting API for AI agents: your agent sends HTML, CSS and images '
         "as JSON in one HTTP request and gets a live URL back. No build step, no Git, no clicks.</p>\n"
         f'<p class="hero-actions">{actions}</p>\n'
         "</div>\n"
@@ -956,7 +956,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         '<section class="section" aria-labelledby="mcp-title">\n'
         '<h2 id="mcp-title">MCP website publishing</h2>\n'
         + (
-            f"<p>Add the AgentPages MCP server to your MCP client by URL, <code>{escape(facts.mcp_url)}</code>, "
+            f"<p>Add the AgenTack MCP server to your MCP client by URL, <code>{escape(facts.mcp_url)}</code>, "
             "with your API key as a Bearer header. The model gets one tool, <code>create_website</code>, and "
             "nothing to install. In Claude Code:</p>\n"
             f"<pre><code>{escape(mcp_add_command(facts.mcp_url))}</code></pre>\n"
@@ -969,7 +969,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         + "</section>\n"
         '<section class="section" aria-labelledby="hosting-title">\n'
         '<h2 id="hosting-title">Static site hosting API, not a website builder</h2>\n'
-        f"<p>AgentPages serves static files only ({exts}). Every site runs in a sandbox, keys are stored as "
+        f"<p>AgenTack serves static files only ({exts}). Every site runs in a sandbox, keys are stored as "
         f"hashes, and a full key holds up to {facts.max_sites_per_key} sites of up to {facts.max_files} files.</p>\n"
         "</section>\n"
         + _faq_html(facts)

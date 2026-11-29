@@ -34,7 +34,7 @@ from app.api.auth import require_key
 from app.storage import db
 from app.storage.layout import KEPT_MARKER
 
-logger = logging.getLogger("agentpages.api")
+logger = logging.getLogger("agentack.api")
 
 MAX_TRIAL_BODY_BYTES = 8 * 1024
 MIN_SALT_LENGTH = 16

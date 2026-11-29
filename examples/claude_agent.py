@@ -1,15 +1,15 @@
-"""Claude tool-use agent: builds a landing page and publishes it on AgentPages.
+"""Claude tool-use agent: builds a landing page and publishes it on AgenTack.
 
     uv run --group agent python examples/claude_agent.py "a landing page for a tiny bakery"
 
 Environment (neither key is ever printed):
     ANTHROPIC_API_KEY        Claude API key, read by the anthropic SDK
-    AGENTPAGES_API_KEY       an AgentPages key from `agentpages create-key`
-    AGENTPAGES_API_BASE_URL  default http://localhost:8000
+    AGENTACK_API_KEY       an AgenTack key from `agentack create-key`
+    AGENTACK_API_BASE_URL  default http://localhost:8000
     ANTHROPIC_MODEL          default claude-sonnet-5-5
 
 Claude gets three tools (publish_site, update_site, delete_site), each a thin httpx
-wrapper over the AgentPages API. API errors go back to Claude as tool results with
+wrapper over the AgenTack API. API errors go back to Claude as tool results with
 is_error, so it can fix the files and retry. The final URL printed at the end comes from
 the API's response, never from Claude's text.
 """
@@ -32,7 +32,7 @@ FALLBACK_MODELS = {"claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5", "cla
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 SITE_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
-SYSTEM_PROMPT = """You build small static websites and publish them on AgentPages with the tools provided.
+SYSTEM_PROMPT = """You build small static websites and publish them on AgenTack with the tools provided.
 
 Platform rules (the API rejects anything else):
 - Static files only; nothing runs on the server.
@@ -103,8 +103,8 @@ def _error(code: str, message: str) -> str:
     return json.dumps({"error": {"code": code, "message": message}})
 
 
-class AgentPagesTools:
-    """Runs the three tools against the AgentPages API through an httpx.Client.
+class AgenTackTools:
+    """Runs the three tools against the AgenTack API through an httpx.Client.
 
     The client carries the base URL and the Authorization header; this class never sees
     or prints the key. `live` tracks the sites that exist, from the API's own responses.
@@ -132,7 +132,7 @@ class AgentPagesTools:
         except KeyError as exc:
             return _error("bad_arguments", f"missing argument {exc}"), True
         except Exception as exc:  # network errors: tell the model, keep the loop alive
-            return _error("network_error", f"{type(exc).__name__}: could not reach the AgentPages API"), True
+            return _error("network_error", f"{type(exc).__name__}: could not reach the AgenTack API"), True
 
         if response.status_code == 204:
             self.live.pop(site_id, None)
@@ -171,7 +171,7 @@ def _describe_result(content: str, is_error: bool) -> str:
     return f"ok v{data.get('version')} {data.get('url')}"
 
 
-def run_agent(client: Any, tools: AgentPagesTools, model: str, topic: str, out=print) -> int:
+def run_agent(client: Any, tools: AgenTackTools, model: str, topic: str, out=print) -> int:
     """The tool-use loop. Returns the process exit code."""
     messages: list[dict[str, Any]] = [
         {"role": "user", "content": f"Build a landing page for {topic} and publish it"}
@@ -254,16 +254,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    agentpages_key = os.environ.get("AGENTPAGES_API_KEY", "")
-    if not agentpages_key:
-        print("Set AGENTPAGES_API_KEY to a key from `agentpages create-key`.", file=sys.stderr)
+    agentack_key = (os.environ.get("AGENTACK_API_KEY") or os.environ.get("AGENTPAGES_API_KEY", ""))
+    if not agentack_key:
+        print("Set AGENTACK_API_KEY to a key from `agentack create-key`.", file=sys.stderr)
         return 2
-    base_url = os.environ.get("AGENTPAGES_API_BASE_URL", "http://localhost:8000").rstrip("/")
+    base_url = (os.environ.get("AGENTACK_API_BASE_URL") or os.environ.get("AGENTPAGES_API_BASE_URL") or "http://localhost:8000").rstrip("/")
     model = os.environ.get("ANTHROPIC_MODEL") or DEFAULT_MODEL
 
-    with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {agentpages_key}"}, timeout=30.0) as http:
+    with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {agentack_key}"}, timeout=30.0) as http:
         try:
-            return run_agent(anthropic.Anthropic(), AgentPagesTools(http), model, args[0].strip())
+            return run_agent(anthropic.Anthropic(), AgenTackTools(http), model, args[0].strip())
         except anthropic.AuthenticationError:
             print("The Claude API rejected the credentials: check ANTHROPIC_API_KEY.", file=sys.stderr)
         except anthropic.APIStatusError as exc:

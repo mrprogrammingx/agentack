@@ -85,8 +85,8 @@ def test_titles_and_descriptions_fit_search_results(title, description):
 def test_titles_and_descriptions_are_unique():
     assert len({HOME_TITLE, DOCS_TITLE, SITES_HOME_TITLE}) == 3
     assert len({HOME_DESCRIPTION, DOCS_DESCRIPTION, SITES_HOME_DESCRIPTION}) == 3
-    assert HOME_TITLE == "AgentPages: Let AI Agents Publish Websites via API"
-    assert DOCS_TITLE == "AgentPages API: Publish a Static Site in One Request"
+    assert HOME_TITLE == "AgenTack: Let AI Agents Publish Websites via API"
+    assert DOCS_TITLE == "AgenTack API: Publish a Static Site in One Request"
 
 
 # Head tags
@@ -105,7 +105,7 @@ def test_api_pages_have_full_head_tags(api, path, title, description, canonical)
     assert meta["og:description"] == meta["twitter:description"] == description
     assert meta["og:url"] == canonical
     assert meta["og:image"] == meta["twitter:image"] == f"{API}/og-image.png"
-    assert meta["og:site_name"] == "AgentPages"
+    assert meta["og:site_name"] == "AgenTack"
     assert meta["twitter:card"] == "summary_large_image"
     assert "robots" not in meta
 
@@ -243,8 +243,8 @@ def test_sitemap_lists_only_public_product_pages(api):
 
 def test_llms_txt(trial_api):
     text = trial_api.get("/llms.txt").text
-    assert text.startswith("# AgentPages\n\n> ")
-    assert f"curl -X POST {API}/v1/sites" in text and "Authorization: Bearer $AGENTPAGES_API_KEY" in text
+    assert text.startswith("# AgenTack\n\n> ")
+    assert f"curl -X POST {API}/v1/sites" in text and "Authorization: Bearer $AGENTACK_API_KEY" in text
     for endpoint in ("POST /v1/sites", "GET /v1/sites/{id}", "PUT /v1/sites/{id}", "DELETE /v1/sites/{id}"):
         assert endpoint in text
     assert f"{API}/docs" in text and f"{SITES}/s/<slug>/" in text

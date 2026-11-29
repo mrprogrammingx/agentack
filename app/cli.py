@@ -1,4 +1,4 @@
-"""agentpages CLI: create, list and revoke API keys, count how trial keys are used, and
+"""agentack CLI: create, list and revoke API keys, count how trial keys are used, and
 purge the sites of expired trial keys.
 
 It opens the SQLite DB directly, so it must run in the same OS and kernel as the API
@@ -21,7 +21,7 @@ from app.config import get_settings
 from app.storage import db
 from app.storage.layout import Layout
 
-logger = logging.getLogger("agentpages.purge")
+logger = logging.getLogger("agentack.purge")
 
 
 def _parse_name(value: str) -> str:
@@ -44,7 +44,7 @@ def _parse_key_id(value: str) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="agentpages", description="Manage AgentPages API keys.")
+    parser = argparse.ArgumentParser(prog="agentack", description="Manage AgenTack API keys.")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     create = commands.add_parser("create-key", help="create a key and print it once")
@@ -268,7 +268,7 @@ def _delete_site(slug: str, yes: bool) -> int:
         print(f"error: no live site with slug {slug!r}", file=sys.stderr)
         return 1
     print(f"Deleted site {row['id']} (slug {row['slug']}) of key {row['key_id']}.")
-    print(f"To stop that key too: agentpages revoke-key {row['key_id']}")
+    print(f"To stop that key too: agentack revoke-key {row['key_id']}")
     return 0
 
 

@@ -137,9 +137,9 @@ def test_settings_reject_malformed_ids(monkeypatch, settings):
     from app import config
 
     for name, bad in (
-        ("AGENTPAGES_GA_ID", 'G-1"><script>'),
-        ("AGENTPAGES_CLARITY_ID", "ABC DEF"),
-        ("AGENTPAGES_PRIVACY_URL", "javascript:alert(1)"),
+        ("AGENTACK_GA_ID", 'G-1"><script>'),
+        ("AGENTACK_CLARITY_ID", "ABC DEF"),
+        ("AGENTACK_PRIVACY_URL", "javascript:alert(1)"),
     ):
         monkeypatch.setenv(name, bad)
         with pytest.raises(ValueError, match=name):

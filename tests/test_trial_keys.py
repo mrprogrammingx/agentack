@@ -240,7 +240,7 @@ def test_normalize_ip(raw, normalized):
 
 
 def test_ip_header_is_used_only_when_configured(settings, clock, fake_turnstile):
-    # Without AGENTPAGES_CLIENT_IP_HEADER the header is ignored: one visitor (the test
+    # Without AGENTACK_CLIENT_IP_HEADER the header is ignored: one visitor (the test
     # client's peer), however the header is spoofed.
     plain = replace(settings, turnstile_secret_key="s", ip_hash_salt=SALT)
     with TestClient(create_api(plain, clock=clock, turnstile=fake_turnstile)) as client:
@@ -491,7 +491,7 @@ def test_home_page_has_the_try_it_free_card(trial_sites):
     assert 'id="keep"' in text and "Keep your site" in text
     assert 'data-sitekey="site-key-for-tests"' in text
     assert 'data-api="http://localhost:8000"' in text
-    assert "agentpages create-key" not in text
+    assert "agentack create-key" not in text
     scripts = parse_page(text).scripts
     assert scripts == [({"src": "/home.js", "defer": None}, "")]
 
@@ -541,7 +541,7 @@ def test_without_a_site_key_the_page_is_unchanged(sites):
         assert r.headers[name] == value
     text = r.body.decode()
     assert "<script" not in text
-    assert "agentpages create-key --name &lt;label&gt;" in text
+    assert "agentack create-key --name &lt;label&gt;" in text
     assert asgi_get(sites.app, "/home.js").status == 404
 
 

@@ -1,6 +1,6 @@
-# AgentPages design
+# AgenTack design
 
-AgentPages lets AI agents publish static websites through an HTTP API. This file is
+AgenTack lets AI agents publish static websites through an HTTP API. This file is
 the source of truth for later phases. "MUST" and "never" are binding.
 
 ## Overview
@@ -18,8 +18,8 @@ both **read-only**. `data/agentpages.db` (which holds the key hashes) and its
 `-wal`/`-shm` files are never mounted into it. It never opens the SQLite DB and never
 imports DB code.
 
-All runtime data lives under `AGENTPAGES_DATA_DIR` (default `./data`). Settings come
-from the `AGENTPAGES_*` environment variables in `.env.example`.
+All runtime data lives under `AGENTACK_DATA_DIR` (default `./data`). Settings come
+from the `AGENTACK_*` environment variables in `.env.example`.
 
 ## Stack
 
@@ -36,15 +36,15 @@ files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependenc
   creates it with the schema if it doesn't exist yet. There is no public signup. The one
   key endpoint is `POST /v1/trial-keys` (see "Trial keys" below), which makes only
   short-lived trial keys.
-  - `agentpages create-key --name X` prints the new key **once**, plus its key id.
-  - `agentpages list-keys` prints id, name, kind, created_at, expires_at and revoked_at,
+  - `agentack create-key --name X` prints the new key **once**, plus its key id.
+  - `agentack list-keys` prints id, name, kind, created_at, expires_at and revoked_at,
     never the key.
-  - `agentpages trial-stats` prints counts of trial keys and their publishes, never a key,
+  - `agentack trial-stats` prints counts of trial keys and their publishes, never a key,
     hash or address.
-  - `agentpages revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.
+  - `agentack revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.
 - Because the CLI opens the DB directly, it MUST run in the same OS and kernel as the API
   process: SQLite WAL needs shared memory between the processes. Under Docker, use
-  `docker compose exec api agentpages <command>`. Never run the CLI on the host against a
+  `docker compose exec api agentack <command>`. Never run the CLI on the host against a
   bind-mounted DB.
 - A missing header, a scheme other than `Bearer`, a key not matching
   `^ap_(trial_)?[A-Za-z0-9_-]{43}$`, an unknown key or a revoked key all return **401**
@@ -66,7 +66,7 @@ files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependenc
   insert under one `BEGIN IMMEDIATE` → 201 `{key, expires_at, ttl_seconds, example_curl}`
   with `Cache-Control: no-store`. The limit is `TRIAL_KEYS_PER_IP_PER_DAY` (3) per rolling
   24 hours.
-- The visitor IP is the TCP peer, or the first value of `AGENTPAGES_CLIENT_IP_HEADER` when
+- The visitor IP is the TCP peer, or the first value of `AGENTACK_CLIENT_IP_HEADER` when
   that is set (`CF-Connecting-IP` behind the Cloudflare Tunnel, which is the only way in).
 - This route alone answers CORS: `Access-Control-Allow-Origin` is exactly the sites
   origin, on the 204 preflight, the 201 and every error; never credentials. No other route
@@ -76,7 +76,7 @@ files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependenc
 
 ### Purging expired trial sites
 
-- `agentpages purge-expired` lists keys with `kind = 'trial'`, `expires_at <= now` and
+- `agentack purge-expired` lists keys with `kind = 'trial'`, `expires_at <= now` and
   `purged_at IS NULL`, and deletes each of their sites through `SiteService._delete`, the
   same code as `DELETE /v1/sites/{id}`: under `BEGIN IMMEDIATE`, re-check the key, write
   the marker `slugs/expired/{slug}`, remove the slug file (the site goes dark), delete the
@@ -189,7 +189,7 @@ HTML routes in Web pages; every other path, and every error, stays JSON.
 ```
 
 - `id` is a random UUIDv4. `slug` is 16 random chars of `[a-z2-7]` (80 bits), generated
-  by the server. Both are unguessable. `url` is `{AGENTPAGES_SITES_BASE_URL}/s/{slug}/`.
+  by the server. Both are unguessable. `url` is `{AGENTACK_SITES_BASE_URL}/s/{slug}/`.
 - `status` is always `"live"` in this phase (uploads are synchronous).
 - `files` is sorted by path. `size` is in bytes on disk.
 
@@ -412,7 +412,7 @@ dashboard reads once and removes with `history.replaceState`.
 
 | Server | Route | Page |
 |---|---|---|
-| Sites | `GET/HEAD /` | What AgentPages is, where sites live, a curl example built from the configured API base URL, "Try it free" (or, with no `TURNSTILE_SITE_KEY`, how an operator makes a key), a link to the dashboard. Stylesheet inlined. With trial keys off: no JavaScript and the usual sandbox headers. With them on: see below. |
+| Sites | `GET/HEAD /` | What AgenTack is, where sites live, a curl example built from the configured API base URL, "Try it free" (or, with no `TURNSTILE_SITE_KEY`, how an operator makes a key), a link to the dashboard. Stylesheet inlined. With trial keys off: no JavaScript and the usual sandbox headers. With them on: see below. |
 | Sites | `GET/HEAD /home.js` | The "Try it free" script; exists only when `TURNSTILE_SITE_KEY` is set. |
 | Sites | any miss, 405, 500 | Static HTML error pages (see Serving rules). |
 | API | `GET/HEAD /` | Base URL, the auth header, the endpoint table, the limits, links to the dashboard and the sites server. No JavaScript. |

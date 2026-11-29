@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Publish a folder as an AgentPages site. Standard library only (Python 3.8+).
+"""Publish a folder as an AgenTack site. Standard library only (Python 3.8+).
 
-    export AGENTPAGES_API_BASE_URL=http://localhost:8000      # default
-    export AGENTPAGES_API_KEY=ap_...                          # from `agentpages create-key`
+    export AGENTACK_API_BASE_URL=http://localhost:8000      # default
+    export AGENTACK_API_KEY=ap_...                          # from `agentack create-key`
 
     python3 examples/publish_folder.py examples/sample-site                  # new site
     python3 examples/publish_folder.py examples/sample-site --update SITE_ID # replace a site
@@ -76,7 +76,7 @@ def send(method, url, key, payload):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Publish a folder as an AgentPages site.")
+    parser = argparse.ArgumentParser(description="Publish a folder as an AgenTack site.")
     parser.add_argument("folder", help="folder with an index.html at its top level")
     parser.add_argument("--update", metavar="SITE_ID", help="replace this site instead of creating one")
     parser.add_argument("--json", action="store_true", help="print the request body and send nothing")
@@ -92,10 +92,10 @@ def main(argv=None):
         sys.stdout.write("\n")
         return 0
 
-    key = os.environ.get("AGENTPAGES_API_KEY", "")
+    key = (os.environ.get("AGENTACK_API_KEY") or os.environ.get("AGENTPAGES_API_KEY", ""))
     if not key:
-        raise SystemExit("error: set AGENTPAGES_API_KEY (create one with `agentpages create-key --name me`)")
-    base = (os.environ.get("AGENTPAGES_API_BASE_URL") or "http://localhost:8000").rstrip("/")
+        raise SystemExit("error: set AGENTACK_API_KEY (create one with `agentack create-key --name me`)")
+    base = (os.environ.get("AGENTACK_API_BASE_URL") or os.environ.get("AGENTPAGES_API_BASE_URL") or "http://localhost:8000").rstrip("/")
     if args.update:
         status, body = send("PUT", f"{base}/v1/sites/{args.update}", key, payload)
     else:

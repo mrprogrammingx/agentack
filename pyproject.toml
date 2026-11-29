@@ -1,5 +1,5 @@
 [project]
-name = "agentpages"
+name = "agentack"
 version = "0.1.0"
 description = "Let AI agents publish static websites through an HTTP API."
 readme = "README.md"
@@ -9,8 +9,11 @@ dependencies = [
     "uvicorn",
 ]
 
+[project.urls]
+Homepage = "https://agentack.site"
+
 [project.scripts]
-agentpages = "app.cli:main"
+agentack = "app.cli:main"
 
 [dependency-groups]
 dev = [

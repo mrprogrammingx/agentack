@@ -1,4 +1,4 @@
-"""The internal key endpoint for agentpages-mcp: POST /internal/v1/accounts/key.
+"""The internal key endpoint for agentack-mcp: POST /internal/v1/accounts/key.
 
 A verified email gets its key: a new kept key, or its existing kept/standard key rotated
 (sites moved, old key revoked, kind kept). Only on the separate internal app, only with
@@ -169,7 +169,7 @@ def test_internal_app_has_nothing_else(internal):
 
 @pytest.mark.parametrize("secret", ["", "too-short"])
 def test_internal_app_refuses_to_start_without_a_long_secret(trial_settings, secret):
-    with pytest.raises(ValueError, match="AGENTPAGES_INTERNAL_SECRET"):
+    with pytest.raises(ValueError, match="AGENTACK_INTERNAL_SECRET"):
         create_internal_app(replace(trial_settings, internal_secret=secret))
 
 
@@ -218,8 +218,8 @@ def test_launcher_runs_only_the_public_app_without_a_secret(settings, monkeypatc
 
 
 def test_launcher_runs_the_internal_app_on_its_own_port(settings, monkeypatch):
-    monkeypatch.setenv("AGENTPAGES_INTERNAL_SECRET", SECRET)
-    monkeypatch.setenv("AGENTPAGES_INTERNAL_PORT", "8124")
+    monkeypatch.setenv("AGENTACK_INTERNAL_SECRET", SECRET)
+    monkeypatch.setenv("AGENTACK_INTERNAL_PORT", "8124")
     from app import config
 
     config.get_settings.cache_clear()
@@ -240,7 +240,7 @@ def test_launcher_runs_the_internal_app_on_its_own_port(settings, monkeypatch):
 
 
 def test_launcher_refuses_a_short_secret(settings, monkeypatch):
-    monkeypatch.setenv("AGENTPAGES_INTERNAL_SECRET", "short")
+    monkeypatch.setenv("AGENTACK_INTERNAL_SECRET", "short")
     from app import config
 
     config.get_settings.cache_clear()

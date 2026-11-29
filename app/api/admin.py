@@ -159,7 +159,7 @@ def _login_body(message: str = "") -> str:
         '<section class="admin-login">\n'
         '<form class="card signin-card" method="post" action="/admin/login">\n'
         "<h1>Admin</h1>\n"
-        "<p>Read-only stats for this AgentPages server.</p>\n"
+        "<p>Read-only stats for this AgenTack server.</p>\n"
         '<label for="password">Password</label>\n'
         '<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>\n'
         f"{note}"
@@ -392,7 +392,7 @@ def stats_body(snap: dict[str, object]) -> str:
         + "<h2>Server</h2>\n"
         + _tiles([
             (f"{used_pct}%", f'disk used ({_size(disk["free"])} free of {_size(disk["total"])})'),
-            (_size(int(snap["data_bytes"])), "AgentPages data (database and sites)"),
+            (_size(int(snap["data_bytes"])), "AgenTack data (database and sites)"),
             (stats["purged"], "expired trial keys purged"),
             (last_purge, "last purge that removed a key"),
         ])

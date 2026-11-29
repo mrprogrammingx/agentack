@@ -117,7 +117,7 @@ def test_json_prints_the_body_and_never_touches_the_network(tmp_path, capsys, mo
 
     monkeypatch.setattr(urllib.request, "urlopen", no_network)
     monkeypatch.setattr(publish_folder, "send", no_network)
-    monkeypatch.delenv("AGENTPAGES_API_KEY", raising=False)
+    monkeypatch.delenv("AGENTACK_API_KEY", raising=False)
     folder = _site(tmp_path, **{"index.html": "<h1>hi</h1>"})
     assert publish_folder.main([str(folder), "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == publish_folder.build_payload(folder)[0]

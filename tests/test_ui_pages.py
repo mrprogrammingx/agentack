@@ -64,7 +64,7 @@ def test_404_page_content():
     assert "<h1>Page not found</h1>" in page
     assert ">404<" in page
     assert '<meta name="robots" content="noindex">' in page
-    assert '<a class="button" href="/">Go to AgentPages home</a>' in page
+    assert '<a class="button" href="/">Go to AgenTack home</a>' in page
     assert "trailing slash" in page
     assert "<script" not in page
 
@@ -189,7 +189,7 @@ def test_error_pages_have_decorative_art_and_a_way_home(page):
     svgs = [attrs for tag, attrs in parse_page(text).tags if tag == "svg"]
     assert len(svgs) >= 2  # the logo and the illustration
     assert all(attrs.get("aria-hidden") == "true" and attrs.get("focusable") == "false" for attrs in svgs)
-    assert '<a class="button" href="/">Go to AgentPages home</a>' in text
+    assert '<a class="button" href="/">Go to AgenTack home</a>' in text
 
 
 def test_home_pages_share_the_hero_terminal_and_steps(sites, api):
@@ -236,7 +236,7 @@ def test_api_home_has_the_agentack_header_and_a_disabled_prompt_box(api):
 
 def test_render_page():
     inline = render_page("<Hi & bye>", "<p>x</p>", "inline")
-    assert "<title>&lt;Hi &amp; bye&gt; · AgentPages</title>" in inline
+    assert "<title>&lt;Hi &amp; bye&gt; · AgenTack</title>" in inline
     assert "<style>" in inline and 'href="/ui.css"' not in inline
     assert LOGO_SVG in inline
     linked = render_page("T", "<p>x</p>", "link", scripts=("/dashboard.js",))
@@ -354,8 +354,8 @@ def test_sites_home_page(sites):
     assert "<h1>Static websites, published by AI agents.</h1>" in text
     assert "<code>http://localhost:8001/s/&lt;slug&gt;/</code>" in text
     assert "curl -X POST http://localhost:8000/v1/sites" in text
-    assert "Authorization: Bearer $AGENTPAGES_API_KEY" in text
-    assert "agentpages create-key --name &lt;label&gt;" in text
+    assert "Authorization: Bearer $AGENTACK_API_KEY" in text
+    assert "agentack create-key --name &lt;label&gt;" in text
     assert '<a href="http://localhost:8000/dashboard" data-track="open_dashboard_click">dashboard</a>' in text
     assert "<script" not in text
     assert offsite_references(text) == []

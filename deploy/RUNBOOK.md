@@ -1,6 +1,6 @@
-# AgentPages production runbook (Cloudflare Tunnel)
+# AgenTack production runbook (Cloudflare Tunnel)
 
-This deploys AgentPages to a shared VPS behind a Cloudflare Tunnel. It has been run against
+This deploys AgenTack to a shared VPS behind a Cloudflare Tunnel. It has been run against
 the server: the first deploy used the archive of step d; updates now use `git pull` (step
 d2 sets it up once, step j uses it). No real hostname,
 domain or other app is named here: they live in the Mac shell variables below, the
@@ -9,23 +9,23 @@ server's `.env` and the gitignored `deploy/local/`.
 | | |
 |---|---|
 | Server | Shared VPS that runs other apps. |
-| AgentPages | `/opt/agentpages`, Compose project `agentpages`, network `agentpages_net`, volume `agentpages_agentpages_data`, image `agentpages:local`, containers `agentpages-api-1`, `agentpages-sites-1`, `agentpages-purger-1`, `agentpages-cloudflared-1`. |
+| AgenTack | `/opt/agentpages`, Compose project `agentack`, network `agentpages_net`, volume `agentpages_agentpages_data`, image `agentpages:local`, containers `agentpages-api-1`, `agentpages-sites-1`, `agentpages-purger-1`, `agentpages-cloudflared-1`. |
 | Host ports | None. `deploy/docker-compose.prod.yml` resets the base file's ports. |
 | Public URLs | `$AP_API` → `http://api:8000`, `$AP_SITES` → `http://sites:8001`, both inside `agentpages_net`. TLS ends at Cloudflare. |
 | Tunnel | Remotely managed, token-based, run by the `cloudflared` service. |
 
 ## Never
 
-- Touch anything that isn't AgentPages'. Only these may be created, changed or removed:
-  the directory `/opt/agentpages`, the Compose project `agentpages`, the network
+- Touch anything that isn't AgenTack'. Only these may be created, changed or removed:
+  the directory `/opt/agentpages`, the Compose project `agentack`, the network
   `agentpages_net`, the volume `agentpages_agentpages_data`, the containers
-  `agentpages-*`, the image `agentpages:local` and the pinned `cloudflare/cloudflared`
+  `agentack-*`, the image `agentpages:local` and the pinned `cloudflare/cloudflared`
   image. Everything else on the server is off limits: other directories, containers,
   networks, volumes, env files, reverse proxies, ports 80/443, the firewall and TLS.
 - Run `docker system prune`, `docker network prune` or `docker volume prune` (or any other
   prune).
-- Run `docker compose down -v`, except in `/opt/agentpages` during the AgentPages rollback
-  (step k), and only when the AgentPages data should go.
+- Run `docker compose down -v`, except in `/opt/agentpages` during the AgenTack rollback
+  (step k), and only when the AgenTack data should go.
 - Use `latest` tags.
 - Print the tunnel token, or paste real `docker compose config` output anywhere: it prints
   the token. Review the configuration only as `TUNNEL_TOKEN=dummy docker compose config`.
@@ -85,7 +85,7 @@ Go only if every row holds:
 | Memory | `free -m`, the `available` column of the `Mem:` row | 1024 or more |
 | Disk | `df -h`, the filesystem that holds the `docker root dir` | 3G or more available |
 | DNS | `dig +short NS "$AP_ZONE"` | every line ends in `.ns.cloudflare.com.` |
-| Names are free | containers, networks, volumes, `ls -la /opt` | nothing called `agentpages…` yet |
+| Names are free | containers, networks, volumes, `ls -la /opt` | nothing called `agentack…` yet |
 
 Expected `dig` output: two lines such as `name1.ns.cloudflare.com.` and
 `name2.ns.cloudflare.com.` (the names belong to the Cloudflare account).
@@ -100,7 +100,7 @@ Each should sit one level below the zone (`name.zone`): Cloudflare's free certif
 covers only that level.
 
 1. Cloudflare dashboard → **Zero Trust** → **Networks** → **Tunnels** → **Create a
-   tunnel**. Connector type: **Cloudflared**. Name: `agentpages`. Save.
+   tunnel**. Connector type: **Cloudflared**. Name: `agentack`. Save.
 2. Under the environment choice, pick **Docker**. The page shows a `docker run` command
    that ends in `--token` followed by a long string. Copy only that long string, the
    token, into your password manager. Don't run the shown command (it uses `latest`).
@@ -114,7 +114,7 @@ covers only that level.
 
 4. Save the tunnel.
 
-Expected: the tunnel `agentpages` is listed as inactive or down, because no connector runs
+Expected: the tunnel `agentack` is listed as inactive or down, because no connector runs
 yet. Under DNS for the zone there are two new proxied CNAME records, `<api-hostname>` and
 `<sites-hostname>`, pointing at `<tunnel id>.cfargotunnel.com`.
 
@@ -128,7 +128,7 @@ cat ~/agentpages-deploy/baseline-before.txt
 ```
 
 Expected: the sections from `deploy/baseline.sh`, with the other apps' containers, networks
-and volumes listed and nothing called `agentpages…`. Keep this file until the deploy (or
+and volumes listed and nothing called `agentack…`. Keep this file until the deploy (or
 the rollback) is finished.
 
 ## d. Ship the code
@@ -227,8 +227,8 @@ nano .env
 In the editor, replace the four placeholders (each contains `<`) and leave everything else
 as it is:
 
-- `AGENTPAGES_API_BASE_URL`: the value of `$AP_API`.
-- `AGENTPAGES_SITES_BASE_URL`: the value of `$AP_SITES`.
+- `AGENTACK_API_BASE_URL`: the value of `$AP_API`.
+- `AGENTACK_SITES_BASE_URL`: the value of `$AP_SITES`.
 - `CLOUDFLARED_VERSION`: a release tag from
   https://github.com/cloudflare/cloudflared/releases (the same tag exists on Docker Hub as
   `cloudflare/cloudflared:` plus the tag). Never `latest`.
@@ -240,7 +240,7 @@ Check it without printing the token:
 stat -c '%a %U' .env
 grep -c '<' .env
 awk -F= '$1 == "TUNNEL_TOKEN" { print length($2) }' .env
-grep -E '^(COMPOSE_FILE|AGENTPAGES_API_BASE_URL|AGENTPAGES_SITES_BASE_URL|CLOUDFLARED_VERSION)=' .env
+grep -E '^(COMPOSE_FILE|AGENTACK_API_BASE_URL|AGENTACK_SITES_BASE_URL|CLOUDFLARED_VERSION)=' .env
 ```
 
 Expected: mode `600` and owner `root`, then `0` (no placeholder left), then the token's
@@ -251,8 +251,8 @@ length, then four lines:
 0
 (the token's length: a number over 100)
 COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml
-AGENTPAGES_API_BASE_URL=(the value of $AP_API)
-AGENTPAGES_SITES_BASE_URL=(the value of $AP_SITES)
+AGENTACK_API_BASE_URL=(the value of $AP_API)
+AGENTACK_SITES_BASE_URL=(the value of $AP_SITES)
 CLOUDFLARED_VERSION=(the tag you chose)
 ```
 
@@ -340,7 +340,7 @@ In the browser:
 Create a key for yourself. VPS, in `/opt/agentpages`:
 
 ```sh
-docker compose exec -T api agentpages create-key --name owner
+docker compose exec -T api agentack create-key --name owner
 ```
 
 Expected (the key is shown only this once):
@@ -363,11 +363,11 @@ them, so the `&&` takes effect on the server. `BatchMode=yes` makes ssh fail ins
 asking for a password (key-based login is needed).
 
 ```sh
-AGENTPAGES_API_BASE_URL=$AP_API AGENTPAGES_SITES_BASE_URL=$AP_SITES CREATE_KEY_CMD="ssh -o BatchMode=yes $AP_HOST cd /opt/agentpages && docker compose exec -T api agentpages create-key --name demo" ./examples/demo.sh
+AGENTACK_API_BASE_URL=$AP_API AGENTACK_SITES_BASE_URL=$AP_SITES CREATE_KEY_CMD="ssh -o BatchMode=yes $AP_HOST cd /opt/agentpages && docker compose exec -T api agentack create-key --name demo" ./examples/demo.sh
 ```
 
 The cleanup then runs, on the VPS:
-`cd /opt/agentpages && docker compose exec -T api agentpages revoke-key <id>`.
+`cd /opt/agentpages && docker compose exec -T api agentack revoke-key <id>`.
 
 Expected:
 
@@ -398,11 +398,11 @@ Expected differences, and only these:
   `agentpages:local` and `cloudflare/cloudflared` with your tag (and `python 3.12-slim`
   and `ghcr.io/astral-sh/uv 0.11.21` if they weren't there before);
 - in `ls -la /opt`, the `total` line, the `.` line's time and link count, and a new
-  `agentpages` line.
+  `agentack` line.
 
 Everything else must be identical: every line of the other apps (containers with their
 image, status and ports, networks, volumes and images), the listening sockets (`ss -ltn`,
-with the momentary Recv-Q column blanked as `-`: AgentPages opens none), the watched URL's
+with the momentary Recv-Q column blanked as `-`: AgenTack opens none), the watched URL's
 line, the nameservers and the versions. If another app's line changed or a new listening
 socket appeared, roll back (step k) and report.
 
@@ -448,7 +448,7 @@ docker compose stop api purger
 docker run --rm --user 0 --entrypoint sh -v agentpages_agentpages_data:/data:ro -v /root:/backup agentpages:local -c 'tar --numeric-owner -czf /backup/agentpages-data-$(date +%F).tgz -C /data .'
 docker compose start api purger
 ls -lh /root/agentpages-data-*.tgz
-tar -tzf /root/agentpages-data-$(date +%F).tgz | grep -E '^\./(agentpages\.db|sites/$|slugs/$)'
+tar -tzf /root/agentpages-data-$(date +%F).tgz | grep -E '^\./(agentack\.db|sites/$|slugs/$)'
 ```
 
 Expected: api and purger `Stopped`, then `Started` (api Healthy), one `.tgz` per backup
@@ -494,7 +494,7 @@ then `Untagged` lines for the old tag.
 "Try it free" on the sites home page is off until the Turnstile keys are set. To turn it
 on, first ship a version that has it (the steps above), then:
 
-1. Cloudflare dashboard → **Turnstile** → **Add widget**. Widget name: `AgentPages`.
+1. Cloudflare dashboard → **Turnstile** → **Add widget**. Widget name: `AgenTack`.
    **Hostnames**: add the sites hostname only (the host part of `$AP_SITES`). **Widget
    Mode**: **Invisible**. Pre-clearance: **No**. Create it, then keep the page open: it
    shows the **Site Key** and the **Secret Key**.
@@ -510,7 +510,7 @@ on, first ship a version that has it (the steps above), then:
    block that starts at `# Free trial keys` from `deploy/prod.env.example` to the end of
    `.env`. Then fill in `TURNSTILE_SITE_KEY` (the Site Key), `TURNSTILE_SECRET_KEY` (the
    Secret Key) and `IP_HASH_SALT` (the line `openssl` printed), and keep
-   `AGENTPAGES_CLIENT_IP_HEADER=CF-Connecting-IP`. Never paste these values anywhere else.
+   `AGENTACK_CLIENT_IP_HEADER=CF-Connecting-IP`. Never paste these values anywhere else.
 3. VPS:
 
    ```sh
@@ -529,8 +529,8 @@ The `purger` service deletes the sites of expired trial keys every `PURGE_INTERV
 ```sh
 cd /opt/agentpages
 docker compose logs --tail 50 purger
-docker compose exec api agentpages purge-expired --dry-run
-docker compose exec api agentpages purge-expired
+docker compose exec api agentack purge-expired --dry-run
+docker compose exec api agentack purge-expired
 ```
 
 The first shows its recent runs (a line only when something was purged), the second lists
@@ -564,9 +564,9 @@ If someone reports a trial site (phishing, malware, spam), take the slug from th
 
 ```sh
 cd /opt/agentpages
-docker compose exec api agentpages site-info SLUG
-docker compose exec api agentpages delete-site SLUG --yes
-docker compose exec api agentpages revoke-key KEY_ID
+docker compose exec api agentack site-info SLUG
+docker compose exec api agentack delete-site SLUG --yes
+docker compose exec api agentack revoke-key KEY_ID
 ```
 
 `site-info` shows the owning key's id and kind; `delete-site` removes the site and its
@@ -574,13 +574,13 @@ files at once (the URL becomes a plain 404) and prints the `revoke-key` line to 
 key. If trial keys are being abused at scale, stop them all:
 
 ```sh
-docker compose exec api agentpages trial-disable --yes
+docker compose exec api agentack trial-disable --yes
 ```
 
 That revokes every valid trial key and shows all their sites as expired immediately; the
 purger deletes the files on its next run. New keys are still handed out until you empty
 `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY` in `.env` and run `docker compose up -d`.
-Set `AGENTPAGES_ABUSE_EMAIL` in `.env` to show a "Report abuse" link in every trial
+Set `AGENTACK_ABUSE_EMAIL` in `.env` to show a "Report abuse" link in every trial
 banner.
 
 ### Kept keys ("Keep it")
@@ -589,9 +589,9 @@ Kept keys come with an email address (personal data, unverified). VPS:
 
 ```sh
 cd /opt/agentpages
-docker compose exec api agentpages list-kept
-docker compose exec api agentpages upgrade-key KEY_ID
-docker compose exec api agentpages delete-key KEY_ID --yes
+docker compose exec api agentack list-kept
+docker compose exec api agentack upgrade-key KEY_ID
+docker compose exec api agentack delete-key KEY_ID --yes
 ```
 
 `list-kept` shows each kept key's id, email, when it was kept and its site count; never
@@ -600,9 +600,9 @@ forms, file types, limits, noindex) from a kept key and its sites: only after yo
 checked who the person is. `delete-key` removes a key, all its sites and its email, for a
 deletion request.
 
-### Internal key endpoint (sign-in from agentpages-mcp)
+### Internal key endpoint (sign-in from agentack-mcp)
 
-The hosted agentpages-mcp signs people in with an email magic link and then calls
+The hosted agentack-mcp signs people in with an email magic link and then calls
 `http://api:8002/internal/v1/accounts/key` on `agentpages_net` (README, "Internal key
 endpoint"). Port 8002 is never published and never added to the tunnel. To turn it on,
 first ship a version that has it (step j), then, VPS:
@@ -612,26 +612,26 @@ cd /opt/agentpages
 openssl rand -hex 32
 nano .env
 docker compose up -d --wait
-awk -F= '$1 == "AGENTPAGES_INTERNAL_SECRET" { print $1, length($2) }' .env
+awk -F= '$1 == "AGENTACK_INTERNAL_SECRET" { print $1, length($2) }' .env
 docker compose logs --tail 20 api | grep -E 'internal key endpoint'
 ```
 
 A `.env` made from an older `deploy/prod.env.example` lacks the lines: copy the block
 that starts at `# The internal key endpoint` from it. Put the generated value in
-`AGENTPAGES_INTERNAL_SECRET` (and the same value in agentpages-mcp's `.env`, its
-`docs/DEPLOY.md`). Expected: api recreated and Healthy, `AGENTPAGES_INTERNAL_SECRET 64`,
+`AGENTACK_INTERNAL_SECRET` (and the same value in agentack-mcp's `.env`, its
+`docs/DEPLOY.md`). Expected: api recreated and Healthy, `AGENTACK_INTERNAL_SECRET 64`,
 then `internal key endpoint on port 8002`. Check that nothing new listens on the host:
 `ss -ltn` is unchanged, and `docker compose ps` shows no `->` for api.
 
 Each sign-in for an email that already has a key rotates it: the old key stops working
 and its sites move to the new one. `list-kept` shows account keys like kept ones. To turn
-the endpoint off, empty the secret and run `docker compose up -d --wait`; agentpages-mcp
+the endpoint off, empty the secret and run `docker compose up -d --wait`; agentack-mcp
 sign-ins then fail at the last step, while raw keys keep working.
 
 To see how trial keys are used (counts only), VPS:
 
 ```sh
-docker compose exec api agentpages trial-stats
+docker compose exec api agentack trial-stats
 ```
 
 To turn trial keys off again, empty `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in
@@ -643,7 +643,7 @@ expire.
 ### Rolling back an update
 
 Fastest, if the problem is the free trial: turn trial keys off at once with
-`docker compose exec -T api agentpages trial-disable --yes` (it revokes every trial key,
+`docker compose exec -T api agentack trial-disable --yes` (it revokes every trial key,
 and their sites show the expired page), and stop new ones by emptying the two Turnstile
 keys in `.env`, then `docker compose up -d --wait`.
 
@@ -660,7 +660,7 @@ If the bad version migrated or damaged the database, restore the backup taken be
 update (see "Backup and restore"), with the old code checked out. When the fix is on
 `main`, return with `git checkout main && git pull --ff-only` and step j's `up`.
 
-### Removing AgentPages
+### Removing AgenTack
 
 VPS, in `/opt/agentpages`. Keep the data:
 
@@ -668,18 +668,18 @@ VPS, in `/opt/agentpages`. Keep the data:
 docker compose down
 ```
 
-Or, only when the AgentPages data (sites and keys) should go too, run this instead. It is
+Or, only when the AgenTack data (sites and keys) should go too, run this instead. It is
 the only place `down -v` is ever used:
 
 ```sh
 docker compose down -v
 ```
 
-Expected: the three `agentpages-…` containers and the network `agentpages_net` Removed
+Expected: the three `agentack-…` containers and the network `agentpages_net` Removed
 (and, with `-v`, the volume `agentpages_agentpages_data`). Without `-v` the volume stays;
 to delete it later, run `docker volume rm agentpages_agentpages_data`.
 
-Remove the AgentPages images by name. Without `-f`, Docker refuses to remove an image
+Remove the AgenTack images by name. Without `-f`, Docker refuses to remove an image
 that any container still uses, so this can't affect another app:
 
 ```sh
@@ -689,14 +689,14 @@ docker image rm agentpages:local "cloudflare/cloudflared:$CF_TAG"
 
 Remove `python:3.12-slim` and `ghcr.io/astral-sh/uv:0.11.21` the same way only if the
 before-baseline didn't list them and no other app has been rebuilt since. If an update
-left old AgentPages images behind (`<none>` rows from AgentPages rebuilds, or older
+left old AgenTack images behind (`<none>` rows from AgenTack rebuilds, or older
 `cloudflare/cloudflared` tags), remove those by ID or name the same way. Never remove an
 image only because the before-baseline doesn't list it: another app may have added it. The
 BuildKit build cache stays: clearing it needs a prune, which is never run here.
 
 In the Cloudflare dashboard:
 
-1. **Zero Trust** → **Networks** → **Tunnels** → `agentpages` → delete it (it is inactive
+1. **Zero Trust** → **Networks** → **Tunnels** → `agentack` → delete it (it is inactive
    once its connector is down).
 2. **DNS** → **Records** for the zone `$AP_ZONE`: delete the CNAME records
    `<api-hostname>` and `<sites-hostname>` if they are still there.
@@ -723,7 +723,7 @@ chose to keep). Nothing else on the server changes.
 VPS, in `/opt/agentpages`:
 
 ```sh
-docker compose exec -T api agentpages create-key --name reviewer
+docker compose exec -T api agentack create-key --name reviewer
 ```
 
 Expected:
@@ -741,7 +741,7 @@ public channel, an email subject or a ticket), together with the dashboard URL,
 After the review, list the keys:
 
 ```sh
-docker compose exec -T api agentpages list-keys
+docker compose exec -T api agentack list-keys
 ```
 
 Expected: a table with `ID  NAME  CREATED_AT  REVOKED_AT`; the reviewer's row shows `-`
@@ -749,7 +749,7 @@ under REVOKED_AT. Note its ID. The next block assumes 3: change it to that ID be
 run it.
 
 ```sh
-docker compose exec -T api agentpages revoke-key 3
+docker compose exec -T api agentack revoke-key 3
 ```
 
 Expected: `Revoked key 3 (reviewer).` If it says `was already revoked` or names another
@@ -762,18 +762,18 @@ should go.
 Use this to move the home page, docs and dashboard to the plain product hostname (for
 example `<brand-hostname>`, with no `-api` in it) when that hostname today only redirects
 somewhere. Every public link the app prints (canonical tags, sitemap, robots.txt, the docs,
-the curl examples, the trial form's CSP) comes from `AGENTPAGES_API_BASE_URL`, so the move is
+the curl examples, the trial form's CSP) comes from `AGENTACK_API_BASE_URL`, so the move is
 configuration only. The old API hostname keeps working, so existing keys, agents and MCP
 configs don't break.
 
 1. Cloudflare → **Rules** → **Redirect Rules** (or **Page Rules**): turn off the rule that
    redirects `<brand-hostname>` to the sites hostname. Check that nothing else redirects it.
-2. Cloudflare → **Zero Trust** → **Networks** → **Tunnels** → `agentpages` → **Public
+2. Cloudflare → **Zero Trust** → **Networks** → **Tunnels** → `agentack` → **Public
    hostnames**: add `<brand-hostname>` → HTTP → `api:8000`. Keep the existing
    `<api-hostname>` entry. If a DNS record for `<brand-hostname>` already exists, the
    dashboard asks to replace it with the tunnel's CNAME; allow it.
 3. On the VPS, in `/opt/agentpages/.env`, set
-   `AGENTPAGES_API_BASE_URL=https://<brand-hostname>` and restart both apps (the sites app
+   `AGENTACK_API_BASE_URL=https://<brand-hostname>` and restart both apps (the sites app
    reads it too, for its canonical link and the trial form):
 
    ```bash
@@ -805,7 +805,7 @@ The admin page (see "Admin page") shows most of this at a glance. VPS, in
 `/opt/agentpages`. None of these print keys or emails.
 
 ```sh
-docker compose exec -T api agentpages trial-stats
+docker compose exec -T api agentack trial-stats
 docker compose logs --since 24h purger | grep -E 'purge:|ERROR|Traceback'
 docker compose logs --since 24h api | grep -E 'POST /v1/trial-keys ' | grep -oE '" [0-9]{3}' | sort | uniq -c
 df -h /
@@ -822,7 +822,7 @@ What to look for:
 - **Key requests:** `201` is a key handed out, `429` the per-IP limit. `trial-stats` doesn't
   count `429`s; this line does. Many `429`s is a script, and Turnstile should be stopping it.
 - **Disk:** `df` keeps its usual headroom, and `/data` grows with sites, not without bound.
-- **Abuse inbox** (`AGENTPAGES_ABUSE_EMAIL`): answer and act on reports the same day (see
+- **Abuse inbox** (`AGENTACK_ABUSE_EMAIL`): answer and act on reports the same day (see
   "Abuse reports").
 - **Reputation:** check the sites hostname in Google's Safe Browsing site status page and,
   if the zone is in Google Search Console, its Security issues report. A flag there hurts
@@ -834,7 +834,7 @@ What to look for:
 - **A command works on the Mac but not on the VPS, or the other way round:** `$AP_API`,
   `$AP_SITES` and keys read with `read -rs` exist only in the Mac terminal where you set
   them; `docker compose …` runs only on the VPS, inside `/opt/agentpages`. An HTML
-  `405 Not Allowed` from `curl` means the URL points at another app, not AgentPages.
+  `405 Not Allowed` from `curl` means the URL points at another app, not AgenTack.
 - **`invalid API key` for a key in the right format:** the key isn't in this server's
   database (a local or revoked key). `key_expired` is the expired case.
 - **CLI commands take ids, not keys:** `delete-key`, `revoke-key` and `upgrade-key` want the

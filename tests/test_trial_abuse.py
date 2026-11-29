@@ -89,7 +89,7 @@ def test_standard_sites_keep_the_plain_sandbox(trial_api, sites_app, make_key):
     site = create_site(trial_api, make_key(), **{"index.html": "<form><input type=password></form><script>1</script>"})
     r = asgi_get(sites_app, f"/s/{site['slug']}/")
     assert r.headers["content-security-policy"] == SECURITY_HEADERS["Content-Security-Policy"]
-    assert b"agentpages-demo" not in r.body
+    assert b"agentack-demo" not in r.body
 
 
 # 2. Banner placement
@@ -103,15 +103,15 @@ def test_standard_sites_keep_the_plain_sandbox(trial_api, sites_app, make_key):
          '<!DOCTYPE html><html><head><meta name="robots"'),
         ("<!-- <body> --><template><body></template><body><p>x", "<!-- <body> --><template><body></template><body><meta"),
         ("<!doctype html><html><head><title>t</title></head><p>no body", '<!doctype html><html><head><meta name="robots"'),
-        ("<!DOCTYPE html>\n<p>no head, no body", '<!DOCTYPE html><meta name="robots" content="noindex, nofollow"><agentpages-demo'),
-        ("<p>nothing at all", '<meta name="robots" content="noindex, nofollow"><agentpages-demo'),
+        ("<!DOCTYPE html>\n<p>no head, no body", '<!DOCTYPE html><meta name="robots" content="noindex, nofollow"><agentack-demo'),
+        ("<p>nothing at all", '<meta name="robots" content="noindex, nofollow"><agentack-demo'),
     ],
 )
 def test_banner_is_placed_by_the_tokenizer(page, expected_prefix):
     out = banner.inject(page.encode(), "2026-11-27T13:00:00Z").decode()
     assert out.startswith(expected_prefix)
-    assert out.count("<agentpages-demo ") == 1
-    banner_at = out.index("<agentpages-demo ")
+    assert out.count("<agentack-demo ") == 1
+    banner_at = out.index("<agentack-demo ")
     # Never inside a script, never before the doctype.
     assert out.rfind("<script>", 0, banner_at) <= out.rfind("</script>", 0, banner_at)
     if "<body" in page and "<template><body>" not in page:
@@ -120,7 +120,7 @@ def test_banner_is_placed_by_the_tokenizer(page, expected_prefix):
 
 def test_banner_goes_after_head_when_there_is_no_body():
     out = banner.inject(b"<!doctype html><html><head><title>t</title></head><p>x</p>", "2026-11-27T13:00:00Z").decode()
-    assert out.index("</head>") < out.index("<agentpages-demo")
+    assert out.index("</head>") < out.index("<agentack-demo")
 
 
 def test_report_link_when_an_abuse_address_is_set(trial_api, sites_app, trial_settings, clock):
@@ -293,7 +293,7 @@ def test_site_info_and_delete_site(trial_api, sites_app):
     assert code == 0 and "Owned by key 1 (trial), kind trial" in out
     assert run_cli("delete-site", site["slug"])[0] == 2  # needs --yes
     code, out, _ = run_cli("delete-site", site["slug"], "--yes")
-    assert code == 0 and "agentpages revoke-key 1" in out
+    assert code == 0 and "agentack revoke-key 1" in out
     assert asgi_get(sites_app, f"/s/{site['slug']}/").body == SITES_404
     assert run_cli("site-info", site["slug"])[0] == 1
 

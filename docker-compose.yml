@@ -1,10 +1,10 @@
 # AgenTack: one image, two services on two origins (see docs/DESIGN.md "Overview").
 # Needs Docker Engine 26+ / Compose 2.26+ for volume subpaths.
-name: agentpages
+name: agentack
 
 # Shared by both services. Each line says what the property protects and where it comes from.
 x-service: &service
-  image: agentpages:local
+  image: agentack:local
   init: true # Docker: tini as PID 1 reaps zombies and forwards signals to uvicorn.
   restart: unless-stopped # README known limits: an OOM kill restarts; atomic writes + startup recovery keep data consistent.
   read_only: true # Hardening: immutable root filesystem; only /data mounts and the /tmp tmpfs are writable.
@@ -14,7 +14,7 @@ x-service: &service
   mem_limit: 256m # DESIGN.md limits: bounds memory; a 5 MiB upload costs about 50 MiB to validate.
   memswap_limit: 256m # Hardening: equal to mem_limit, so no swap on top of it.
   pids_limit: 128 # Hardening: bounds processes and threads (uvicorn + threadpool), stops fork bombs.
-  networks: [agentpages_net] # Hardening: a dedicated network with only these two services on it.
+  networks: [agentack_net] # Hardening: a dedicated network with only these two services on it.
   logging: # Hardening: bounded logs, 3 files of 10 MB per container.
     driver: json-file
     options:
@@ -65,12 +65,12 @@ services:
       # The hosted agentack-mcp endpoint shown on the home page, /docs and llms.txt (public, not a secret). Empty: not shown.
       AGENTACK_MCP_URL: ${AGENTACK_MCP_URL:-${AGENTPAGES_MCP_URL:-}}
       # The internal key endpoint for agentack-mcp (README "Internal key endpoint"): a separate
-      # app on this port, reachable only on agentpages_net, never published, never in the tunnel.
+      # app on this port, reachable only on agentack_net, never published, never in the tunnel.
       # The secret is a secret: only in .env, only the API. Empty: the internal app does not start.
       AGENTACK_INTERNAL_SECRET: ${AGENTACK_INTERNAL_SECRET:-${AGENTPAGES_INTERNAL_SECRET:-}}
       AGENTACK_INTERNAL_PORT: ${AGENTACK_INTERNAL_PORT:-${AGENTPAGES_INTERNAL_PORT:-8002}}
     volumes:
-      - agentpages_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
+      - agentack_data:/data # DESIGN.md storage: the API owns the DB and writes the sites, read-write.
     ports:
       - "127.0.0.1:${AGENTACK_API_PORT:-${AGENTPAGES_API_PORT:-8000}}:8000" # DESIGN.md known limits: local binds only; any public deploy goes behind a proxy with read timeouts.
     healthcheck:
@@ -82,7 +82,7 @@ services:
 
   sites:
     <<: *service
-    pull_policy: never # Uses the image api builds; never look for agentpages:local in a registry.
+    pull_policy: never # Uses the image api builds; never look for agentack:local in a registry.
     command: ["uvicorn", "--factory", "app.sites.main:create_app", "--host", "0.0.0.0", "--port", "8001"]
     # DESIGN.md: the sites server gets its data dir, the two public base URLs, and the public
     # Turnstile site key and trial TTL for the "Try it free" card on its home page (none of
@@ -112,14 +112,14 @@ services:
       AGENTACK_INDEX_USER_SITES: ${AGENTACK_INDEX_USER_SITES:-${AGENTPAGES_INDEX_USER_SITES:-false}}
     volumes: # DESIGN.md overview: only data/sites and data/slugs, read-only; agentpages.db is never mounted here.
       - type: volume
-        source: agentpages_data
+        source: agentack_data
         target: /data/sites
         read_only: true
         volume:
           subpath: sites
           nocopy: true
       - type: volume
-        source: agentpages_data
+        source: agentack_data
         target: /data/slugs
         read_only: true
         volume:
@@ -148,15 +148,15 @@ services:
       AGENTACK_DATA_DIR: /data
       PURGE_INTERVAL_SECONDS: ${PURGE_INTERVAL_SECONDS:-300}
     volumes:
-      - agentpages_data:/data # Same volume and kernel as the API: SQLite locking and WAL work across both.
+      - agentack_data:/data # Same volume and kernel as the API: SQLite locking and WAL work across both.
     # No ports: nothing connects to it.
     depends_on:
       api:
         condition: service_healthy # The API runs the schema migration before the purger starts.
 
 networks:
-  agentpages_net:
-    name: agentpages_net
+  agentack_net:
+    name: agentack_net
 
 volumes:
-  agentpages_data:
+  agentack_data:

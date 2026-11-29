@@ -12,7 +12,7 @@ hand back an existing key: it rotates it instead.
 This is a separate app on its own port (AGENTACK_INTERNAL_PORT), never the public one:
 the tunnel sends the whole API hostname to api:8000, so a route there would be on the
 internet. The port is not published and not in the tunnel; only containers on
-agentpages_net reach it. Every call must also carry Authorization: Bearer
+agentack_net reach it. Every call must also carry Authorization: Bearer
 AGENTACK_INTERNAL_SECRET. Without the secret the app is not created at all.
 
 The reply holds a live key: Cache-Control: no-store. Neither the key nor the email is ever

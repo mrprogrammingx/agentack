@@ -425,7 +425,7 @@ that gives an AI assistant one tool, `create_website`, which calls `POST /v1/sit
 two ways:
 
 - **Hosted** (Streamable HTTP): users add it by URL with their own key as a Bearer header.
-  It runs next to this deployment on `agentpages_net` and calls `api:8000`; see its
+  It runs next to this deployment on `agentack_net` and calls `api:8000`; see its
   `docs/DEPLOY.md`. Set `AGENTACK_MCP_URL` to its public URL to show it on the home page,
   `/docs` and `llms.txt`.
 
@@ -465,7 +465,7 @@ Authorization: Bearer <AGENTACK_INTERNAL_SECRET>
 It is **not** on the public API. The tunnel sends the whole API hostname to `api:8000`, so
 the endpoint lives on a separate small app that `python -m app.api.serve` (the api
 container's command) runs on `AGENTACK_INTERNAL_PORT` (8002) next to the public one.
-That port is never published and never in the tunnel: only containers on `agentpages_net`
+That port is never published and never in the tunnel: only containers on `agentack_net`
 reach it, as `http://api:8002`. Every call also needs the bearer secret, compared in
 constant time; without `AGENTACK_INTERNAL_SECRET` the internal app does not start.
 

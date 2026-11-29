@@ -1,6 +1,6 @@
 # AgenTack production override: used together with ../docker-compose.yml, never alone.
-# COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml in /opt/agentpages/.env
-# makes plain `docker compose ...` in /opt/agentpages use both files (deploy/RUNBOOK.md).
+# COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.prod.yml in /opt/agentack/.env
+# makes plain `docker compose ...` in /opt/agentack use both files (deploy/RUNBOOK.md).
 # Nothing is published on the host: the internet reaches the services only through the
 # Cloudflare Tunnel run by the cloudflared service below. TLS ends at Cloudflare.
 #
@@ -10,17 +10,17 @@
 
 services:
   api:
-    ports: !reset [] # Drops the base file's 127.0.0.1:8000 publish: no host port at all; cloudflared reaches api:8000 on agentpages_net.
+    ports: !reset [] # Drops the base file's 127.0.0.1:8000 publish: no host port at all; cloudflared reaches api:8000 on agentack_net.
 
   sites:
-    ports: !reset [] # Drops the base file's 127.0.0.1:8001 publish: no host port at all; cloudflared reaches sites:8001 on agentpages_net.
+    ports: !reset [] # Drops the base file's 127.0.0.1:8001 publish: no host port at all; cloudflared reaches sites:8001 on agentack_net.
 
   cloudflared:
     image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:?set CLOUDFLARED_VERSION in .env to a pinned release tag} # Pinned release tag from .env, never latest; compose refuses to start without it.
     command: ["tunnel", "--no-autoupdate", "run"] # Remotely managed tunnel: routes live in the Cloudflare dashboard; the image's own updater stays off, updates are a new pinned tag.
     environment: # Explicit settings only, no env_file: nothing else from .env reaches this container.
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env} # The tunnel's connector token; compose refuses to start without it. Secret: never commit, never print.
-    networks: [agentpages_net] # Only the AgenTack network, where api:8000 and sites:8001 resolve; never another app's network.
+    networks: [agentack_net] # Only the AgenTack network, where api:8000 and sites:8001 resolve; never another app's network.
     depends_on: # Start the tunnel only once both origins answer their health checks.
       api:
         condition: service_healthy # api's healthcheck (base file) hits /v1/healthz inside the container.

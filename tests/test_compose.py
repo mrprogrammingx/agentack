@@ -136,7 +136,7 @@ def test_purger_is_one_service_with_no_ports_no_secrets_and_the_data_volume():
         "AGENTACK_DATA_DIR": "/data",
         "PURGE_INTERVAL_SECONDS": "${PURGE_INTERVAL_SECONDS:-300}",
     }
-    assert any("agentpages_data:/data" in yaml_code(line) for line in purger)
+    assert any("agentack_data:/data" in yaml_code(line) for line in purger)
     # Exactly one runner: no other service runs the purge.
     assert sum("purge-expired" in yaml_code(line) for line in LINES) == 1
 

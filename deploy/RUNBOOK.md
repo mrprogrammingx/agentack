@@ -9,22 +9,22 @@ server's `.env` and the gitignored `deploy/local/`.
 | | |
 |---|---|
 | Server | Shared VPS that runs other apps. |
-| AgenTack | `/opt/agentpages`, Compose project `agentack`, network `agentpages_net`, volume `agentpages_agentpages_data`, image `agentpages:local`, containers `agentpages-api-1`, `agentpages-sites-1`, `agentpages-purger-1`, `agentpages-cloudflared-1`. |
+| AgenTack | `/opt/agentack`, Compose project `agentack`, network `agentack_net`, volume `agentack_agentack_data`, image `agentack:local`, containers `agentack-api-1`, `agentack-sites-1`, `agentack-purger-1`, `agentack-cloudflared-1`. |
 | Host ports | None. `deploy/docker-compose.prod.yml` resets the base file's ports. |
-| Public URLs | `$AP_API` → `http://api:8000`, `$AP_SITES` → `http://sites:8001`, both inside `agentpages_net`. TLS ends at Cloudflare. |
+| Public URLs | `$AP_API` → `http://api:8000`, `$AP_SITES` → `http://sites:8001`, both inside `agentack_net`. TLS ends at Cloudflare. |
 | Tunnel | Remotely managed, token-based, run by the `cloudflared` service. |
 
 ## Never
 
 - Touch anything that isn't AgenTack'. Only these may be created, changed or removed:
-  the directory `/opt/agentpages`, the Compose project `agentack`, the network
-  `agentpages_net`, the volume `agentpages_agentpages_data`, the containers
-  `agentack-*`, the image `agentpages:local` and the pinned `cloudflare/cloudflared`
+  the directory `/opt/agentack`, the Compose project `agentack`, the network
+  `agentack_net`, the volume `agentack_agentack_data`, the containers
+  `agentack-*`, the image `agentack:local` and the pinned `cloudflare/cloudflared`
   image. Everything else on the server is off limits: other directories, containers,
   networks, volumes, env files, reverse proxies, ports 80/443, the firewall and TLS.
 - Run `docker system prune`, `docker network prune` or `docker volume prune` (or any other
   prune).
-- Run `docker compose down -v`, except in `/opt/agentpages` during the AgenTack rollback
+- Run `docker compose down -v`, except in `/opt/agentack` during the AgenTack rollback
   (step k), and only when the AgenTack data should go.
 - Use `latest` tags.
 - Print the tunnel token, or paste real `docker compose config` output anywhere: it prints
@@ -32,7 +32,7 @@ server's `.env` and the gitignored `deploy/local/`.
 - Commit `.env`, the token or a real hostname, or put the token in a chat, ticket or
   screenshot.
 
-Docker adds its own iptables NAT rules when it creates `agentpages_net`, as it does for
+Docker adds its own iptables NAT rules when it creates `agentack_net`, as it does for
 every Compose network. That is Docker's bookkeeping, not a firewall change, and no host
 port is opened: `ss -ltn` in the baseline must not change.
 
@@ -43,7 +43,7 @@ port is opened: `ss -ltn` in the baseline must not change.
   comment, so every block pastes as is.
 - If you log in as a non-root user instead, prefix the `install -d` of step d and the
   `rm -rf` of step k with `sudo`.
-- Run every `docker compose` command on the VPS inside `/opt/agentpages`: that is where
+- Run every `docker compose` command on the VPS inside `/opt/agentack`: that is where
   `.env` sets `COMPOSE_FILE` to the base file plus the production override.
 - Set these once per Mac terminal, with the real values in place of the examples (full
   `https://` URLs, no trailing slashes). `AP_ZONE` is the Cloudflare domain the two
@@ -51,7 +51,7 @@ port is opened: `ss -ltn` in the baseline must not change.
   must not change; it is optional, so set it to `''` to skip that check. To keep the real
   values out of git, save these lines in `deploy/local/vars.zsh` (gitignored) and run
   `source deploy/local/vars.zsh` in each new terminal. Baseline files go to
-  `~/agentpages-deploy`, outside the repo.
+  `~/agentack-deploy`, outside the repo.
 
   ```sh
   AP_HOST='root@vps-address'
@@ -59,7 +59,7 @@ port is opened: `ss -ltn` in the baseline must not change.
   AP_API='https://api-hostname.example.com'
   AP_SITES='https://sites-hostname.example.com'
   AP_WATCH='https://other-app.example.com'
-  mkdir -p ~/agentpages-deploy
+  mkdir -p ~/agentack-deploy
   ```
 
 - **Stop rule:** decide a stop time before you start. If the public URLs aren't working by
@@ -70,8 +70,8 @@ port is opened: `ss -ltn` in the baseline must not change.
 Mac:
 
 ```sh
-ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentpages-deploy/go-no-go.txt
-cat ~/agentpages-deploy/go-no-go.txt
+ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentack-deploy/go-no-go.txt
+cat ~/agentack-deploy/go-no-go.txt
 dig +short NS "$AP_ZONE"
 ```
 
@@ -123,8 +123,8 @@ yet. Under DNS for the zone there are two new proxied CNAME records, `<api-hostn
 Mac:
 
 ```sh
-ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentpages-deploy/baseline-before.txt
-cat ~/agentpages-deploy/baseline-before.txt
+ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentack-deploy/baseline-before.txt
+cat ~/agentack-deploy/baseline-before.txt
 ```
 
 Expected: the sections from `deploy/baseline.sh`, with the other apps' containers, networks
@@ -141,9 +141,9 @@ Mac:
 
 ```sh
 git status --short
-git archive --format=tar.gz -o /tmp/agentpages.tgz HEAD
-tar -tzf /tmp/agentpages.tgz | grep -c -E '^[.]git/|(^|/)[.]env$|^deploy/local/'
-scp /tmp/agentpages.tgz "$AP_HOST":/tmp/agentpages.tgz
+git archive --format=tar.gz -o /tmp/agentack.tgz HEAD
+tar -tzf /tmp/agentack.tgz | grep -c -E '^[.]git/|(^|/)[.]env$|^deploy/local/'
+scp /tmp/agentack.tgz "$AP_HOST":/tmp/agentack.tgz
 ```
 
 Expected: `git status --short` prints nothing, the `grep -c` prints `0`, and `scp` shows
@@ -152,10 +152,10 @@ one progress line.
 VPS:
 
 ```sh
-install -d -m 755 /opt/agentpages
-(umask 022 && tar -xzf /tmp/agentpages.tgz -C /opt/agentpages)
-rm /tmp/agentpages.tgz
-ls -A /opt/agentpages
+install -d -m 755 /opt/agentack
+(umask 022 && tar -xzf /tmp/agentack.tgz -C /opt/agentack)
+rm /tmp/agentack.tgz
+ls -A /opt/agentack
 ```
 
 The `umask 022` keeps the files world-readable whatever your shell's umask is: the image
@@ -180,8 +180,8 @@ GitHub over SSH, and a deploy key opens only one repository, so it would break t
 VPS:
 
 ```sh
-ssh-keygen -t ed25519 -N "" -f /root/.ssh/agentpages_deploy -C "agentpages-server-readonly"
-cat /root/.ssh/agentpages_deploy.pub
+ssh-keygen -t ed25519 -N "" -f /root/.ssh/agentack_deploy -C "agentack-server-readonly"
+cat /root/.ssh/agentack_deploy.pub
 ```
 
 GitHub → the repository → **Settings** → **Deploy keys** → **Add deploy key**: paste that
@@ -191,19 +191,19 @@ VPS (appends the alias; check the file first with `cat -n /root/.ssh/config` and
 other apps' entries alone):
 
 ```sh
-printf '\nHost github-agentpages\n  HostName github.com\n  User git\n  IdentityFile /root/.ssh/agentpages_deploy\n  IdentitiesOnly yes\n' >> /root/.ssh/config
+printf '\nHost github-agentack\n  HostName github.com\n  User git\n  IdentityFile /root/.ssh/agentack_deploy\n  IdentitiesOnly yes\n' >> /root/.ssh/config
 chmod 600 /root/.ssh/config
-ssh -T github-agentpages
+ssh -T github-agentack
 ```
 
 Expected: `Hi <owner>/<repo>! You've successfully authenticated…`. Then put a `.git` into
 the existing directory, without touching `.env`:
 
 ```sh
-git clone github-agentpages:<owner>/<repo>.git /opt/agentpages-git
-mv /opt/agentpages-git/.git /opt/agentpages/.git
-rm -rf /opt/agentpages-git
-cd /opt/agentpages
+git clone github-agentack:<owner>/<repo>.git /opt/agentack-git
+mv /opt/agentack-git/.git /opt/agentack/.git
+rm -rf /opt/agentack-git
+cd /opt/agentack
 git status --short
 ```
 
@@ -219,7 +219,7 @@ refuses if you do), and secrets stay in `.env`, which git ignores.
 VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 install -m 600 deploy/prod.env.example .env
 nano .env
 ```
@@ -263,7 +263,7 @@ shell wins over `.env`, so these commands print `dummy` instead. Never run plain
 `docker compose config` here, and never paste config output that came from the real
 token.
 
-VPS, in `/opt/agentpages`:
+VPS, in `/opt/agentack`:
 
 ```sh
 TUNNEL_TOKEN=dummy docker compose config --services
@@ -280,13 +280,13 @@ Expected:
 3. `1`: the dummy token is what gets printed.
 4. The full configuration. Read it: `api` and `sites` have no `ports:`; `cloudflared` has
    `image: cloudflare/cloudflared:` plus your tag, `TUNNEL_TOKEN: dummy`, the network
-   `agentpages_net` only, `read_only: true`, `cap_drop:` with `- ALL`, no ports and no
+   `agentack_net` only, `read_only: true`, `cap_drop:` with `- ALL`, no ports and no
    volumes.
 5. `cloudflared Pulled`.
 
 ## g. Start
 
-VPS, in `/opt/agentpages`:
+VPS, in `/opt/agentack`:
 
 ```sh
 docker compose up -d --build --wait
@@ -297,7 +297,7 @@ docker compose logs --tail 20 cloudflared
 Expected:
 
 1. The image build, then a ✔ line per container, all ending in `Healthy`:
-   `agentpages-api-1`, `agentpages-sites-1` and `agentpages-cloudflared-1`. cloudflared
+   `agentack-api-1`, `agentack-sites-1` and `agentack-cloudflared-1`. cloudflared
    has no healthcheck, so for it `Healthy` only means it was running when Compose looked;
    item 3 is what shows the tunnel works.
 2. Three rows, all `Up`, api and sites `(healthy)`. The PORTS column shows
@@ -308,7 +308,7 @@ Expected:
 
 If cloudflared keeps restarting or its log mentions a read-only file system, the first
 thing to remove is the `read_only: true` line under `cloudflared` in
-`/opt/agentpages/deploy/docker-compose.prod.yml`. Remove only that line, run
+`/opt/agentack/deploy/docker-compose.prod.yml`. Remove only that line, run
 `docker compose up -d --wait`, and report it, so the committed override gets the same
 change (the next re-ship would bring the line back).
 
@@ -337,7 +337,7 @@ In the browser:
 2. The API home page, `$AP_API/`: its Base URL is `$AP_API`.
 3. The dashboard, `$AP_API/dashboard`: the sign-in form.
 
-Create a key for yourself. VPS, in `/opt/agentpages`:
+Create a key for yourself. VPS, in `/opt/agentack`:
 
 ```sh
 docker compose exec -T api agentack create-key --name owner
@@ -363,11 +363,11 @@ them, so the `&&` takes effect on the server. `BatchMode=yes` makes ssh fail ins
 asking for a password (key-based login is needed).
 
 ```sh
-AGENTACK_API_BASE_URL=$AP_API AGENTACK_SITES_BASE_URL=$AP_SITES CREATE_KEY_CMD="ssh -o BatchMode=yes $AP_HOST cd /opt/agentpages && docker compose exec -T api agentack create-key --name demo" ./examples/demo.sh
+AGENTACK_API_BASE_URL=$AP_API AGENTACK_SITES_BASE_URL=$AP_SITES CREATE_KEY_CMD="ssh -o BatchMode=yes $AP_HOST cd /opt/agentack && docker compose exec -T api agentack create-key --name demo" ./examples/demo.sh
 ```
 
 The cleanup then runs, on the VPS:
-`cd /opt/agentpages && docker compose exec -T api agentack revoke-key <id>`.
+`cd /opt/agentack && docker compose exec -T api agentack revoke-key <id>`.
 
 Expected:
 
@@ -384,8 +384,8 @@ cleanup: revoked demo key 2
 Mac:
 
 ```sh
-ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentpages-deploy/baseline-after.txt
-diff ~/agentpages-deploy/baseline-before.txt ~/agentpages-deploy/baseline-after.txt
+ssh "$AP_HOST" "WATCH_URL='$AP_WATCH' WATCH_ZONE='$AP_ZONE' bash -s" < deploy/baseline.sh > ~/agentack-deploy/baseline-after.txt
+diff ~/agentack-deploy/baseline-before.txt ~/agentack-deploy/baseline-after.txt
 ```
 
 Expected differences, and only these:
@@ -393,9 +393,9 @@ Expected differences, and only these:
 - the numbers in `free -m` and `df -h`;
 - the container uptimes (the other apps' may only have grown; a smaller one means a
   restart);
-- new lines for `agentpages-api-1`, `agentpages-cloudflared-1` and `agentpages-sites-1`,
-  the network `agentpages_net`, the volume `agentpages_agentpages_data`, the images
-  `agentpages:local` and `cloudflare/cloudflared` with your tag (and `python 3.12-slim`
+- new lines for `agentack-api-1`, `agentack-cloudflared-1` and `agentack-sites-1`,
+  the network `agentack_net`, the volume `agentack_agentack_data`, the images
+  `agentack:local` and `cloudflare/cloudflared` with your tag (and `python 3.12-slim`
   and `ghcr.io/astral-sh/uv 0.11.21` if they weren't there before);
 - in `ls -la /opt`, the `total` line, the `.` line's time and link count, and a new
   `agentack` line.
@@ -414,7 +414,7 @@ VPS. If the change touches the database (a migration, new tables or columns), ta
 backup first (see "Backup and restore" below). Then:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 git log --oneline -1
 git pull --ff-only
 docker compose up -d --build --wait
@@ -432,7 +432,7 @@ and Healthy; the prune prints `deleted:` lines for this app's old builds, or
 this app's label, never another app's images or the image in use. Builds from before
 the label was added have no label: remove those once by hand with
 `docker image ls --filter dangling=true` and `docker image rm <id>`, after checking each
-is an old `agentpages:local` build.
+is an old `agentack:local` build.
 Then the `curl` checks of step h. If `git pull --ff-only` refuses, a tracked file was
 edited on the server: show it with `git status --short` and `git diff`, and don't
 discard it before you know what it is. To retry a failed `up`, run only
@@ -441,18 +441,18 @@ discard it before you know what it is. To retry a failed `up`, run only
 ### Backup and restore
 
 The data (database, sites, trial markers) lives in the volume
-`agentpages_agentpages_data`, not in git. The backup stops the two writers (api and
+`agentack_agentack_data`, not in git. The backup stops the two writers (api and
 purger) for a few seconds; published sites stay online.
 
 VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 docker compose stop api purger
-docker run --rm --user 0 --entrypoint sh -v agentpages_agentpages_data:/data:ro -v /root:/backup agentpages:local -c 'tar --numeric-owner -czf /backup/agentpages-data-$(date +%F).tgz -C /data .'
+docker run --rm --user 0 --entrypoint sh -v agentack_agentack_data:/data:ro -v /root:/backup agentack:local -c 'tar --numeric-owner -czf /backup/agentack-data-$(date +%F).tgz -C /data .'
 docker compose start api purger
-ls -lh /root/agentpages-data-*.tgz
-tar -tzf /root/agentpages-data-$(date +%F).tgz | grep -E '^\./(agentack\.db|sites/$|slugs/$)'
+ls -lh /root/agentack-data-*.tgz
+tar -tzf /root/agentack-data-$(date +%F).tgz | grep -E '^\./(agentpages\.db|sites/$|slugs/$)'
 ```
 
 Expected: api and purger `Stopped`, then `Started` (api Healthy), one `.tgz` per backup
@@ -462,15 +462,15 @@ keys' hashes and kept-key emails: keep it private, and delete old ones.
 Mac, to keep a copy off the server:
 
 ```sh
-scp "$AP_HOST":/root/agentpages-data-YYYY-MM-DD.tgz ~/agentpages-deploy/
+scp "$AP_HOST":/root/agentack-data-YYYY-MM-DD.tgz ~/agentack-deploy/
 ```
 
 Restore (replaces everything in the volume with the archive), VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 docker compose stop api sites purger
-docker run --rm --user 0 --entrypoint sh -v agentpages_agentpages_data:/data -v /root:/backup agentpages:local -c 'find /data -mindepth 1 -delete && tar --numeric-owner -xzf /backup/agentpages-data-YYYY-MM-DD.tgz -C /data'
+docker run --rm --user 0 --entrypoint sh -v agentack_agentack_data:/data -v /root:/backup agentack:local -c 'find /data -mindepth 1 -delete && tar --numeric-owner -xzf /backup/agentack-data-YYYY-MM-DD.tgz -C /data'
 docker compose up -d --wait
 ```
 
@@ -480,7 +480,7 @@ below): an older version can't read a database that a newer one has migrated.
 To move cloudflared to a newer release, VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 OLD_CF=$(sed -n 's/^CLOUDFLARED_VERSION=//p' .env)
 nano .env
 docker compose pull cloudflared
@@ -505,7 +505,7 @@ on, first ship a version that has it (the steps above), then:
 2. VPS:
 
    ```sh
-   cd /opt/agentpages
+   cd /opt/agentack
    openssl rand -hex 32
    nano .env
    ```
@@ -531,7 +531,7 @@ The `purger` service deletes the sites of expired trial keys every `PURGE_INTERV
 (300). It starts with `docker compose up -d`, has no ports and logs counts only. VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 docker compose logs --tail 50 purger
 docker compose exec api agentack purge-expired --dry-run
 docker compose exec api agentack purge-expired
@@ -549,7 +549,7 @@ The read-only stats page at `$AP_API/admin` (the same numbers as `trial-stats`, 
 plus disk use). To turn it on, VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 openssl rand -base64 24
 nano .env
 docker compose up -d --wait
@@ -567,7 +567,7 @@ If someone reports a trial site (phishing, malware, spam), take the slug from th
 (the part after `/s/`) and, VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 docker compose exec api agentack site-info SLUG
 docker compose exec api agentack delete-site SLUG --yes
 docker compose exec api agentack revoke-key KEY_ID
@@ -592,7 +592,7 @@ banner.
 Kept keys come with an email address (personal data, unverified). VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 docker compose exec api agentack list-kept
 docker compose exec api agentack upgrade-key KEY_ID
 docker compose exec api agentack delete-key KEY_ID --yes
@@ -607,12 +607,12 @@ deletion request.
 ### Internal key endpoint (sign-in from agentack-mcp)
 
 The hosted agentack-mcp signs people in with an email magic link and then calls
-`http://api:8002/internal/v1/accounts/key` on `agentpages_net` (README, "Internal key
+`http://api:8002/internal/v1/accounts/key` on `agentack_net` (README, "Internal key
 endpoint"). Port 8002 is never published and never added to the tunnel. To turn it on,
 first ship a version that has it (step j), then, VPS:
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 openssl rand -hex 32
 nano .env
 docker compose up -d --wait
@@ -654,7 +654,7 @@ keys in `.env`, then `docker compose up -d --wait`.
 To go back to the previous code, VPS (the commit step j wrote down):
 
 ```sh
-cd /opt/agentpages
+cd /opt/agentack
 git checkout <previous-commit>
 docker compose up -d --build --wait
 docker compose ps
@@ -666,7 +666,7 @@ update (see "Backup and restore"), with the old code checked out. When the fix i
 
 ### Removing AgenTack
 
-VPS, in `/opt/agentpages`. Keep the data:
+VPS, in `/opt/agentack`. Keep the data:
 
 ```sh
 docker compose down
@@ -679,16 +679,16 @@ the only place `down -v` is ever used:
 docker compose down -v
 ```
 
-Expected: the three `agentack-…` containers and the network `agentpages_net` Removed
-(and, with `-v`, the volume `agentpages_agentpages_data`). Without `-v` the volume stays;
-to delete it later, run `docker volume rm agentpages_agentpages_data`.
+Expected: the three `agentack-…` containers and the network `agentack_net` Removed
+(and, with `-v`, the volume `agentack_agentack_data`). Without `-v` the volume stays;
+to delete it later, run `docker volume rm agentack_agentack_data`.
 
 Remove the AgenTack images by name. Without `-f`, Docker refuses to remove an image
 that any container still uses, so this can't affect another app:
 
 ```sh
 CF_TAG=$(sed -n 's/^CLOUDFLARED_VERSION=//p' .env)
-docker image rm agentpages:local "cloudflare/cloudflared:$CF_TAG"
+docker image rm agentack:local "cloudflare/cloudflared:$CF_TAG"
 ```
 
 Remove `python:3.12-slim` and `ghcr.io/astral-sh/uv:0.11.21` the same way only if the
@@ -709,13 +709,13 @@ Last, VPS (this also deletes `.env` and the token in it):
 
 ```sh
 cd /
-rm -rf /opt/agentpages
+rm -rf /opt/agentack
 ```
 
 Mac:
 
 ```sh
-rm -f /tmp/agentpages.tgz
+rm -f /tmp/agentack.tgz
 ```
 
 Then run step i again and diff against the before-baseline: only the free and df numbers,
@@ -724,7 +724,7 @@ chose to keep). Nothing else on the server changes.
 
 ## l. Sharing with a reviewer
 
-VPS, in `/opt/agentpages`:
+VPS, in `/opt/agentack`:
 
 ```sh
 docker compose exec -T api agentack create-key --name reviewer
@@ -776,7 +776,7 @@ configs don't break.
    hostnames**: add `<brand-hostname>` → HTTP → `api:8000`. Keep the existing
    `<api-hostname>` entry. If a DNS record for `<brand-hostname>` already exists, the
    dashboard asks to replace it with the tunnel's CNAME; allow it.
-3. On the VPS, in `/opt/agentpages/.env`, set
+3. On the VPS, in `/opt/agentack/.env`, set
    `AGENTACK_API_BASE_URL=https://<brand-hostname>` and restart both apps (the sites app
    reads it too, for its canonical link and the trial form):
 
@@ -806,14 +806,14 @@ configs don't break.
 ## m. Watching the free trial (first week: daily; then weekly)
 
 The admin page (see "Admin page") shows most of this at a glance. VPS, in
-`/opt/agentpages`. None of these print keys or emails.
+`/opt/agentack`. None of these print keys or emails.
 
 ```sh
 docker compose exec -T api agentack trial-stats
 docker compose logs --since 24h purger | grep -E 'purge:|ERROR|Traceback'
 docker compose logs --since 24h api | grep -E 'POST /v1/trial-keys ' | grep -oE '" [0-9]{3}' | sort | uniq -c
 df -h /
-docker run --rm -v agentpages_agentpages_data:/data:ro --entrypoint du agentpages:local -sh /data
+docker run --rm -v agentack_agentack_data:/data:ro --entrypoint du agentack:local -sh /data
 ```
 
 What to look for:
@@ -837,7 +837,7 @@ What to look for:
 
 - **A command works on the Mac but not on the VPS, or the other way round:** `$AP_API`,
   `$AP_SITES` and keys read with `read -rs` exist only in the Mac terminal where you set
-  them; `docker compose …` runs only on the VPS, inside `/opt/agentpages`. An HTML
+  them; `docker compose …` runs only on the VPS, inside `/opt/agentack`. An HTML
   `405 Not Allowed` from `curl` means the URL points at another app, not AgenTack.
 - **`invalid API key` for a key in the right format:** the key isn't in this server's
   database (a local or revoked key). `key_expired` is the expired case.

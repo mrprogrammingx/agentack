@@ -1,5 +1,5 @@
 """deploy/: the production override publishes no host ports and adds a hardened cloudflared
-on agentpages_net only; the env example holds placeholders only; the baseline script is
+on agentack_net only; the env example holds placeholders only; the baseline script is
 read-only; and no tunnel token or other secret ever reaches the repo.
 
 Parsed by indentation like test_compose.py, with no YAML library.
@@ -153,8 +153,8 @@ def test_cloudflared_has_exactly_the_hardened_settings():
         assert yaml_values(yaml_block(depends_on, service, 6), 8) == {"condition": "service_healthy"}
 
 
-def test_cloudflared_joins_agentpages_net_only():
-    assert _cloudflared()["networks"] == "[agentpages_net]"
+def test_cloudflared_joins_agentack_net_only():
+    assert _cloudflared()["networks"] == "[agentack_net]"
 
 
 def test_cloudflared_image_is_a_required_pinned_tag_never_latest():

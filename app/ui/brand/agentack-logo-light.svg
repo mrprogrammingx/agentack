@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 360" role="img" aria-label="AgenTack">
+  <title>AgenTack</title>
+  <defs>
+    <linearGradient id="swoosh" x1="38" y1="294" x2="340" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1B2F4E"/>
+      <stop offset="1" stop-color="#1FA2A6"/>
+    </linearGradient>
+    <clipPath id="t-right"><rect x="306" y="0" width="200" height="360"/></clipPath>
+  </defs>
+  <!-- A -->
+  <path d="M20 290 L140 40 L260 290 L212 290 L140 140 L68 290 Z" fill="#1B2F4E"/>
+  <!-- swoosh -->
+  <path d="M30 296 C150 268 252 186 346 84 C282 214 196 282 124 296 Z" fill="url(#swoosh)"/>
+  <!-- circuit traces -->
+  <g fill="none" stroke="#7FE6EA" stroke-width="2.5" stroke-linecap="round">
+    <path d="M92 280 L138 262 L150 250 L196 230"/>
+    <path d="M212 214 L250 186 L262 186 L292 150"/>
+    <path d="M250 150 L268 139"/>
+    <path d="M286 160 L300 151"/>
+  </g>
+  <g fill="#9BF3F6">
+    <circle cx="92" cy="280" r="4.5"/>
+    <circle cx="196" cy="230" r="4.5"/>
+    <circle cx="212" cy="214" r="4"/>
+    <circle cx="292" cy="150" r="4.5"/>
+  </g>
+  <!-- T, split navy | teal -->
+  <path d="M240 168 H394 L382 200 H331 V262 L306 332 L281 262 V200 H240 Z" fill="#1B2F4E"/>
+  <path d="M240 168 H394 L382 200 H331 V262 L306 332 L281 262 V200 H240 Z" fill="#1FA2A6" clip-path="url(#t-right)"/>
+  <!-- wordmark -->
+  <text x="440" y="290" font-family="Montserrat, Poppins, 'Helvetica Neue', Arial, sans-serif" font-size="176" font-weight="700" letter-spacing="-2"><tspan fill="#1B2F4E">Agen</tspan><tspan fill="#1FA2A6">Tack</tspan></text>
+</svg>

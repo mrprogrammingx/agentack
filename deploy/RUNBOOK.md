@@ -757,6 +757,48 @@ key, the ID was wrong: run `list-keys` again. Sites the reviewer published stay 
 after the revoke but can't be managed any more; delete them with the key first if they
 should go.
 
+## l2. Serving the product from the brand hostname
+
+Use this to move the home page, docs and dashboard to the plain product hostname (for
+example `<brand-hostname>`, with no `-api` in it) when that hostname today only redirects
+somewhere. Every public link the app prints (canonical tags, sitemap, robots.txt, the docs,
+the curl examples, the trial form's CSP) comes from `AGENTPAGES_API_BASE_URL`, so the move is
+configuration only. The old API hostname keeps working, so existing keys, agents and MCP
+configs don't break.
+
+1. Cloudflare → **Rules** → **Redirect Rules** (or **Page Rules**): turn off the rule that
+   redirects `<brand-hostname>` to the sites hostname. Check that nothing else redirects it.
+2. Cloudflare → **Zero Trust** → **Networks** → **Tunnels** → `agentpages` → **Public
+   hostnames**: add `<brand-hostname>` → HTTP → `api:8000`. Keep the existing
+   `<api-hostname>` entry. If a DNS record for `<brand-hostname>` already exists, the
+   dashboard asks to replace it with the tunnel's CNAME; allow it.
+3. On the VPS, in `/opt/agentpages/.env`, set
+   `AGENTPAGES_API_BASE_URL=https://<brand-hostname>` and restart both apps (the sites app
+   reads it too, for its canonical link and the trial form):
+
+   ```bash
+   docker compose up -d --force-recreate api sites
+   ```
+
+4. Check from the Mac (`$AP_BRAND` is `https://<brand-hostname>`):
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$AP_BRAND/"
+   curl -sS "$AP_BRAND/" | grep -o '<link rel="canonical"[^>]*>'
+   curl -sS "$AP_SITES/" | grep -o '<link rel="canonical"[^>]*>'
+   curl -sS "$AP_BRAND/sitemap.xml" | head -5
+   ```
+
+   Expected: `200` with no redirect, and both canonical links and the sitemap name
+   `https://<brand-hostname>/`.
+5. Optional, after a few days: a Cloudflare Redirect Rule sending page views on the old
+   API hostname to the brand hostname, limited to `GET` page paths. Never redirect
+   `/v1/*`, `/mcp*` or `/internal/*`: clients don't resend a POST body after a 301, so
+   agents would break. Example expression:
+   `http.host eq "<api-hostname>" and http.request.method eq "GET" and http.request.uri.path in {"/" "/docs" "/dashboard"}`
+   → 301 to `concat("https://<brand-hostname>", http.request.uri.path)`.
+6. Search Console: add `<brand-hostname>` as a property and submit its `/sitemap.xml`.
+
 ## m. Watching the free trial (first week: daily; then weekly)
 
 The admin page (see "Admin page") shows most of this at a glance. VPS, in

@@ -141,11 +141,12 @@ def test_one_h1_per_page(api, sites):
 
 def test_home_h1_and_lead_use_the_primary_keywords(api):
     text = api.get("/").text
-    assert "<h1>Let AI agents publish websites via API</h1>" in text
+    assert '<h1 id="ag-title">Build something with your agent</h1>' in text
+    assert '<h2 id="api-title">Let AI agents publish websites via API</h2>' in text
     lead = re.search(r'<p class="hero-lead">(.*?)</p>', text).group(1)
     assert "static site hosting API for AI agents" in lead
     h2s = " ".join(re.findall(r"<h2[^>]*>(.*?)</h2>", text))
-    for phrase in ("Publish a website via API", "Deploy HTML from ChatGPT, Claude", "MCP website publishing",
+    for phrase in ("Let AI agents publish websites via API", "Publish a website via API", "Deploy HTML from ChatGPT, Claude", "MCP website publishing",
                    "Static site hosting API"):
         assert phrase in h2s
 

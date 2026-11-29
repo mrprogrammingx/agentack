@@ -105,6 +105,9 @@ FAVICONS: dict[str, tuple[bytes, str]] = {
     "/favicon.png": ((_ICONS / "favicon.png").read_bytes(), "image/png"),
     "/favicon.ico": ((_ICONS / "favicon.ico").read_bytes(), "image/x-icon"),
     "/apple-touch-icon.png": ((_ICONS / "apple-touch-icon.png").read_bytes(), "image/png"),
+    # The AgenTack brand marks, used by the API host home page.
+    "/agentack-logo.svg": ((_HERE / "brand" / "agentack-logo-light.svg").read_bytes(), "image/svg+xml"),
+    "/agentack-favicon.svg": ((_HERE / "brand" / "agentack-favicon.svg").read_bytes(), "image/svg+xml"),
 }
 FAVICON_CACHE = "public, max-age=604800"
 FAVICON_LINKS = (
@@ -181,6 +184,9 @@ def render_page(
     ga_only: bool = False,
     footer: bool = False,
     seo: Seo | None = None,
+    header_html: str | None = None,
+    favicon_links: tuple[str, ...] = FAVICON_LINKS,
+    body_class: str = "",
 ) -> str:
     """Return a complete HTML document.
 
@@ -209,7 +215,7 @@ def render_page(
     head += [
         f"<title>{html.escape(full_title)}</title>",
         *(seo.head_tags() if seo else ()),
-        *FAVICON_LINKS,
+        *favicon_links,
         css,
     ]
     head += [f'<script src="{html.escape(src)}" defer></script>' for src in scripts]
@@ -217,11 +223,18 @@ def render_page(
         "<!doctype html>\n"
         '<html lang="en">\n'
         "<head>\n" + "\n".join(head) + "\n</head>\n"
-        + ('<body data-analytics="ga-only">\n' if ga_only and analytics.enabled else "<body>\n")
-        + '<header class="site-header">'
-        f'<a class="brand" href="{html.escape(home_href)}">{LOGO_SVG}<span>AgentPages</span></a>'
-        "</header>\n"
-        f"<main>\n{body_html}\n</main>\n"
+        + "<body"
+        + (f' class="{html.escape(body_class)}"' if body_class else "")
+        + (' data-analytics="ga-only"' if ga_only and analytics.enabled else "")
+        + ">\n"
+        + (
+            header_html
+            if header_html is not None
+            else '<header class="site-header">'
+            f'<a class="brand" href="{html.escape(home_href)}">{LOGO_SVG}<span>AgentPages</span></a>'
+            "</header>\n"
+        )
+        + f"<main>\n{body_html}\n</main>\n"
         + (analytics.footer() if footer else "")
         + analytics.script_tag(ga_only)
         + "</body>\n"

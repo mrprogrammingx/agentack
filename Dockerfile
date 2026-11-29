@@ -28,6 +28,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # --- Final stage: Python, the venv and the code. No uv, no compilers, no caches. ---
 FROM python:3.12-slim
 
+# Marks this app's images, so a deploy can prune its own old builds and never another
+# app's images on a shared server (deploy/RUNBOOK.md step j).
+LABEL org.agentack.app="agentack"
+
 # Unprivileged runtime user. /data and its subfolders are created here and owned by it,
 # so a fresh named volume copies that ownership on first use.
 RUN groupadd --gid 10001 agentack \

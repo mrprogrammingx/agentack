@@ -1511,6 +1511,7 @@ class DataFacts:
     session_days: int = 30
     expired_notice_days: int = 30
     purge_minutes: int = 5
+    guest_ip_hash_days: int = 2
     ga: bool = False
     clarity: bool = False
 
@@ -1697,9 +1698,10 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
         "email address is removed from the link record, and link records (with their hashed IP address) are "
         f"deleted after about {_plural(data.link_records_hours // 24, 'day') if data.link_records_hours % 24 == 0 else _plural(data.link_records_hours, 'hour')}.",
         f"<strong>Sessions</strong>: {_plural(data.session_days, 'day')} from their last use, or until you sign out.",
-        "<strong>Guest accounts</strong>: the record of a guest account (its hashed key, the hashed IP "
-        "address that made it, and its counts) stays after its sites are removed; it is used to limit how many "
-        "guest accounts one visitor can make. These records are not yet deleted automatically.",
+        "<strong>Guest accounts</strong>: the hashed IP address that made a guest account is used only to limit "
+        "how many guest accounts one visitor can make in a day, and is deleted "
+        f"{_plural(data.guest_ip_hash_days, 'day')} after the account is made. The rest of the record (its "
+        "hashed key and its counts, with no IP address) stays after its sites are removed.",
         "<strong>Accounts and their sites</strong>: until you delete your sites, or ask us to delete your account. "
         "Deleting a site in the dashboard removes its files at once.",
         "<strong>Server logs</strong>: short technical logs of requests (the time, the address requested, the "

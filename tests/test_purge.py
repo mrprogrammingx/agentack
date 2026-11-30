@@ -18,13 +18,14 @@ from test_trial_keys import (  # noqa: F401 (fixtures)
     clock,
     db_rows,
     fake_turnstile,
+    get_trial_key,
     trial_api,
     trial_key,
     trial_settings,
 )
 
 from app.api.main import create_app as create_api
-from app.api.purge import purge_expired
+from app.api.purge import TRIAL_IP_HASH_DAYS, purge_expired
 from app.api.service import PurgeRefused
 from app.sites.main import create_app as create_sites
 from app.storage import db
@@ -248,6 +249,79 @@ def test_restart_does_not_count_the_markers_as_orphans(trial_api, service, clock
     assert "orphan" not in caplog.text
 
 
+# The hashed IP of a trial key: only the per-IP daily limit reads it, so it goes after
+# TRIAL_IP_HASH_DAYS.
+
+
+def ip_hashes(data_dir) -> dict[int, str | None]:
+    return {int(r["id"]): r["created_ip_hash"] for r in db_rows(data_dir, "SELECT id, created_ip_hash FROM keys")}
+
+
+def test_old_trial_ip_hashes_are_cleared_and_new_ones_stay(trial_api, service, clock, data_dir):
+    old = key_id(data_dir, trial_key(trial_api))
+    create_site(trial_api, trial_key(trial_api, ip="198.51.100.4"))
+    clock.advance(days=TRIAL_IP_HASH_DAYS, seconds=1)
+    fresh = key_id(data_dir, trial_key(trial_api, ip="198.51.100.5"))
+    before = json.loads(run_cli("trial-stats", "--json")[1])
+
+    report = purge_expired(service)
+    assert report.ip_hashes_cleared == 2
+    hashes = ip_hashes(data_dir)
+    assert hashes[old] is None and hashes[old + 1] is None
+    assert hashes[fresh] is not None
+    # Counts, kinds and purge state are untouched: trial-stats reads the same.
+    after = json.loads(run_cli("trial-stats", "--json")[1])
+    assert after == {**before, "purged": 2, "live_trial_sites": 0}
+    assert {r["kind"] for r in db_rows(data_dir, "SELECT kind FROM keys")} == {"trial"}
+    assert purge_expired(service).ip_hashes_cleared == 0
+
+
+def test_trial_ip_hashes_stay_until_the_cutoff(trial_api, service, clock, data_dir):
+    kid = key_id(data_dir, trial_key(trial_api))
+    clock.advance(days=TRIAL_IP_HASH_DAYS)
+    assert purge_expired(service).ip_hashes_cleared == 0
+    assert ip_hashes(data_dir)[kid] is not None
+    clock.advance(seconds=1)
+    assert purge_expired(service).ip_hashes_cleared == 1
+    assert ip_hashes(data_dir)[kid] is None
+
+
+def test_the_daily_limit_still_holds_after_a_purge(trial_api, service, clock):
+    for _ in range(3):
+        trial_key(trial_api)
+    clock.advance(hours=23)
+    purge_expired(service)
+    assert get_trial_key(trial_api).status_code == 429
+
+
+def test_ip_hashes_of_other_kinds_are_never_cleared(trial_api, service, clock, make_key, data_dir):
+    make_key("standard")
+    trial_key(trial_api)
+    with closing(db.connect(data_dir / "agentpages.db")) as conn:
+        conn.execute("UPDATE keys SET created_ip_hash = 'h', created_at = '2001-01-01T00:00:00Z'")
+        conn.execute("UPDATE keys SET kind = 'kept', expires_at = NULL WHERE kind = 'trial'")
+    clock.advance(days=3650)
+    assert purge_expired(service).ip_hashes_cleared == 0
+    assert set(ip_hashes(data_dir).values()) == {"h"}
+
+
+def test_dry_run_keeps_ip_hashes(trial_api, service, clock, data_dir):
+    kid = key_id(data_dir, trial_key(trial_api))
+    clock.advance(days=TRIAL_IP_HASH_DAYS + 1)
+    purge_expired(service, dry_run=True)
+    assert ip_hashes(data_dir)[kid] is not None
+
+
+def test_clearing_ip_hashes_logs_a_count_only(trial_api, service, clock, data_dir, caplog):
+    kid = key_id(data_dir, trial_key(trial_api))
+    stored = ip_hashes(data_dir)[kid]
+    clock.advance(days=TRIAL_IP_HASH_DAYS + 1)
+    caplog.set_level(logging.INFO, logger="agentack")
+    purge_expired(service)
+    assert "1 old IP hashes cleared" in caplog.text
+    assert stored not in caplog.text and "203.0.113.7" not in caplog.text
+
+
 # The CLI, on the real clock: keys made "in 2020" by the fake clock are long expired.
 
 
@@ -277,3 +351,10 @@ def test_cli_dry_run_then_purge(old_trial_api, data_dir):
 def test_cli_purge_options(settings):
     assert run_cli("purge-expired", "--dry-run", "--loop")[0] == 2
     assert run_cli("purge-expired")[0] == 0
+
+
+def test_the_privacy_policy_states_the_ip_hash_period(trial_api):
+    page = trial_api.get("/privacy")
+    assert page.status_code == 200
+    assert f"deleted {TRIAL_IP_HASH_DAYS} days after the account is made" in page.text
+    assert "not yet deleted" not in page.text

@@ -1,4 +1,5 @@
 """Scheduled cleanup: delete every site of every expired trial key, then mark the key purged.
+It also clears the hashed IP of trial keys older than TRIAL_IP_HASH_DAYS.
 
 Run by `agentack purge-expired` (once, `--dry-run`, or `--loop` in the purger service).
 Which keys qualify is decided from each key's current state (kind trial, expires_at passed,
@@ -20,6 +21,9 @@ from app.storage import db
 
 logger = logging.getLogger("agentack.purge")
 MARKER_DAYS = 30
+# The hashed IP stored with a trial key is only read by the per-IP daily limit (a 24-hour
+# window in app.api.trial), so it is cleared once the key is older than this.
+TRIAL_IP_HASH_DAYS = 2
 
 
 @dataclass
@@ -36,6 +40,7 @@ class PurgeReport:
     bytes_freed: int = 0
     failures: int = 0
     markers_pruned: int = 0
+    ip_hashes_cleared: int = 0
     planned: list[PlannedKey] = field(default_factory=list)
 
 
@@ -87,13 +92,21 @@ def purge_expired(service: SiteService, *, dry_run: bool = False) -> PurgeReport
     except Exception:
         report.failures += 1
         logger.exception("purge: could not prune old expired-site markers")
-    if report.keys_purged or report.sites_deleted or report.failures or report.markers_pruned:
+    try:
+        report.ip_hashes_cleared = service.clear_old_trial_ip_hashes(TRIAL_IP_HASH_DAYS)
+    except Exception:
+        report.failures += 1
+        logger.exception("purge: could not clear old trial IP hashes")
+    counts = (report.keys_purged, report.sites_deleted, report.failures, report.markers_pruned, report.ip_hashes_cleared)
+    if any(counts):
         logger.info(
-            "purge: %d trial keys purged, %d sites deleted, %d bytes freed, %d old markers removed, %d failures",
+            "purge: %d trial keys purged, %d sites deleted, %d bytes freed, %d old markers removed,"
+            " %d old IP hashes cleared, %d failures",
             report.keys_purged,
             report.sites_deleted,
             report.bytes_freed,
             report.markers_pruned,
+            report.ip_hashes_cleared,
             report.failures,
         )
     return report

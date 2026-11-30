@@ -60,6 +60,7 @@ def data_facts(settings: Settings, analytics: Analytics) -> DataFacts:
         session_days=email_login.SESSION_TTL.days,
         expired_notice_days=purge.MARKER_DAYS,
         purge_minutes=max(1, round(settings.purge_interval_seconds / 60)),
+        guest_ip_hash_days=purge.TRIAL_IP_HASH_DAYS,
         ga=analytics.enabled,
         clarity=analytics.enabled and bool(analytics.clarity_id),
     )

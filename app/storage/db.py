@@ -450,6 +450,19 @@ def mark_key_purged(conn: sqlite3.Connection, key_id: int, now: str) -> None:
     )
 
 
+def clear_trial_ip_hashes(conn: sqlite3.Connection, before: str) -> int:
+    """Forget the hashed IP of every trial key made before `before`. Only the per-IP daily
+    limit reads it, so once a key is older than that window it has no use. Counts, kind and
+    purge state stay (trial-stats keeps counting the key); other kinds are never touched.
+    Returns how many rows changed."""
+    cur = conn.execute(
+        "UPDATE keys SET created_ip_hash = NULL"
+        " WHERE kind = 'trial' AND created_ip_hash IS NOT NULL AND created_at < ?",
+        (before,),
+    )
+    return cur.rowcount
+
+
 def is_expired(row: sqlite3.Row, now: str) -> bool:
     return row["expires_at"] is not None and row["expires_at"] <= now
 

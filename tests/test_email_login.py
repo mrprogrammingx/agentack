@@ -331,3 +331,24 @@ def test_the_people_login_page_has_the_live_email_form(web):
     assert "Coming soon" not in page
     agents = web.get("/agents/login").text
     assert "email-form" not in agents and "data-session-login" not in agents
+
+
+def test_a_reload_with_a_session_cookie_starts_on_the_sites(web, mailer):
+    signed_out = web.get("/dashboard")
+    assert '<section id="signin" aria-labelledby="signin-title"' in signed_out.text
+    assert signed_out.headers["vary"] == "Cookie"
+    sign_in(web, mailer)
+    for path in ("/dashboard", "/login"):
+        r = web.get(path)
+        assert '<section id="signin" hidden aria-labelledby="signin-title"' in r.text, path
+        assert '<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title">' in r.text
+        assert 'aria-live="polite">Loading your sites…</p>' in r.text
+        assert r.headers["cache-control"] == "no-store" and r.headers["vary"] == "Cookie"
+    # Only the cookie's presence picks the page; the script still checks the session.
+    web.cookies.set("agentack_session", "not-a-session")
+    assert '<section id="signin" hidden' in web.get("/dashboard").text
+
+
+def test_without_email_sign_in_a_cookie_changes_nothing(api):
+    api.cookies.set("agentack_session", "x" * 43)
+    assert '<section id="signin" hidden' not in api.get("/dashboard").text

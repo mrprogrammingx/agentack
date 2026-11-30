@@ -30,6 +30,8 @@ ROUTES = {
     "/agents/dashboard": "text/html; charset=utf-8",
     "/dashboard.js": "text/javascript; charset=utf-8",
 }
+# The people's pages differ with the email sign-in session cookie (no sign-in flash).
+VARY_COOKIE = {"/login", "/dashboard"}
 # The public product pages may be cached; everything else is no-store.
 PUBLIC_CACHE = {"/": "public, max-age=300", "/agents/docs": "public, max-age=300"}
 NOT_FOUND = b'{"error":{"code":"not_found","message":"not found"}}'
@@ -44,8 +46,9 @@ def test_exact_headers(api, path, content_type):
     r = api.get(path)
     assert r.status_code == 200
     cache = PUBLIC_CACHE.get(path, "no-store")
+    vary = {"vary": "Cookie"} if path in VARY_COOKIE else {}
     assert _headers(r) == {
-        **PAGE_HEADERS, "cache-control": cache, "content-type": content_type, "content-length": str(len(r.content))
+        **PAGE_HEADERS, "cache-control": cache, "content-type": content_type, "content-length": str(len(r.content)), **vary
     }
     assert r.content
 

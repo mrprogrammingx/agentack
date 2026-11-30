@@ -30,7 +30,7 @@ from app.storage import mime
 from app.storage.layout import Layout
 from app.ui import Analytics
 from app.ui import seo
-from app.ui.pages import AGENTACK_FAVICON_LINKS, ProductFacts, TrialInfo, ag_header, api_home, api_landing, dashboard_page
+from app.ui.pages import AGENTACK_FAVICON_LINKS, ProductFacts, TrialInfo, ag_header, api_home, api_landing, dashboard_page, signed_in_start
 
 
 def create_app(
@@ -138,6 +138,8 @@ def create_app(
     # The email sign-in pages (/auth/verify) use the same light header.
     app.state.ag_header_html = ag_header(facts)
     app.state.agentack_favicon_links = AGENTACK_FAVICON_LINKS
+    # A browser that sends a session cookie starts on "Loading your sites…" (no sign-in flash).
+    app.state.dashboard_page_session = signed_in_start(app.state.dashboard_page)
     app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled, analytics, agents=True)
     install_error_handlers(app)
     app.include_router(router)

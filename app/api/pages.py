@@ -23,6 +23,7 @@ from app.ui import (
     Analytics,
     analytics_sources,
 )
+from app.api.email_login import SESSION_COOKIE
 from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, DASHBOARD_PATH, DOCS_PATH, LOGIN_PATH
 
 PAGE_CSP = (
@@ -127,7 +128,15 @@ async def stylesheet(request: Request) -> Response:
 @router.api_route(LOGIN_PATH, methods=["GET", "HEAD"], include_in_schema=False)
 @router.api_route(DASHBOARD_PATH, methods=["GET", "HEAD"], include_in_schema=False)
 async def dashboard(request: Request) -> Response:
-    return static_response(request, request.app.state.dashboard_page, HTML, request.app.state.dashboard_csp)
+    state = request.app.state
+    # With email sign-in, a session cookie (checked by dashboard.js, not here) means the page
+    # starts on the sites instead of flashing the sign-in. The cookie is SameSite=Strict, so
+    # it comes only with navigations from this site, such as a reload.
+    session = state.email_login is not None and bool(request.cookies.get(SESSION_COOKIE))
+    page = state.dashboard_page_session if session else state.dashboard_page
+    response = static_response(request, page, HTML, state.dashboard_csp)
+    response.headers["Vary"] = "Cookie"
+    return response
 
 
 # One page for both agent URLs: signed out it is the sign-in, signed in the dashboard, and

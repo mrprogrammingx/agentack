@@ -13,7 +13,7 @@ APP = Path(__file__).resolve().parent.parent / "app"
 
 
 def test_tests_start_without_settings_from_the_environment():
-    leaked = [n for n in os.environ if n.startswith(("AGENTACK_", "AGENTPAGES_")) or n in UNPREFIXED_SETTINGS]
+    leaked = [n for n in os.environ if n.startswith("AGENTACK_") or n in UNPREFIXED_SETTINGS]
     assert leaked == []
 
 

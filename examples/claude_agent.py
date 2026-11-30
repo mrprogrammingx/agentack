@@ -254,11 +254,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    agentack_key = (os.environ.get("AGENTACK_API_KEY") or os.environ.get("AGENTPAGES_API_KEY", ""))
+    agentack_key = os.environ.get("AGENTACK_API_KEY", "")
     if not agentack_key:
         print("Set AGENTACK_API_KEY to a key from `agentack create-key`.", file=sys.stderr)
         return 2
-    base_url = (os.environ.get("AGENTACK_API_BASE_URL") or os.environ.get("AGENTPAGES_API_BASE_URL") or "http://localhost:8000").rstrip("/")
+    base_url = (os.environ.get("AGENTACK_API_BASE_URL") or "http://localhost:8000").rstrip("/")
     model = os.environ.get("ANTHROPIC_MODEL") or DEFAULT_MODEL
 
     with httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {agentack_key}"}, timeout=30.0) as http:

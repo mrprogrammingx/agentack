@@ -18,11 +18,7 @@ ENV_LINE = re.compile(r"^([A-Z][A-Z0-9_]*): (\S.*)$")
 
 
 def interp(name: str, default: str) -> str:
-    """How the file interpolates a setting from .env. AGENTACK_* settings also read their
-    pre-rename AGENTPAGES_* name, so an existing .env keeps working."""
-    if name.startswith("AGENTACK_"):
-        old = "AGENTPAGES_" + name.removeprefix("AGENTACK_")
-        return f"${{{name}:-${{{old}:-{default}}}}}"
+    """How the file interpolates a setting from .env."""
     return f"${{{name}:-{default}}}"
 
 
@@ -47,8 +43,6 @@ def _environment(name: str) -> dict[str, str]:
 def test_service_gets_both_public_base_urls_from_env_with_the_app_defaults(service, monkeypatch):
     monkeypatch.delenv("AGENTACK_API_BASE_URL", raising=False)
     monkeypatch.delenv("AGENTACK_SITES_BASE_URL", raising=False)
-    monkeypatch.delenv("AGENTPAGES_API_BASE_URL", raising=False)
-    monkeypatch.delenv("AGENTPAGES_SITES_BASE_URL", raising=False)
     defaults = load_settings()
     env = _environment(service)
     for name, default in [

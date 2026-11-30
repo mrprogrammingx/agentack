@@ -29,7 +29,7 @@ def test_unreachable_deployment_fails_every_check(tmp_path):
     env = {
         "PATH": os.environ["PATH"],
         "TMPDIR": str(tmp_path),
-        "AGENTPAGES_API_BASE_URL": dead,  # the pre-rename name is read too
+        "AGENTACK_API_BASE_URL": dead,
         "AGENTACK_SITES_BASE_URL": dead + "/",
         "AGENTACK_MCP_URL": dead + "/mcp",
         "SMOKE_TIMEOUT": "2",

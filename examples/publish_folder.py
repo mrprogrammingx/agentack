@@ -92,10 +92,10 @@ def main(argv=None):
         sys.stdout.write("\n")
         return 0
 
-    key = (os.environ.get("AGENTACK_API_KEY") or os.environ.get("AGENTPAGES_API_KEY", ""))
+    key = os.environ.get("AGENTACK_API_KEY", "")
     if not key:
         raise SystemExit("error: set AGENTACK_API_KEY (create one with `agentack create-key --name me`)")
-    base = (os.environ.get("AGENTACK_API_BASE_URL") or os.environ.get("AGENTPAGES_API_BASE_URL") or "http://localhost:8000").rstrip("/")
+    base = (os.environ.get("AGENTACK_API_BASE_URL") or "http://localhost:8000").rstrip("/")
     if args.update:
         status, body = send("PUT", f"{base}/v1/sites/{args.update}", key, payload)
     else:

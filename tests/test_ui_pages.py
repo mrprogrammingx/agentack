@@ -201,12 +201,12 @@ def test_home_pages_share_the_hero_terminal_and_steps(sites, api):
         assert text.count('<span class="t-line') == 4 and '<span class="caret"></span>' in text
         assert all(attrs.get("aria-hidden") == "true" for tag, attrs in tags if tag == "svg")
     home = asgi_get(sites.app, "/").body.decode()
-    assert '<a class="button" href="http://localhost:8000/dashboard" data-track="open_dashboard_click">Open the dashboard</a>' in home
-    assert '<a class="button ghost" href="http://localhost:8000/docs" data-track="read_api_click">Read the API</a>' in home
-    docs = api.get("/docs").text
+    assert '<a class="button" href="http://localhost:8000/agents/dashboard" data-track="open_dashboard_click">Open the dashboard</a>' in home
+    assert '<a class="button ghost" href="http://localhost:8000/agents/docs" data-track="read_api_click">Read the API</a>' in home
+    docs = api.get("/agents/docs").text
     assert '<a class="button ghost" href="#reference" data-track="read_api_click">Read the API</a>' in docs
     assert 'id="reference"' in docs
-    assert '<a class="button" href="/docs" data-track="read_api_click">Read the API docs</a>' in api.get("/").text
+    assert '<a class="button" href="/agents/docs" data-track="read_api_click">Read the API docs</a>' in api.get("/").text
 
 
 def test_api_home_has_the_agentack_header_and_a_disabled_prompt_box(api):
@@ -214,7 +214,7 @@ def test_api_home_has_the_agentack_header_and_a_disabled_prompt_box(api):
     assert '<body class="ag-home"' in text
     assert '<img src="/agentack-logo.svg" alt="AgenTack"' in text
     assert '<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">' in text
-    assert '<a href="/docs">Docs</a>' in text
+    assert '<a href="/agents/docs">Docs</a>' in text
     assert ">GitHub</a>" not in text  # no repository configured in tests
     assert ">Dashboard</a>" in text and ">Get a key</a>" in text
     assert '<h1 id="ag-title">Build something with your agent</h1>' in text
@@ -227,7 +227,7 @@ def test_api_home_has_the_agentack_header_and_a_disabled_prompt_box(api):
     assert all("disabled" in b and b.get("aria-disabled") == "true" for b in buttons)
     assert '<span class="ag-soon">Coming soon</span>' in text
     assert "The AgenTack builder is coming soon. Today, connect your own agent:" in text
-    assert '<a href="/docs#mcp">Set up MCP</a>' in text and ">Get a free key</a>" in text
+    assert '<a href="/agents/docs#mcp">Set up MCP</a>' in text and ">Get a free key</a>" in text
     assert "<script>" not in text and " style=" not in text
     for path in ("/agentack-logo.svg", "/agentack-favicon.svg"):
         r = api.get(path)
@@ -356,7 +356,7 @@ def test_sites_home_page(sites):
     assert "curl -X POST http://localhost:8000/v1/sites" in text
     assert "Authorization: Bearer $AGENTACK_API_KEY" in text
     assert "agentack create-key --name &lt;label&gt;" in text
-    assert '<a href="http://localhost:8000/dashboard" data-track="open_dashboard_click">dashboard</a>' in text
+    assert '<a href="http://localhost:8000/agents/dashboard" data-track="open_dashboard_click">dashboard</a>' in text
     assert "<script" not in text
     assert offsite_references(text) == []
     head = asgi_get(sites.app, "/", method="HEAD")
@@ -371,7 +371,7 @@ def test_sites_home_page_uses_the_configured_urls(settings):
     custom = replace(settings, api_base_url="https://api.example.test/", sites_base_url="https://pages.example.test")
     text = asgi_get(create_app(custom), "/").body.decode()
     assert "curl -X POST https://api.example.test/v1/sites" in text
-    assert '<a href="https://api.example.test/dashboard" data-track="open_dashboard_click">' in text
+    assert '<a href="https://api.example.test/agents/dashboard" data-track="open_dashboard_click">' in text
     assert "https://pages.example.test/s/&lt;slug&gt;/" in text
 
 

@@ -28,6 +28,27 @@
   let expiryTimer = null;
   let expiryTick = null;
 
+  // The agent dashboard has two addresses for one page: /agents/login while signed out and
+  // /agents/dashboard once signed in. The page names them on #signin; without them (the human
+  // dashboard) the address never changes. Changing it uses replaceState, never a reload, so
+  // the key never has to cross from one page to another.
+  const signinSection = document.getElementById("signin");
+  const LOGIN_PATH = (signinSection && signinSection.getAttribute("data-login-path")) || "";
+  const DASHBOARD_PATH = (signinSection && signinSection.getAttribute("data-dashboard-path")) || "";
+
+  function showPath(path) {
+    if (!path) {
+      return;
+    }
+    try {
+      if (location.pathname !== path) {
+        history.replaceState(null, "", path);
+      }
+    } catch (err) {
+      // The address just stays as it was; the page itself is right either way.
+    }
+  }
+
   const els = {
     signin: document.getElementById("signin"),
     form: document.getElementById("signin-form"),
@@ -169,6 +190,7 @@
     if (errorText) {
       fail(errorText);
     }
+    showPath(LOGIN_PATH);
     // A key that didn't work: show the key form, folded away behind "Try as a guest".
     if (errorText === INVALID_KEY && els.keyDetails) {
       els.keyDetails.open = true;
@@ -216,6 +238,7 @@
       if (els.keepRow) {
         els.keepRow.hidden = candidate.indexOf("ap_trial_") !== 0;
       }
+      showPath(DASHBOARD_PATH);
       els.heading.focus();
     } else if (apiKey !== null) {
       // Not verified (network or server error): don't keep it.
@@ -869,10 +892,12 @@
     }
     const remembered = storedKey();
     if (remembered === null) {
+      showPath(LOGIN_PATH);
       return;
     }
     if (!KEY_FORMAT.test(remembered)) {
       forgetKey();
+      showPath(LOGIN_PATH);
       return;
     }
     els.remember.checked = true;

@@ -22,13 +22,15 @@ PAGE_HEADERS = {
 }
 ROUTES = {
     "/": "text/html; charset=utf-8",
-    "/docs": "text/html; charset=utf-8",
+    "/agents/docs": "text/html; charset=utf-8",
     "/ui.css": "text/css; charset=utf-8",
     "/dashboard": "text/html; charset=utf-8",
+    "/agents/login": "text/html; charset=utf-8",
+    "/agents/dashboard": "text/html; charset=utf-8",
     "/dashboard.js": "text/javascript; charset=utf-8",
 }
 # The public product pages may be cached; everything else is no-store.
-PUBLIC_CACHE = {"/": "public, max-age=300", "/docs": "public, max-age=300"}
+PUBLIC_CACHE = {"/": "public, max-age=300", "/agents/docs": "public, max-age=300"}
 NOT_FOUND = b'{"error":{"code":"not_found","message":"not found"}}'
 
 
@@ -68,7 +70,8 @@ def test_other_methods_get_the_json_405(api, path, method):
 
 @pytest.mark.parametrize(
     "path",
-    ["/dashboard/", "/docs/", "/redoc", "/openapi.json", "/favicon.gif", "/v1/nope", "/ui.css/", "/index.html"],
+    ["/dashboard/", "/docs/", "/agents", "/agents/", "/agents/docs/", "/redoc", "/openapi.json", "/favicon.gif",
+     "/v1/nope", "/ui.css/", "/index.html"],
 )
 def test_everything_else_is_still_the_json_404(api, path):
     r = api.get(path)
@@ -137,8 +140,27 @@ def _visible_text(html: str) -> str:
     return " ".join(re.sub(r"<[^>]+>", " ", html).split())
 
 
+def test_old_docs_address_moves_permanently_to_the_agents_docs(api):
+    for method in ("GET", "HEAD"):
+        r = api.request(method, "/docs", follow_redirects=False)
+        assert (r.status_code, r.headers["location"]) == (301, "/agents/docs")
+    assert api.get("/docs").url.path == "/agents/docs"
+
+
+def test_agent_login_and_dashboard_are_one_page(api):
+    login, dashboard = api.get("/agents/login").text, api.get("/agents/dashboard").text
+    assert login == dashboard
+    assert 'data-login-path="/agents/login" data-dashboard-path="/agents/dashboard"' in login
+    # The agent sign-in is the API key form only: no guest button, nothing folded away.
+    assert 'id="guest"' not in login and "<details" not in login
+    assert '<h2 id="signin-title">Sign in</h2>' in login
+    assert "Welcome! Paste your API key. It starts with <code>ap_</code>." in login
+    # The human dashboard keeps its own address.
+    assert "data-login-path" not in api.get("/dashboard").text
+
+
 def test_docs_page_content(api):
-    text = api.get("/docs").text
+    text = api.get("/agents/docs").text
     assert "<code>http://localhost:8000</code>" in text
     assert "Authorization: Bearer ap_…" in text
     for method, path in [("POST", "/v1/sites"), ("GET", "/v1/sites"), ("GET", "/v1/sites/{id}"),
@@ -149,14 +171,14 @@ def test_docs_page_content(api):
         assert limit in _visible_text(text)
     for ext in ("html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"):
         assert f"<code>{ext}</code>" in text
-    assert 'href="/dashboard"' in text
+    assert 'href="/agents/dashboard"' in text and 'href="/dashboard"' not in text
     assert 'href="http://localhost:8001/"' in text
     # Only JSON-LD data blocks, which browsers never run.
     assert "<script" not in re.sub(r'<script type="application/ld\+json">.*?</script>', "", text)
 
 
 def test_endpoint_table_keeps_method_and_path_on_one_line(api):
-    text = api.get("/docs").text
+    text = api.get("/agents/docs").text
     assert '<div class="table-wrap"><table class="endpoints">' in text
     css = UI_CSS_BYTES.decode()
     rule = css.split(".endpoints td:nth-child(-n + 2),\n.endpoints td:nth-child(-n + 2) code {", 1)[1].split("}", 1)[0]

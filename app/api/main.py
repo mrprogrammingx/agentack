@@ -113,7 +113,8 @@ def create_app(
     app.state.llms_txt = seo.llms_txt(facts).encode()
     app.state.llms_full_txt = seo.llms_full_txt(facts).encode()
     # "Try as a guest" needs free keys: the sites home page makes them (it runs the bot check).
-    free_keys = bool(settings.turnstile_secret_key and settings.turnstile_site_key)
+    # The secret is what turns them on here; the site key is the sites server's setting.
+    free_keys = bool(settings.turnstile_secret_key)
     app.state.dashboard_page = dashboard_page(
         settings.sites_base_url,
         settings.keep_enabled,
@@ -122,6 +123,7 @@ def create_app(
         trial_minutes=settings.trial_key_ttl_minutes,
         trial_max_sites=settings.trial_max_sites,
     )
+    app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled, analytics, agents=True)
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

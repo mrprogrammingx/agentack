@@ -94,7 +94,7 @@ def test_titles_and_descriptions_are_unique():
 
 @pytest.mark.parametrize(
     ("path", "title", "description", "canonical"),
-    [("/", HOME_TITLE, HOME_DESCRIPTION, f"{API}/"), ("/docs", DOCS_TITLE, DOCS_DESCRIPTION, f"{API}/docs")],
+    [("/", HOME_TITLE, HOME_DESCRIPTION, f"{API}/"), ("/agents/docs", DOCS_TITLE, DOCS_DESCRIPTION, f"{API}/agents/docs")],
 )
 def test_api_pages_have_full_head_tags(api, path, title, description, canonical):
     meta = head_meta(api.get(path).text)
@@ -113,8 +113,8 @@ def test_api_pages_have_full_head_tags(api, path, title, description, canonical)
 def test_head_urls_follow_the_configured_base_urls(settings):
     custom = replace(settings, api_base_url="https://api.example.test/", sites_base_url="https://pages.example.test")
     with TestClient(create_api(custom)) as api:
-        meta = head_meta(api.get("/docs").text)
-    assert meta["canonical"] == "https://api.example.test/docs"
+        meta = head_meta(api.get("/agents/docs").text)
+    assert meta["canonical"] == "https://api.example.test/agents/docs"
     assert meta["og:image"] == "https://api.example.test/og-image.png"
     sites_meta = head_meta(asgi_get(create_sites(custom), "/").body.decode())
     assert sites_meta["canonical"] == "https://api.example.test/"
@@ -128,13 +128,15 @@ def test_sites_home_points_its_canonical_at_the_product_home(sites):
 
 
 def test_dashboard_and_error_pages_stay_noindex(api):
-    meta = head_meta(api.get("/dashboard").text)
-    assert meta["robots"] == "noindex" and "canonical" not in meta
+    for path in ("/dashboard", "/agents/login", "/agents/dashboard"):
+        meta = head_meta(api.get(path).text)
+        assert meta["robots"] == "noindex" and "canonical" not in meta, path
     assert 'content="noindex"' in SITES_EXPIRED.decode()
 
 
 def test_one_h1_per_page(api, sites):
-    for text in (api.get("/").text, api.get("/docs").text, api.get("/dashboard").text, asgi_get(sites.app, "/").body.decode()):
+    pages = ("/", "/agents/docs", "/dashboard", "/agents/dashboard")
+    for text in [api.get(p).text for p in pages] + [asgi_get(sites.app, "/").body.decode()]:
         assert text.count("<h1") == 1
         assert '<html lang="en">' in text
 
@@ -204,10 +206,10 @@ def test_faq_facts_come_from_the_enforced_limits(trial_api, trial_settings):
 
 
 def test_docs_json_ld_is_a_tech_article_with_a_visible_date(api):
-    text = api.get("/docs").text
+    text = api.get("/agents/docs").text
     (article,) = json_ld(text)
     assert article["@type"] == "TechArticle"
-    assert article["dateModified"] == DOCS_UPDATED and article["url"] == f"{API}/docs"
+    assert article["dateModified"] == DOCS_UPDATED and article["url"] == f"{API}/agents/docs"
     assert f'<time datetime="{DOCS_UPDATED}">' in text
     assert "FAQPage" not in text  # no FAQ on the docs page, so no FAQ schema
 
@@ -227,6 +229,7 @@ def test_robots_txt(api):
         group += "\n"
         assert "Allow: /\n" in group and "Disallow: /v1/\n" in group and "Disallow: /admin\n" in group
     assert "Disallow: /\n" not in text and "Disallow: /docs" not in text and "Disallow: /dashboard" not in text
+    assert "Disallow: /agents" not in text
 
 
 def test_sitemap_lists_only_public_product_pages(api):
@@ -235,7 +238,7 @@ def test_sitemap_lists_only_public_product_pages(api):
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     root = ET.fromstring(r.content)
     locs = [u.find("s:loc", ns).text for u in root.findall("s:url", ns)]
-    assert locs == [f"{API}/", f"{API}/docs"]
+    assert locs == [f"{API}/", f"{API}/agents/docs"]
     assert all(u.find("s:lastmod", ns).text == DOCS_UPDATED for u in root.findall("s:url", ns))
     for loc in locs:
         assert api.get(loc.removeprefix(API)).status_code == 200
@@ -247,7 +250,7 @@ def test_llms_txt(trial_api):
     assert f"curl -X POST {API}/v1/sites" in text and "Authorization: Bearer $AGENTACK_API_KEY" in text
     for endpoint in ("POST /v1/sites", "GET /v1/sites/{id}", "PUT /v1/sites/{id}", "DELETE /v1/sites/{id}"):
         assert endpoint in text
-    assert f"{API}/docs" in text and f"{SITES}/s/<slug>/" in text
+    assert f"{API}/agents/docs" in text and f"{SITES}/s/<slug>/" in text
     full = trial_api.get("/llms-full.txt")
     assert full.status_code == 200 and full.text.startswith(text)
     assert "| Files per site | 100 |" in full.text and "### Can I use a custom domain?" in full.text

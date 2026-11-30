@@ -8,7 +8,7 @@ nothing is added to /v1 responses.
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 from starlette.exceptions import HTTPException
 
 from app.ui import (
@@ -23,6 +23,7 @@ from app.ui import (
     Analytics,
     analytics_sources,
 )
+from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, DOCS_PATH
 
 PAGE_CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -73,10 +74,28 @@ async def home(request: Request) -> Response:
     return static_response(request, state.home_page, HTML, state.home_csp, PUBLIC_PAGE_CACHE)
 
 
-@router.api_route("/docs", methods=["GET", "HEAD"], include_in_schema=False)
+# Pages for agents and developers live under /agents/: the API reference and the API key
+# dashboard. The human pages stay at the top (/, /dashboard).
+@router.api_route(DOCS_PATH, methods=["GET", "HEAD"], include_in_schema=False)
 async def docs(request: Request) -> Response:
     state = request.app.state
     return static_response(request, state.docs_page, HTML, state.home_csp, PUBLIC_PAGE_CACHE)
+
+
+# Old addresses, already shared and indexed: a permanent redirect to where they moved. The
+# fragment (#mcp, #reference) stays in the browser, which keeps it across the redirect.
+OLD_PATHS = {"/docs": DOCS_PATH}
+
+
+def _moved_route(old: str, new: str) -> None:
+    async def moved(request: Request) -> Response:
+        return RedirectResponse(new, status_code=301, headers={"Cache-Control": PUBLIC_PAGE_CACHE})
+
+    router.add_api_route(old, moved, methods=["GET", "HEAD"], include_in_schema=False)
+
+
+for _old, _new in OLD_PATHS.items():
+    _moved_route(_old, _new)
 
 
 def _text_route(path: str, attr: str, media_type: str) -> None:
@@ -107,6 +126,15 @@ async def stylesheet(request: Request) -> Response:
 @router.api_route("/dashboard", methods=["GET", "HEAD"], include_in_schema=False)
 async def dashboard(request: Request) -> Response:
     return static_response(request, request.app.state.dashboard_page, HTML, request.app.state.dashboard_csp)
+
+
+# One page for both agent URLs: signed out it is the sign-in, signed in the dashboard, and
+# dashboard.js keeps the address bar on the matching one.
+@router.api_route(AGENTS_LOGIN_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+@router.api_route(AGENTS_DASHBOARD_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def agents_dashboard(request: Request) -> Response:
+    state = request.app.state
+    return static_response(request, state.agents_dashboard_page, HTML, state.dashboard_csp)
 
 
 @router.api_route("/dashboard.js", methods=["GET", "HEAD"], include_in_schema=False)

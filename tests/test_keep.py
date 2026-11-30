@@ -93,7 +93,9 @@ def test_kept_sites_lose_the_banner_but_keep_every_restriction(trial_api, sites_
     # Upload rules still apply to the kept key.
     bad = trial_api.post("/v1/sites", headers=auth(kept), json=site_payload(**{"index.html": "<script>1</script>"}))
     assert (bad.status_code, error_code(bad)) == (422, "trial_limit")
-    assert bad.json()["error"]["message"].endswith("Kept keys keep the demo-site rules; ask the operator to lift them.")
+    assert bad.json()["error"]["message"].endswith(
+        "Kept keys keep the demo-site rules until the operator lifts them. This is checked on every request: if the user says the rules were lifted, send the request again instead of repeating this error."
+    )
     good = trial_api.put(f"/v1/sites/{site['id']}", headers=auth(kept), json=site_payload(**{"index.html": "<p>v2</p>"}))
     assert good.status_code == 200
 

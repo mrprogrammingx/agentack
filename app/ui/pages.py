@@ -1006,16 +1006,6 @@ def _faq_html(facts: ProductFacts) -> str:
     )
 
 
-_ICON_PLUS = (
-    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>'
-)
-_ICON_MIC = (
-    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
-    '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
-)
-_ICON_SEND = (
-    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'
-)
 AGENTACK_FAVICON_LINKS = ('<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">',)
 
 
@@ -1034,34 +1024,6 @@ def ag_header(facts: ProductFacts) -> str:
         f'<a class="ag-pill ag-pill-navy" href="{LOGIN_PATH}">Get a key</a>\n'
         "</div>\n"
         "</header>\n"
-    )
-
-
-def _ag_hero() -> str:
-    """Headline over a soft CSS glow, then a prompt box that is shown but switched off."""
-    return (
-        '<section class="ag-hero" aria-labelledby="ag-title">\n'
-        '<div class="ag-glow" aria-hidden="true"></div>\n'
-        '<h1 id="ag-title">Build something with your agent</h1>\n'
-        '<p class="ag-sub">Describe it, and AgenTack builds and publishes it live.</p>\n'
-        '<div class="ag-box" aria-disabled="true">\n'
-        '<span class="ag-soon">Coming soon</span>\n'
-        '<label class="visually-hidden" for="ag-prompt">Describe the page to build (coming soon)</label>\n'
-        '<textarea id="ag-prompt" rows="3" placeholder="Ask AgenTack to build a page…" '
-        'disabled readonly aria-disabled="true"></textarea>\n'
-        '<div class="ag-controls">\n'
-        f'<button type="button" class="ag-icon-btn" disabled aria-disabled="true" aria-label="Add files">{_ICON_PLUS}</button>\n'
-        '<span class="ag-right">\n'
-        '<button type="button" class="ag-mode" disabled aria-disabled="true">Build <span aria-hidden="true">▾</span></button>\n'
-        f'<button type="button" class="ag-icon-btn" disabled aria-disabled="true" aria-label="Voice input">{_ICON_MIC}</button>\n'
-        f'<button type="button" class="ag-send" disabled aria-disabled="true" aria-label="Send">{_ICON_SEND}</button>\n'
-        "</span>\n"
-        "</div>\n"
-        "</div>\n"
-        '<p class="ag-note">The AgenTack builder is coming soon. Today, connect your own agent: '
-        f'<a href="{DOCS_PATH}#mcp">Set up MCP</a> · '
-        f'<a href="{LOGIN_PATH}">Get a free key</a></p>\n'
-        "</section>\n"
     )
 
 
@@ -1103,13 +1065,12 @@ def _guest_fact(trial: TrialInfo) -> str:
     )
 
 
-def _start_choice(facts: ProductFacts, logos: dict[str, str]) -> str:
-    """"Try it in your browser" and the popup it opens (the popover attribute: no script;
-    Esc and a click outside close it). Browsers without popover get the plain link under the
-    button instead. Without free keys: just "Get a key"."""
+def _start_popover(facts: ProductFacts, logos: dict[str, str]) -> str:
+    """The popup behind "Try it in your browser" (the popover attribute: no script; Esc and a
+    click outside close it). Only with free keys; the agent card only with an MCP URL."""
     trial = facts.trial
     if trial is None:
-        return f'<div class="demo-start">\n<a class="ag-pill ag-pill-outline" href="{LOGIN_PATH}">Get a key</a>\n</div>\n'
+        return ""
     agent_card = (
         '<div class="start-card">\n'
         "<h4>I want my agent to build it</h4>\n"
@@ -1120,10 +1081,6 @@ def _start_choice(facts: ProductFacts, logos: dict[str, str]) -> str:
         else ""
     )
     return (
-        '<div class="demo-start">\n'
-        '<button type="button" class="ag-pill ag-pill-outline" popovertarget="start-choice">Try it in your browser</button>\n'
-        f'<p class="demo-fact">{escape(_guest_fact(trial))}</p>\n'
-        f'<p class="demo-fallback"><a href="{LOGIN_PATH}">Upload your files</a></p>\n'
         '<div id="start-choice" popover class="start-choice" aria-labelledby="start-choice-title">\n'
         '<div class="start-head">\n'
         '<h3 id="start-choice-title">How do you want to start?</h3>\n'
@@ -1139,7 +1096,6 @@ def _start_choice(facts: ProductFacts, logos: dict[str, str]) -> str:
         "</div>\n"
         + agent_card
         + "</div>\n"
-        "</div>\n"
         "</div>\n"
     )
 
@@ -1184,30 +1140,89 @@ def _demo(sites: str) -> str:
     )
 
 
-def _demo_section(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
-    """"Works today with your agent": the chat demo beside the ways to start."""
+def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
+    """The first screen: only what works today. The headline and the ways to start on the
+    left (first on a phone, so the buttons show without scrolling), the chat demo on the
+    right, over the soft CSS glow. "Add to Claude" needs an MCP URL; "Try it in your
+    browser" and its popup need free keys, else it is "Get a key"."""
     logos = CLIENT_LOGOS if logos is None else logos
+    trial, mcp = facts.trial, bool(facts.mcp_url)
+    # The first button is the dark one: Add to Claude when there is an MCP URL.
+    second = "ag-pill-outline" if mcp else "ag-pill-navy"
+    buttons = ""
+    if mcp:
+        logo = logos.get("claude")
+        img = f'<img src="{escape(logo)}" alt="" width="20" height="20">' if logo else ""
+        buttons += f'<a class="ag-pill ag-pill-navy hero-btn" href="{CONNECT_PATH}#claude">{img}Add to Claude</a>\n'
+    if trial is not None:
+        buttons += (
+            f'<button type="button" class="ag-pill {second} hero-btn" popovertarget="start-choice">'
+            "Try it in your browser</button>\n"
+        )
+    else:
+        buttons += f'<a class="ag-pill {second} hero-btn" href="{LOGIN_PATH}">Get a key</a>\n'
+    fact = (
+        f'<p class="demo-fact">{escape(_guest_fact(trial))}</p>\n'
+        # Browsers without popover get a plain link instead of the popup.
+        f'<p class="demo-fallback"><a href="{LOGIN_PATH}">Upload your files</a></p>\n'
+        if trial is not None
+        else ""
+    )
+    more = (
+        f'<p class="hero-more"><a class="client-more" href="{DOCS_PATH}#mcp">Other MCP clients '
+        '<span aria-hidden="true">→</span></a></p>\n'
+        if mcp
+        else ""
+    )
     return (
-        '<section class="section demo-band" aria-labelledby="demo-title">\n'
-        '<div class="demo-copy">\n'
+        '<section class="ag-hero" aria-labelledby="ag-title">\n'
+        '<div class="ag-glow" aria-hidden="true"></div>\n'
+        '<div class="hero-main">\n'
         '<p class="eyebrow">Works today with your agent</p>\n'
-        '<h2 id="demo-title">Ask your agent for a site. Get a live link back.</h2>\n'
-        '<p class="demo-lead">Your agent writes the page, AgenTack puts it online, and you get the link. '
-        "Connect once with the AgenTack MCP server.</p>\n"
-        "</div>\n"
-        + _demo(facts.sites)
-        + '<div class="demo-actions">\n'
-        + (_client_buttons(logos) if facts.mcp_url else "")
-        + _start_choice(facts, logos)
+        '<h1 id="ag-title">Ask your agent for a site. Get a live link back.</h1>\n'
+        '<p class="ag-sub">Your agent writes the page, AgenTack puts it online, and you get the link.</p>\n'
+        f'<div class="hero-cta">\n{buttons}</div>\n'
+        + fact
+        + more
+        + _start_popover(facts, logos)
         + "</div>\n"
+        + _demo(facts.sites)
+        + "</section>\n"
+    )
+
+
+SOON_EXAMPLE = "A page for my bakery with the menu and opening hours"
+
+
+def _coming_soon(facts: ProductFacts) -> str:
+    """The builder that needs no agent, not live yet: a badge, one line that makes sense on
+    its own, a link to what works today, and a picture of the box (aria-hidden: nothing to
+    type in or press, nothing focusable)."""
+    link = (
+        f'<a class="soon-link" href="{CONNECT_PATH}#claude">Add to Claude <span aria-hidden="true">→</span></a>'
+        if facts.mcp_url
+        else f'<a class="soon-link" href="{LOGIN_PATH}">Get a key <span aria-hidden="true">→</span></a>'
+    )
+    return (
+        '<section class="section soon-band" aria-labelledby="soon-title">\n'
+        '<div class="soon-copy">\n'
+        '<p class="soon-badge">Coming soon</p>\n'
+        '<h2 id="soon-title">No agent needed</h2>\n'
+        "<p>Describe your site to AgenTack directly and it builds and publishes it. Today, use your own agent.</p>\n"
+        f"<p>{link}</p>\n"
+        "</div>\n"
+        '<div class="soon-box" aria-hidden="true">\n'
+        f'<p class="soon-quote">“{escape(SOON_EXAMPLE)}”</p>\n'
+        '<span class="soon-label">Preview only</span>\n'
+        "</div>\n"
         "</section>\n"
     )
 
 
 def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     """The product home page on the API host: the one canonical home for search. No
-    JavaScript of its own and no inline styles (the API pages' CSP). The prompt box is
-    disabled markup only: the builder is not live yet."""
+    JavaScript of its own and no inline styles (the API pages' CSP). The first screen shows
+    only what works today; the builder that needs no agent is "Coming soon" above the FAQ."""
     api, sites = escape(facts.api), escape(facts.sites)
     docs = DOCS_PATH
     actions = (
@@ -1218,8 +1233,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         actions = f'<a class="button" href="{sites}/#try">Try it free</a>\n' + actions.replace('"button"', '"button ghost"', 1)
     exts = ", ".join(f"<code>{escape(e)}</code>" for e in facts.extensions)
     body = (
-        _ag_hero()
-        + _demo_section(facts)
+        _ag_hero(facts)
         + _steps()
         + '<section class="section ag-example" aria-labelledby="api-title">\n'
         '<div class="ag-example-copy">\n'
@@ -1262,6 +1276,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         f"<p>AgenTack serves static files only ({exts}). Every site runs in a sandbox, keys are stored as "
         f"hashes, and a full key holds up to {facts.max_sites_per_key} sites of up to {facts.max_files} files.</p>\n"
         "</section>\n"
+        + _coming_soon(facts)
         + _faq_html(facts)
     )
     seo = Seo(

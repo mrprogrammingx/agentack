@@ -491,9 +491,10 @@ two ways:
   `docs/DEPLOY.md`. Set `AGENTACK_MCP_URL` to its public URL to show it on the home page,
   `/agents/docs` and `llms.txt`.
   It also turns on `/connect` (the steps to add AgenTack to the Claude app; a 404 without it)
-  and the home page's "Add to Claude" buttons. The home page's "Works today with your agent"
-  demo, a chat that asks for a site and gets its link, is HTML and CSS only and holds still
-  for people who ask for reduced motion.
+  and the home page's "Add to Claude" buttons. The home page's first screen shows only what
+  works today: the "Works today with your agent" hero with its demo, a chat that asks for a
+  site and gets its link (HTML and CSS only, still for people who ask for reduced motion).
+  The builder that needs no agent is a small "Coming soon" section above the FAQ.
 
   ```bash
   claude mcp add --transport http agentack https://mcp.example.com/mcp --header "Authorization: Bearer ap_..."

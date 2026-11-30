@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from app import trial_rules
 from app.trial_rules import TrialLimits
-from app.ui import NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
+from app.ui import CLIENT_LOGOS, NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
 
 
 # Small original line icons (24 x 24). Stroke and size come from .icon in ui.css.
@@ -404,6 +404,7 @@ def _mcp_docs_section(mcp_url: str) -> str:
         "model one tool, <code>create_website</code>, which publishes with the same limits and errors as "
         "<code>POST /v1/sites</code>. Send your own API key in the <code>Authorization</code> header; "
         "the server keeps no key of its own.</p>\n"
+        f'<p>Using the Claude app? Follow the <a href="{CONNECT_PATH}#claude">steps to connect Claude</a>.</p>\n'
         "<p>Claude Code:</p>\n"
         f"<pre><code>{escape(mcp_add_command(mcp_url))}</code></pre>\n"
         "<p>Cursor (<code>~/.cursor/mcp.json</code>):</p>\n"
@@ -802,6 +803,11 @@ DOCS_DESCRIPTION = (
     "AgenTack API reference: endpoints, bearer-key auth, JSON upload format, size limits "
     "and a copyable curl command to publish a static site."
 )
+CONNECT_TITLE = "Connect AgenTack to Claude · AgenTack"
+CONNECT_DESCRIPTION = (
+    "Add AgenTack to Claude as a custom connector, sign in with your email, and ask Claude to "
+    "build and publish a website."
+)
 SITES_HOME_TITLE = "Try AgenTack Free: Publish a Site From Your AI Agent"
 SITES_HOME_DESCRIPTION = (
     "Get a free AgenTack trial key with no sign-up and publish a static website from your "
@@ -1059,6 +1065,124 @@ def _ag_hero() -> str:
     )
 
 
+CONNECT_PATH = "/connect"
+# The example site in the home page demo: the README's example slug, never a real site.
+DEMO_SLUG = "k3vq7m2xw4tpa5re"
+DEMO_ASK = ("Make a one-page site for my", "running club and publish it.")
+
+
+def _client_buttons(logos: dict[str, str]) -> str:
+    """"Add to Claude" (with the app's logo when app/ui/brand/clients/ has it) and the link
+    for every other MCP client."""
+    logo = logos.get("claude")
+    img = f'<img src="{escape(logo)}" alt="" width="20" height="20">' if logo else ""
+    return (
+        '<div class="clients">\n'
+        f'<a class="client-btn" href="{CONNECT_PATH}#claude">{img}Add to Claude</a>\n'
+        f'<a class="client-more" href="{DOCS_PATH}#mcp">Other MCP clients <span aria-hidden="true">→</span></a>\n'
+        "</div>\n"
+    )
+
+
+def _guest_fact(trial: TrialInfo) -> str:
+    return (
+        f"Free guest key, no sign-up: works for {duration_words(trial.ttl_minutes)[0]} and holds up to "
+        f"{_plural(trial.limits.max_sites, 'site')}." + (" Keep them with your email." if trial.keep_enabled else "")
+    )
+
+
+def _start_choice(facts: ProductFacts, logos: dict[str, str]) -> str:
+    """"Try it in your browser" and the popup it opens (the popover attribute: no script;
+    Esc and a click outside close it). Browsers without popover get the plain link under the
+    button instead. Without free keys: just "Get a key"."""
+    trial = facts.trial
+    if trial is None:
+        return f'<div class="demo-start">\n<a class="ag-pill ag-pill-outline" href="{LOGIN_PATH}">Get a key</a>\n</div>\n'
+    agent_card = (
+        '<div class="start-card">\n'
+        "<h4>I want my agent to build it</h4>\n"
+        "<p>Connect AgenTack to Claude or another MCP client, then ask for a site.</p>\n"
+        + _client_buttons(logos)
+        + "</div>\n"
+        if facts.mcp_url
+        else ""
+    )
+    return (
+        '<div class="demo-start">\n'
+        '<button type="button" class="ag-pill ag-pill-outline" popovertarget="start-choice">Try it in your browser</button>\n'
+        f'<p class="demo-fact">{escape(_guest_fact(trial))}</p>\n'
+        f'<p class="demo-fallback"><a href="{LOGIN_PATH}">Upload your files</a></p>\n'
+        '<div id="start-choice" popover class="start-choice" aria-labelledby="start-choice-title">\n'
+        '<div class="start-head">\n'
+        '<h3 id="start-choice-title">How do you want to start?</h3>\n'
+        '<button type="button" class="start-close" popovertarget="start-choice" popovertargetaction="hide" '
+        'aria-label="Close"><span aria-hidden="true">×</span></button>\n'
+        "</div>\n"
+        "<p>Both are free to try. Pick the one that fits.</p>\n"
+        '<div class="start-cards">\n'
+        '<div class="start-card">\n'
+        "<h4>I have my website files</h4>\n"
+        f"<p>Pick a folder with an <code>index.html</code>. No sign-up: free for "
+        f"{duration_words(trial.ttl_minutes)[0]}, up to {_plural(trial.limits.max_sites, 'site')}.</p>\n"
+        f'<a class="button" href="{LOGIN_PATH}">Upload my files</a>\n'
+        "</div>\n"
+        + agent_card
+        + "</div>\n"
+        "</div>\n"
+        "</div>\n"
+    )
+
+
+def _demo(sites: str) -> str:
+    """A chat that asks for a site and gets its live link: HTML and CSS only (ui.css plays
+    it, about 7 s a loop). Hidden from screen readers; the caption says it in words. With
+    reduced motion it is the finished last frame, still."""
+    host = escape(sites.split("://", 1)[-1])
+    lines = "".join(f'<span class="demo-line">{escape(line)}</span>' for line in DEMO_ASK)
+    return (
+        '<figure class="demo">\n'
+        '<div class="demo-chat" aria-hidden="true">\n'
+        f'<div class="demo-msg demo-you"><span class="demo-who">You</span><p class="demo-bubble">{lines}</p></div>\n'
+        '<div class="demo-msg demo-agent"><span class="demo-who">Your agent</span>\n'
+        '<div class="demo-bubble">\n'
+        '<p class="demo-reply">Publishing with AgenTack…</p>\n'
+        '<p class="demo-tool"><img src="/agentack-favicon.svg" alt="" width="14" height="14">create_website</p>\n'
+        f'<p class="demo-link"><span class="demo-ok">✓</span> <span class="demo-url">{host}/s/{DEMO_SLUG}/</span></p>\n'
+        "</div>\n"
+        "</div>\n"
+        '<div class="demo-preview">\n'
+        '<span class="demo-preview-bar"></span>\n'
+        '<p class="demo-preview-title">Running club</p>\n'
+        '<span class="demo-preview-text"></span><span class="demo-preview-text demo-short"></span>\n'
+        '<span class="demo-preview-btn">Join a run</span>\n'
+        "</div>\n"
+        "</div>\n"
+        "<figcaption>Example: you ask for a running-club page, your agent publishes it with the "
+        "<code>create_website</code> tool, and the reply is its live link.</figcaption>\n"
+        "</figure>\n"
+    )
+
+
+def _demo_section(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
+    """"Works today with your agent": the chat demo beside the ways to start."""
+    logos = CLIENT_LOGOS if logos is None else logos
+    return (
+        '<section class="section demo-band" aria-labelledby="demo-title">\n'
+        '<div class="demo-copy">\n'
+        '<p class="eyebrow">Works today with your agent</p>\n'
+        '<h2 id="demo-title">Ask your agent for a site. Get a live link back.</h2>\n'
+        '<p class="demo-lead">Your agent writes the page, AgenTack puts it online, and you get the link. '
+        "Connect once with the AgenTack MCP server.</p>\n"
+        "</div>\n"
+        + _demo(facts.sites)
+        + '<div class="demo-actions">\n'
+        + (_client_buttons(logos) if facts.mcp_url else "")
+        + _start_choice(facts, logos)
+        + "</div>\n"
+        "</section>\n"
+    )
+
+
 def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     """The product home page on the API host: the one canonical home for search. No
     JavaScript of its own and no inline styles (the API pages' CSP). The prompt box is
@@ -1074,6 +1198,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     exts = ", ".join(f"<code>{escape(e)}</code>" for e in facts.extensions)
     body = (
         _ag_hero()
+        + _demo_section(facts)
         + _steps()
         + '<section class="section ag-example" aria-labelledby="api-title">\n'
         '<div class="ag-example-copy">\n'
@@ -1128,6 +1253,51 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     return render_page(
         "Home", body, "link", analytics=analytics, footer=True, seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
+    ).encode("utf-8")
+
+
+def connect_page(
+    facts: ProductFacts, account_max_sites: int, contact_email: str = "", analytics: Analytics = NO_ANALYTICS
+) -> bytes:
+    """/connect: how people add AgenTack to their AI app, one section per app (#claude). Only
+    built when an MCP URL is set. Chat apps sign in with an email link (OAuth on the hosted
+    MCP server), which gives the email a free account with the trial limits, so the sites
+    count is TRIAL_MAX_SITES. No script, no inline style."""
+    mcp = escape(facts.mcp_url)
+    contact = f' <a href="mailto:{escape(contact_email)}">Need more? Contact us.</a>' if contact_email else ""
+    example = "Make a one-page site for my running club and publish it with AgenTack."
+    body = (
+        '<section class="ag-app-hero">\n'
+        "<h1>Connect AgenTack to your agent</h1>\n"
+        '<p class="ag-sub">Add AgenTack once, then ask for a site. Your agent writes it, AgenTack '
+        "publishes it, and you get the link.</p>\n"
+        "</section>\n"
+        '<section id="claude" class="card connect-card" aria-labelledby="claude-title">\n'
+        '<h2 id="claude-title">Claude</h2>\n'
+        '<p class="hint">These are the steps in the Claude app; menu names can differ slightly on the web '
+        "or in other versions.</p>\n"
+        '<ol class="connect-steps">\n'
+        "<li>In the sidebar, click <strong>Plugins</strong>.</li>\n"
+        "<li>Click <strong>Add</strong> (top right), then <strong>Add custom connector</strong>.</li>\n"
+        f"<li><strong>Name</strong>: AgenTack. <strong>MCP server URL</strong>: <code>{mcp}</code></li>\n"
+        "<li>Click <strong>Continue</strong>. Claude opens AgenTack’s sign-in: enter your email, open the "
+        "link we send, and click <strong>Sign in</strong>.</li>\n"
+        f"<li>Back in Claude, ask for a site, for example: “{escape(example)}”</li>\n"
+        "</ol>\n"
+        f'<p class="hint">Free accounts hold up to {_plural(account_max_sites, "site")}.{contact}</p>\n'
+        "</section>\n"
+        '<p class="connect-dev">Using Claude Code or another developer tool? Those connect with an API key '
+        f'instead: see <a href="{DOCS_PATH}#mcp">MCP setup in the API docs</a>.</p>\n'
+    )
+    seo = Seo(
+        CONNECT_TITLE,
+        CONNECT_DESCRIPTION,
+        f"{facts.api}{CONNECT_PATH}",
+        f"{facts.api}{OG_IMAGE_PATH}",
+    )
+    return render_page(
+        "Connect", body, "link", analytics=analytics, footer=True, seo=seo,
+        header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
     ).encode("utf-8")
 
 

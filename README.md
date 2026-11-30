@@ -490,6 +490,10 @@ two ways:
   It runs next to this deployment on `agentack_net` and calls `api:8000`; see its
   `docs/DEPLOY.md`. Set `AGENTACK_MCP_URL` to its public URL to show it on the home page,
   `/agents/docs` and `llms.txt`.
+  It also turns on `/connect` (the steps to add AgenTack to the Claude app; a 404 without it)
+  and the home page's "Add to Claude" buttons. The home page's "Works today with your agent"
+  demo, a chat that asks for a site and gets its link, is HTML and CSS only and holds still
+  for people who ask for reduced motion.
 
   ```bash
   claude mcp add --transport http agentack https://mcp.example.com/mcp --header "Authorization: Bearer ap_..."

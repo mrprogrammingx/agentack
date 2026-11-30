@@ -110,6 +110,14 @@ FAVICONS: dict[str, tuple[bytes, str]] = {
     "/agentack-logo.svg": ((_HERE / "brand" / "agentack-logo-light.svg").read_bytes(), "image/svg+xml"),
     "/agentack-favicon.svg": ((_HERE / "brand" / "agentack-favicon.svg").read_bytes(), "image/svg+xml"),
 }
+# Logos of the apps people connect AgenTack to, served at /clients/<name>.svg. Optional:
+# without the file in app/ui/brand/clients/, the "Add to …" button shows no logo.
+_CLIENTS = _HERE / "brand" / "clients"
+CLIENT_LOGOS: dict[str, str] = {
+    name: f"/clients/{name}.svg" for name in ("claude",) if (_CLIENTS / f"{name}.svg").is_file()
+}
+for _name, _path in CLIENT_LOGOS.items():
+    FAVICONS[_path] = ((_CLIENTS / f"{_name}.svg").read_bytes(), "image/svg+xml")
 FAVICON_CACHE = "public, max-age=604800"
 FAVICON_LINKS = (
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',

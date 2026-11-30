@@ -222,8 +222,8 @@ def test_api_home_has_the_agentack_header_and_a_disabled_prompt_box(api):
     assert "Describe it, and AgenTack builds and publishes it live." in text
     assert '<div class="ag-box" aria-disabled="true">' in text
     assert 'placeholder="Ask AgenTack to build a page…" disabled readonly aria-disabled="true"' in text
-    tags = parse_page(text).tags
-    buttons = [attrs for tag, attrs in tags if tag == "button"]
+    box = re.search(r'<div class="ag-box".*?</span>\n</div>\n</div>\n', text, re.S).group(0)
+    buttons = [attrs for tag, attrs in parse_page(box).tags if tag == "button"]
     assert len(buttons) == 4
     assert all("disabled" in b and b.get("aria-disabled") == "true" for b in buttons)
     assert '<span class="ag-soon">Coming soon</span>' in text

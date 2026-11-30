@@ -24,7 +24,7 @@ from app.ui import (
     analytics_sources,
 )
 from app.api.email_login import SESSION_COOKIE
-from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, DASHBOARD_PATH, DOCS_PATH, LOGIN_PATH
+from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, CONNECT_PATH, DASHBOARD_PATH, DOCS_PATH, LOGIN_PATH
 
 PAGE_CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -81,6 +81,15 @@ async def home(request: Request) -> Response:
 async def docs(request: Request) -> Response:
     state = request.app.state
     return static_response(request, state.docs_page, HTML, state.home_csp, PUBLIC_PAGE_CACHE)
+
+
+# How people add AgenTack to their chat app. A 404 when no MCP URL is configured.
+@router.api_route(CONNECT_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def connect(request: Request) -> Response:
+    state = request.app.state
+    if state.connect_page is None:
+        raise HTTPException(404)
+    return static_response(request, state.connect_page, HTML, state.home_csp, PUBLIC_PAGE_CACHE)
 
 
 # Old addresses, already shared and indexed: a permanent redirect to where they moved. The

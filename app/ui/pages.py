@@ -669,6 +669,24 @@ def _human_signin(
     )
 
 
+
+def signed_in_start(page: bytes) -> bytes:
+    """The people's dashboard as it should first look to a browser that sends an email
+    sign-in session cookie: the sites section with "Loading your sites…" instead of the
+    sign-in card, so a reload doesn't flash the sign-in. Whether the session is still alive
+    is for dashboard.js to find out: on a 401 it shows the sign-in as usual."""
+    swaps = (
+        (b'<section id="signin" aria-labelledby="signin-title"', b'<section id="signin" hidden aria-labelledby="signin-title"'),
+        (b'<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title" hidden>',
+         b'<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title">'),
+        (b'role="status" aria-live="polite"></p>', "role=\"status\" aria-live=\"polite\">Loading your sites…</p>".encode()),
+    )
+    for old, new in swaps:
+        if page.count(old) != 1:
+            raise ValueError(f"dashboard page changed shape: {old!r}")
+        page = page.replace(old, new)
+    return page
+
 def dashboard_page(
     sites_base_url: str = "",
     keep_enabled: bool = True,

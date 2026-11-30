@@ -296,6 +296,9 @@ the log for local testing. It also needs `IP_HASH_SALT`.
   email, so it follows the account when agentack-mcp rotates the key. The `/v1` routes
   accept it in place of an API key (a Bearer key always wins); anything but GET and HEAD
   must also come from this origin (`Sec-Fetch-Site` or `Origin`). `POST /auth/logout` ends it.
+- A request for `/login` or `/dashboard` that carries the session cookie gets a page that
+  starts on "Loading your sites…" instead of the sign-in card (`Vary: Cookie`), so a reload
+  doesn't flash the sign-in. dashboard.js still checks the session and shows the sign-in on a 401.
 - No email address or link is ever logged. `/agents/login` has no email sign-in: API keys only.
 
 ## API reference
@@ -593,7 +596,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 148 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 150 checks of
 sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:

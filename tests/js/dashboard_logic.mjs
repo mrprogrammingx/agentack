@@ -166,6 +166,11 @@ function boot(options = {}) {
   }
   // options.sessionLogin: the people's page with email sign-in on.
   if (options.sessionLogin) env.$("signin").setAttribute("data-session-login", "on");
+  // options.startSignedIn: the page the server sends with a session cookie (no sign-in flash).
+  if (options.startSignedIn) {
+    env.$("signin").hidden = true;
+    env.$("sites").hidden = false;
+  }
   const historyCalls = [];
   context.location = address;
   context.history = {
@@ -767,6 +772,17 @@ async function emailSession() {
     "email: signing out ends the session on the server",
     out.url === "/auth/logout" && out.options.method === "POST" && out.options.credentials === "same-origin" &&
       !signedIn(page) && page.address.pathname === "/login",
+  );
+
+  // The server's signed-in start: a live session keeps it; a dead one shows the sign-in.
+  const started = boot({ ...PEOPLE, startSignedIn: true, replies: [{ status: 200, body: { sites: [] } }] });
+  await settle();
+  check("email: a page that starts signed in stays so with a live session", signedIn(started) && started.$("signin").hidden === true);
+  const ended = boot({ ...PEOPLE, startSignedIn: true, replies: [NO_SESSION] });
+  await settle();
+  check(
+    "email: a page that starts signed in shows the sign-in when the session has ended",
+    !signedIn(ended) && ended.$("signin").hidden === false && ended.$("sites").hidden === true && ended.$("error").textContent === "",
   );
 
   // No session: the sign-in shows, with no error.

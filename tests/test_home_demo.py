@@ -16,7 +16,7 @@ from helpers import offsite_references, parse_page
 from app import config, trial_rules
 from app.api.main import create_app as create_api
 from app.ui import UI_CSS_BYTES
-from app.ui.pages import DEMO_ASKS, DEMO_ORDER, DEMO_SLUG, ProductFacts, TrialInfo, api_home, connect_page
+from app.ui.pages import DEFINITION, DEMO_ASKS, DEMO_ORDER, DEMO_SLUG, ProductFacts, TrialInfo, api_home, connect_page
 
 MCP = "https://mcp.example.com/mcp"
 API = "http://localhost:8000"
@@ -67,7 +67,8 @@ def test_the_hero_has_the_new_headline_and_the_only_h1(kwargs):
     hero = _section(page)
     assert page.count("<h1") == 1 and HEADLINE in hero
     assert '<p class="eyebrow">Works today with your agent</p>' in hero
-    assert '<p class="ag-sub">Your agent writes the page, AgenTack puts it online, and you get the link.</p>' in hero
+    # The answer-first line is the one definition, word for word.
+    assert f'<p class="ag-sub">{DEFINITION}</p>' in hero
     # Nothing that doesn't work yet: no textarea, no disabled controls, no old builder copy.
     tags = parse_page(hero).tags
     assert not [t for t, _ in tags if t in {"textarea", "input", "form"}]
@@ -284,7 +285,7 @@ def test_connect_page_steps(mcp_api):
     assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=300"
     text = r.text
     assert "script-src 'self'" in r.headers["content-security-policy"]
-    assert text.count("<h1") == 1 and "<h1>Connect AgenTack to your agent</h1>" in text
+    assert text.count("<h1") == 1 and "<h1>Publish a website from Claude or another AI app</h1>" in text
     assert '<section id="claude" class="card connect-card" aria-labelledby="claude-title">' in text
     for words in ("<strong>Plugins</strong>", "<strong>Add</strong>", "<strong>Add custom connector</strong>",
                   "<strong>Name</strong>", "<strong>MCP server URL</strong>", "<strong>Continue</strong>"):
@@ -292,7 +293,7 @@ def test_connect_page_steps(mcp_api):
     assert f"<code>{MCP}</code>" in text
     assert "menu names can differ slightly on the web or in other versions" in text
     assert "Free accounts hold up to 3 sites.</p>" in text and "Contact us" not in text
-    assert '<a href="/agents/docs#mcp">MCP setup in the API docs</a>' in text
+    assert '<a href="/agents/mcp">MCP server guide</a>' in text
     assert "<script>" not in text and " style=" not in text and offsite_references(text) == []
     # ChatGPT is only named as "steps to come" in the other-apps section, never with steps.
     assert text.count("ChatGPT") == 1 and "ChatGPT and other apps will get their own steps here" in text

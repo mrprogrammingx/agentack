@@ -2718,3 +2718,61 @@ td {
   margin-top: 0.5rem;
   font-size: 0.875rem;
 }
+
+/* The people's guides (/personal-website, /cv-portfolio, /publish-ai-website): the legal
+   pages' column, with numbered steps and prompts to copy. */
+.legal ol {
+  padding-left: 1.25rem;
+}
+
+.guide-steps li + li {
+  margin-top: 0.5rem;
+}
+
+.prompt {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--link);
+  border-radius: 0 12px 12px 0;
+  background: var(--code-bg);
+  font-style: italic;
+}
+
+/* Links to the guides on the home page, /connect and the guides themselves. */
+.guide-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-list a {
+  font-weight: 600;
+}
+
+.guide-list .hint {
+  display: block;
+}
+
+.connect-ideas {
+  max-width: 46rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* On the home page the guides are cards in a row, like How it works above them. */
+.guides .guide-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.guides .guide-list li {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.connect-ideas h2 {
+  font-size: 1.3rem;
+}

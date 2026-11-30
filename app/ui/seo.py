@@ -2,8 +2,9 @@
 llms.txt and llms-full.txt. Built once at app creation from the configured base URLs and
 the real limits; nothing here names a real host. Stdlib only.
 
-The API host is the one canonical home: the sites host's "/" points its rel=canonical
-here, and users' sites (on the sites host) are never listed.
+The API host is the one host in search: the sites host's "/" is noindex, and users' sites
+(on the sites host) are never listed. llms.txt opens with the one definition (pages.DEFINITION)
+and speaks to people first, then to developers and agents.
 """
 
 from __future__ import annotations
@@ -11,11 +12,47 @@ from __future__ import annotations
 from xml.sax.saxutils import escape as xml_escape
 
 from app.legal import ABOUT_PATH, LEGAL_VERSION, PRIVACY_PATH, TERMS_PATH
-from app.ui.pages import CONNECT_PATH, DOCS_PATH, DOCS_UPDATED, HOME_DESCRIPTION, ProductFacts, _mib, duration_words, faq_items
+from app.ui.pages import (
+    CONNECT_PATH,
+    CV_PATH,
+    DOCS_PATH,
+    DOCS_UPDATED,
+    LOGIN_PATH,
+    MCP_PAGE_PATH,
+    PERSONAL_PATH,
+    WAYS_PATH,
+    ProductFacts,
+    _mib,
+    _plural,
+    definition,
+    duration_words,
+    faq_items,
+)
 
-# AI crawlers named explicitly, so a later "User-agent: *" tightening can't shut them out
-# of the product pages by accident.
-AI_CRAWLERS = ("GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended")
+# AI crawlers named explicitly on the product host, all allowed, so a later "User-agent: *"
+# tightening can't shut them out by accident. Search and on-request fetchers (needed to be
+# cited): OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot. Training
+# crawlers (the product pages hold nothing private): GPTBot, ClaudeBot, Google-Extended,
+# Applebot-Extended, CCBot.
+AI_SEARCH_CRAWLERS = ("OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Claude-User", "PerplexityBot")
+AI_TRAINING_CRAWLERS = ("GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot")
+AI_CRAWLERS = AI_SEARCH_CRAWLERS + AI_TRAINING_CRAWLERS
+
+# When each indexable page last changed in substance: the sitemap's lastmod. Bump a date
+# by hand when its page changes (a test checks every sitemap URL has one). Privacy and Terms
+# follow LEGAL_VERSION; the docs follow DOCS_UPDATED.
+PAGE_UPDATED = {
+    "/": "2026-12-01",
+    DOCS_PATH: DOCS_UPDATED,
+    CONNECT_PATH: "2026-12-01",
+    MCP_PAGE_PATH: "2026-12-01",
+    PERSONAL_PATH: "2026-12-01",
+    CV_PATH: "2026-12-01",
+    WAYS_PATH: "2026-12-01",
+    ABOUT_PATH: "2026-12-01",
+    PRIVACY_PATH: LEGAL_VERSION,
+    TERMS_PATH: LEGAL_VERSION,
+}
 # Never useful in search: the JSON API and the admin page. /dashboard stays crawlable so
 # crawlers can see its noindex.
 DISALLOWED = ("/v1/", "/admin")
@@ -33,21 +70,32 @@ def robots_txt(api_base_url: str) -> str:
     )
 
 
-# The sites host: crawlers may fetch everything, so they can read each response's
+# The sites host: search engines may fetch everything, so they can read each response's
 # X-Robots-Tag (a robots.txt Disallow would hide the noindex and let bare URLs be listed).
-SITES_ROBOTS_TXT = "# Users' sites: indexing is decided per response by X-Robots-Tag.\nUser-agent: *\nAllow: /\n"
+# AI training crawlers don't act on noindex, so they are kept out of users' sites (/s/).
+SITES_ROBOTS_TXT = (
+    "# Users' sites: indexing is decided per response by X-Robots-Tag.\n"
+    "User-agent: *\nAllow: /\n\n"
+    "# AI training crawlers ignore noindex: keep users' sites out of training sets.\n"
+    + "".join(f"User-agent: {bot}\n" for bot in AI_TRAINING_CRAWLERS)
+    + "Disallow: /s/\n"
+)
+
+
+def sitemap_paths(connect: bool = False) -> tuple[str, ...]:
+    """Every indexable page on the product host, in sitemap order."""
+    mcp = (CONNECT_PATH, MCP_PAGE_PATH) if connect else ()
+    return ("/", DOCS_PATH, *mcp, PERSONAL_PATH, CV_PATH, WAYS_PATH, ABOUT_PATH, PRIVACY_PATH, TERMS_PATH)
 
 
 def sitemap_xml(api_base_url: str, connect: bool = False) -> str:
     """Public product pages only: never the dashboard, the API or users' sites. connect adds
-    /connect, which exists only with an MCP URL. Privacy and Terms carry their own date
-    (LEGAL_VERSION); the rest the docs' date."""
+    /connect and /agents/mcp, which exist only with an MCP URL. lastmod is PAGE_UPDATED."""
     api = api_base_url.rstrip("/")
-    paths = [(p, DOCS_UPDATED) for p in ("/", DOCS_PATH) + ((CONNECT_PATH,) if connect else ())]
-    paths += [(ABOUT_PATH, DOCS_UPDATED), (PRIVACY_PATH, LEGAL_VERSION), (TERMS_PATH, LEGAL_VERSION)]
+    paths = sitemap_paths(connect)
     urls = "".join(
-        f"<url><loc>{xml_escape(api + path)}</loc><lastmod>{lastmod}</lastmod></url>\n"
-        for path, lastmod in paths
+        f"<url><loc>{xml_escape(api + path)}</loc><lastmod>{PAGE_UPDATED[path]}</lastmod></url>\n"
+        for path in paths
     )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -82,13 +130,37 @@ def _curl(facts: ProductFacts) -> str:
     )
 
 
+def _for_people(facts: ProductFacts) -> str:
+    """How a person gets a site online, as this server is set up; every number from settings."""
+    api, trial = facts.api, facts.trial
+    lines = []
+    if facts.mcp_url:
+        lines.append(
+            f"- Connect your AI app once, then ask it for a site: {api}{CONNECT_PATH} (Claude, and other apps that "
+            "can add an MCP server or connector). The agent replies with the live link."
+        )
+    if trial is not None:
+        lines.append(
+            f"- Or try it in the browser as a guest, no sign-up: {api}{LOGIN_PATH}. Guest sites stay online for "
+            f"{duration_words(trial.ttl_minutes)[0]}, up to {_plural(trial.limits.max_sites, 'site')}."
+            + (" Add your email to keep them, still free." if trial.keep_enabled else "")
+        )
+        lines.append(f"- Free accounts hold up to {_plural(trial.limits.max_sites, 'site')}.")
+    lines.append(
+        f"- Every site gets its own address, {facts.sites}/s/<slug>/, and is marked noindex, so share the link."
+    )
+    lines.append("- No custom domains yet. ChatGPT isn't tested with AgenTack yet.")
+    return "\n".join(lines) + "\n"
+
+
 def llms_txt(facts: ProductFacts) -> str:
-    """The llms.txt summary (https://llmstxt.org): what it is, key endpoints, one example."""
+    """The llms.txt summary (https://llmstxt.org): the definition, then how people use it,
+    then the developer essentials (endpoints, one example), then links."""
     return (
         "# AgenTack\n\n"
-        f"> {HOME_DESCRIPTION}\n\n"
-        "AgenTack is a static site hosting API for AI agents. An agent publishes a website by "
-        "sending its files as JSON in one HTTP request and gets a live URL back.\n\n"
+        f"> {definition(facts)}\n\n"
+        "## For people\n\n" + _for_people(facts) + "\n"
+        "## For developers and agents\n\n"
         f"- Base URL: {facts.api}\n"
         "- Auth: `Authorization: Bearer <API key>` (keys start with `ap_`)\n"
         f"- Sites are served at {facts.sites}/s/<slug>/\n"
@@ -102,8 +174,15 @@ def llms_txt(facts: ProductFacts) -> str:
         "## Key endpoints\n\n" + _endpoints(facts) + "\n"
         "## Example\n\n" + _curl(facts) + "\n"
         "## Docs\n\n"
+        f"- [Home and FAQ]({facts.api}/): what it is, cost, limits, security, site lifetime\n"
+        + (f"- [Connect your AI app]({facts.api}{CONNECT_PATH}): steps for Claude and other MCP apps\n" if facts.mcp_url else "")
+        + f"- [Make a personal website with AI]({facts.api}{PERSONAL_PATH})\n"
+        f"- [Turn your CV into a portfolio website]({facts.api}{CV_PATH})\n"
+        f"- [Ways to put an AI-made website online]({facts.api}{WAYS_PATH})\n"
         f"- [API reference]({facts.api}{DOCS_PATH}): endpoints, upload format, limits\n"
-        f"- [Home and FAQ]({facts.api}/): pricing, limits, security, site lifetime\n"
+        + (f"- [MCP server guide]({facts.api}{MCP_PAGE_PATH}): the create_website tool\n" if facts.mcp_url else "")
+        + f"- [About]({facts.api}{ABOUT_PATH}), [Privacy Policy]({facts.api}{PRIVACY_PATH}), "
+        f"[Terms of Service]({facts.api}{TERMS_PATH})\n"
         f"- [Full text for LLMs]({facts.api}/llms-full.txt)\n"
     )
 

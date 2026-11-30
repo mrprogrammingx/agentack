@@ -78,6 +78,8 @@ def agent_target(href: str) -> bool:
 # About, Privacy and Terms: people's pages for links, but written precisely, so they may
 # say "key" and "operator" (see the words test below).
 LEGAL = ("/about", "/privacy", "/terms")
+# The people's guides: people's pages in every way, words included.
+GUIDES = ("/personal-website", "/cv-portfolio", "/publish-ai-website")
 
 COMBOS = [
     pytest.param((True, True), id="mcp+free-keys"),
@@ -103,7 +105,7 @@ def people_pages(settings: config.Settings, request) -> Iterator[dict[str, str]]
             "/login": api.get("/login").text,
             "/dashboard": api.get("/dashboard").text,
             "/dashboard (session)": api.get("/dashboard", headers={"Cookie": "agentack_session=x"}).text,
-            **{path: api.get(path).text for path in LEGAL},
+            **{path: api.get(path).text for path in LEGAL + GUIDES},
         }
         r = api.get("/connect")
         assert r.status_code == (200 if mcp else 404)
@@ -199,7 +201,8 @@ def test_faq_answers_use_no_api_words(people_pages):
     home = people_pages["/"]
     faq = home.split('<section id="faq"', 1)[1].split("</section>", 1)[0]
     answers = [unescape(a) for a in re.findall(r"</h3>\n<p>(.*?)</p>", faq, re.S)]
-    assert len(answers) == 8
+    # 11 questions, plus "How do I publish a website from Claude?" with an MCP URL.
+    assert len(answers) == (12 if "/connect" in people_pages else 11)
     for answer in answers:
         lowered = answer.lower()
         assert not [w for w in API_WORDS if w in lowered], answer

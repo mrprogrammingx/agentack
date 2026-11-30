@@ -107,9 +107,9 @@ def test_each_page_has_one_h1_the_header_the_footer_and_no_script(legal_api, pat
 @pytest.mark.parametrize(
     "path, title, description",
     [
-        ("/about", "About AgenTack", "What AgenTack is"),
-        ("/privacy", "Privacy Policy · AgenTack", "What AgenTack collects"),
-        ("/terms", "Terms of Service · AgenTack", "The rules for using AgenTack"),
+        ("/about", "About AgenTack: Web Hosting for Sites Your AI Agent Makes", "AgenTack puts the websites"),
+        ("/privacy", "AgenTack Privacy Policy: What We Collect and Why", "What AgenTack collects"),
+        ("/terms", "AgenTack Terms of Service: Accounts, Content and Limits", "The rules for using AgenTack"),
     ],
 )
 def test_each_page_has_its_own_title_description_and_canonical(api, path, title, description):

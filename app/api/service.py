@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -659,6 +659,20 @@ class SiteService:
             self.layout.remove_trial(slug)
         except OSError:
             logger.exception("could not remove the trial marker of a deleted site")
+
+    def clear_old_ip_hashes(self, trial_max_age_days: int) -> int:
+        """Forget the hashed IP of trial keys made more than trial_max_age_days ago, and of
+        every other kind of key at once (only the trial daily limit reads one). Returns how many."""
+        before = db.iso(self.clock() - timedelta(days=trial_max_age_days))
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                cleared = db.clear_ip_hashes(conn, before)
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        return cleared
 
     def mark_key_purged(self, key_id: int) -> bool:
         """Mark an expired trial key purged once it owns no sites. The row stays, so

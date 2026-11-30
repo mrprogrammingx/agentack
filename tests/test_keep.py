@@ -62,7 +62,7 @@ def keep(api, trial, email=ME, **_ignored):
     key = db.generate_key(db.KIND_KEPT)
     with service._connect() as conn:
         db.begin(conn)
-        _, slugs = db.keep_trial_key(conn, trial_id, db.hash_key(key), email.strip().lower(), "test", service.now())
+        _, slugs = db.keep_trial_key(conn, trial_id, db.hash_key(key), email.strip().lower(), service.now())
         db.commit(conn)
     for slug in slugs:
         service.layout.write_trial(slug, KEPT_MARKER)

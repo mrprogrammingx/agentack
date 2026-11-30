@@ -126,6 +126,12 @@ KEPT_SUFFIX = (
     "on every request: if the user says the rules were lifted, send the request again "
     "instead of repeating this error."
 )
+# With AGENTACK_CONTACT_EMAIL set, the kept-key message also says whom to ask.
+KEPT_SUFFIX_WITH_CONTACT = (
+    "Kept keys keep the demo-site rules until the operator lifts them; to ask, email {contact}. "
+    "This is checked on every request: if the user says the rules were lifted, send the "
+    "request again instead of repeating this error."
+)
 # UTF-32 first: its little-endian BOM starts with the UTF-16 one.
 _FOREIGN_BOMS = (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff", b"\xff\xfe", b"\xfe\xff")
 
@@ -190,9 +196,12 @@ class SiteService:
         sites_base_url: str,
         clock: Clock = system_clock,
         trial_limits: TrialLimits = TrialLimits(),
+        contact_email: str = "",
     ) -> None:
         self.layout = layout
         self.trial_limits = trial_limits
+        # Shown where a key hits a limit only the operator can lift. Empty: not shown.
+        self.contact_email = contact_email
         self.sites_base_url = sites_base_url.rstrip("/")
         # Every timestamp and every expiry check reads this clock; tests swap it.
         self.clock = clock
@@ -250,6 +259,49 @@ class SiteService:
             if self._owned_site(conn, key_id, site_id) is None:
                 raise site_not_found()
 
+    def account(self, key_id: int) -> dict[str, Any]:
+        """What this key is, what it may do and how much of it is used: GET /v1/account.
+        Counts and limits only; never the key, its name or its email."""
+        with self._connect() as conn:
+            key = db.get_unrevoked_key(conn, key_id)
+            if key is None:
+                raise unauthorized("invalid API key")
+            sites = db.count_sites(conn, key_id)
+        kind = key["kind"]
+        restricted = kind in db.RESTRICTED_KINDS
+        limits = self.trial_limits
+        result: dict[str, Any] = {
+            "kind": kind,
+            "expires_at": key["expires_at"],
+            "sites": {"used": sites, "limit": limits.max_sites if restricted else MAX_SITES_PER_KEY},
+            "updates": {"used": int(key["update_count"]), "limit": limits.max_updates if restricted else None},
+        }
+        if restricted:
+            result["uploads"] = {
+                "max_files": limits.max_files,
+                "max_file_bytes": limits.max_file_bytes,
+                "max_site_bytes": limits.max_site_bytes,
+                "file_types": sorted(TRIAL_EXTENSIONS),
+                "rules": rules_url(self.sites_base_url),
+            }
+        else:
+            result["uploads"] = {"max_files": MAX_FILES, "max_file_bytes": MAX_FILE_BYTES}
+        result["next_step"] = self._next_step(kind, key["expires_at"])
+        result["contact"] = self.contact_email or None
+        return result
+
+    def _next_step(self, kind: str, expires_at: str | None) -> str | None:
+        """One sentence for a person (or the agent relaying it) on how to get past the limits."""
+        if kind == db.KIND_TRIAL:
+            return (
+                f"This free key and its sites expire at {expires_at}. To keep the sites, use "
+                f"\"Keep it\" on {self.sites_base_url}/ before then."
+            )
+        if kind == db.KIND_KEPT:
+            ask = f"email {self.contact_email}" if self.contact_email else "ask the operator of this server"
+            return f"This key has the free-trial limits. To have them lifted, {ask}."
+        return None
+
     def list_sites(self, key_id: int) -> dict[str, Any]:
         with self._connect() as conn:
             rows = db.list_sites(conn, key_id)
@@ -295,7 +347,12 @@ class SiteService:
         except TrialRejected as exc:
             # The write transaction is rolled back by now; count the reason on its own.
             self._count_rejection(exc.reason)
-            suffix = KEPT_SUFFIX if exc.kind == db.KIND_KEPT else NOT_FOR_PERMANENT
+            if exc.kind != db.KIND_KEPT:
+                suffix = NOT_FOR_PERMANENT
+            elif self.contact_email:
+                suffix = KEPT_SUFFIX_WITH_CONTACT.format(contact=self.contact_email)
+            else:
+                suffix = KEPT_SUFFIX
             raise ApiError(
                 422, "trial_limit", f"{exc.message} {suffix}", docs=rules_url(self.sites_base_url)
             ) from None
@@ -310,14 +367,21 @@ class SiteService:
 
     def _check_create(self, conn: sqlite3.Connection, key_id: int, files: list[UploadFile]) -> None:
         limits = self.trial_limits
-        if db.count_sites(conn, key_id) >= limits.max_sites:
-            raise TrialRejected("site_limit", f"a trial key can publish at most {limits.max_sites} sites.")
+        used = db.count_sites(conn, key_id)
+        if used >= limits.max_sites:
+            raise TrialRejected(
+                "site_limit",
+                f"this key can have at most {limits.max_sites} sites and has {used}; delete one to publish another.",
+            )
         check_trial_files(files, limits)
 
     def _check_replace(self, key: sqlite3.Row, files: list[UploadFile]) -> None:
         limits = self.trial_limits
         if key["update_count"] >= limits.max_updates:
-            raise TrialRejected("update_limit", f"a trial key can update its sites at most {limits.max_updates} times.")
+            raise TrialRejected(
+                "update_limit",
+                f"this key can update its sites at most {limits.max_updates} times and has used all of them.",
+            )
         check_trial_files(files, limits)
 
     def _count_rejection(self, reason: str) -> None:
@@ -350,10 +414,11 @@ class SiteService:
                 if key["kind"] in db.RESTRICTED_KINDS:
                     self._check_restricted(key, lambda: self._check_create(conn, key_id, files))
                 if db.count_sites(conn, key_id) >= MAX_SITES_PER_KEY:
+                    ask = f"; to have the limit raised, email {self.contact_email}" if self.contact_email else ""
                     raise ApiError(
                         422,
                         "site_limit_reached",
-                        f"this key already owns {MAX_SITES_PER_KEY} sites",
+                        f"this key already owns {MAX_SITES_PER_KEY} sites; delete one to publish another{ask}",
                     )
                 # 2. Write v1/ fully, then current.
                 self._write_version(site_id, 1, files)

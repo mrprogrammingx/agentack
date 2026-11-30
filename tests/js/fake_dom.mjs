@@ -174,6 +174,7 @@ const PAGE = [
   ["sites-title", "h2"],
   ["refresh", "button"],
   ["sign-out", "button"],
+  ["plan", "p", {}, { hidden: true }],
   ["publish-folder", "input", { type: "file" }],
   ["publish-summary", "div"],
   ["publish-button", "button", {}, { disabled: true }],
@@ -225,7 +226,18 @@ export function createEnvironment() {
 export function makeFetch() {
   const calls = [];
   const replies = [];
+  // GET /v1/account (the plan line) is answered from its own queue and recorded on its own,
+  // so the checks of the other requests see the same calls, in the same order, as before.
+  // With nothing queued it answers 404, and the plan line stays hidden.
+  const accountCalls = [];
+  const accountReplies = [];
   function fetch(url, options) {
+    if (url === "/v1/account") {
+      accountCalls.push({ url, options });
+      const answer = accountReplies.shift() || { status: 404, body: { error: { code: "not_found", message: "x" } } };
+      if (answer === "network") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({ status: answer.status, json: async () => answer.body });
+    }
     calls.push({ url, options });
     const reply = replies.shift();
     if (!reply || reply === "network") return Promise.reject(new TypeError("Failed to fetch"));
@@ -237,7 +249,7 @@ export function makeFetch() {
       },
     });
   }
-  return { fetch, calls, replies };
+  return { fetch, calls, replies, accountCalls, accountReplies };
 }
 
 export function fakeFile(relativePath, bytes, name) {

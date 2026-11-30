@@ -13,6 +13,8 @@
 //   [e] a sign-in that can't be verified keeps no key.
 // The "remember" checks cover the opt-in box: sessionStorage only, under one name, cleared
 // on sign-out, on any 401 and on untick; localStorage is never touched.
+// The "plan" checks cover the line that shows the key's kind, usage and next step, from
+// GET /v1/account (answered by the fake fetch from its own queue).
 // The "trial" checks cover free trial keys: the ap_trial_ format, the key handed over in
 // the URL fragment (read once, wiped from the address bar), and the expired-key message.
 // Each scenario runs the script on a fresh page; a reload is a fresh page that is handed
@@ -155,6 +157,7 @@ function boot(options = {}) {
   }
   vm.runInNewContext(SCRIPT, context);
   const page = { ...env, calls: net.calls, clipboard, navigator, address, historyCalls, opened };
+  page.account = { calls: net.accountCalls, replies: net.accountReplies };
   page.reply = (...replies) => net.replies.push(...replies);
   page.signIn = async (key) => {
     env.$("api-key").value = key;
@@ -627,6 +630,68 @@ async function unverifiedSignIn(what, reply, message) {
   );
 }
 
+// The plan line
+
+async function planLine() {
+  const page = boot();
+  const plan = page.$("plan");
+  page.account.replies.push({
+    status: 200,
+    body: {
+      kind: "kept",
+      expires_at: null,
+      sites: { used: 3, limit: 3 },
+      updates: { used: 4, limit: 10 },
+      next_step: "This key has the free-trial limits. To have them lifted, email help@example.org.",
+    },
+  });
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(KEY);
+  check(
+    "plan: a kept key shows its kind, usage and whom to ask",
+    !plan.hidden && plan.textContent === "Kept free key · 3 of 3 sites · 4 of 10 updates. This key has the free-trial limits. To have them lifted, email help@example.org.",
+    plan.textContent,
+  );
+  check("plan: the account request carries the key", page.account.calls.length === 1 && carriesKey(page.account.calls[0], KEY));
+
+  // Refresh: a full key with no update limit and no next step; server text stays text.
+  page.account.replies.push({
+    status: 200,
+    body: { kind: "standard", sites: { used: 1, limit: 10 }, updates: { used: 7, limit: null }, next_step: null },
+  });
+  page.reply({ status: 200, body: { sites: [SITES[0]] } });
+  await page.$("refresh").fire("click");
+  await settle();
+  check("plan: a full key shows only what is limited", !plan.hidden && plan.textContent === "Full key · 1 of 10 sites.", plan.textContent);
+
+  page.account.replies.push({ status: 200, body: { kind: "kept", sites: { used: 0, limit: 3 }, next_step: "<img src=x onerror=alert(1)>" } });
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.$("refresh").fire("click");
+  await settle();
+  check(
+    "plan: server text is shown as text, never as markup",
+    plan.childNodes.every((n) => typeof n === "string") && plan.textContent.endsWith("<img src=x onerror=alert(1)>"),
+  );
+
+  // The account call fails: the line is hidden, the list and its message are unaffected.
+  page.account.replies.push({ status: 500, body: { error: { code: "internal_error", message: "internal error" } } });
+  page.reply({ status: 200, body: { sites: [SITES[0]] } });
+  await page.$("refresh").fire("click");
+  await settle();
+  check(
+    "plan: a failed account request hides the line and shows no error",
+    plan.hidden && plan.textContent === "" && page.$("error").textContent === "" && page.$("status").textContent === "You have 1 site.",
+  );
+
+  page.account.replies.push({ status: 200, body: { kind: "trial", sites: { used: 1, limit: 3 }, updates: { used: 0, limit: 10 } } });
+  page.reply({ status: 200, body: { sites: [SITES[0]] } });
+  await page.$("refresh").fire("click");
+  await settle();
+  await page.$("sign-out").fire("click");
+  await settle();
+  check("plan: signing out hides and clears the line", plan.hidden && plan.textContent === "");
+}
+
 // Remembering the key in this tab
 
 const stored = (page) => [...page.sessionStorage.items];
@@ -778,6 +843,7 @@ const SCENARIOS = [
     "unverified sign-in: HTTP 500",
     () => unverifiedSignIn("a 500", { status: 500, body: { error: { code: "internal_error", message: "internal error" } } }, "internal error"),
   ],
+  ["plan line", planLine],
   ["trial: key in the fragment", trialKeyFromFragment],
   ["trial: bad fragment", trialBadFragment],
   ["keep: dashboard button", keepButton],

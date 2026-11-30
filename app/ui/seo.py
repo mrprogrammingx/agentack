@@ -58,6 +58,7 @@ def _endpoints(facts: ProductFacts) -> str:
         ("GET", "/v1/sites/{id}", "one site: status, URL, version and files"),
         ("PUT", "/v1/sites/{id}", "replace the whole site; the version goes up by one"),
         ("DELETE", "/v1/sites/{id}", "delete the site (204 No Content)"),
+        ("GET", "/v1/account", "your key's kind, limits and usage, and how to get past the limits"),
     ]
     if facts.trial is not None:
         rows.append(("POST", "/v1/trial-keys", f"free key for {duration_words(facts.trial.ttl_minutes)[0]}"))

@@ -179,6 +179,24 @@ HTML routes in Web pages; every other path, and every error, stays JSON.
   "created_at": "2026-10-21T19:00:00Z", "updated_at": "2026-10-21T19:30:00Z"}]}
 ```
 
+**GET /v1/account:** what the key is and how much of its limits it has used. Counts only:
+never the key, its name or its email. `next_step` is one sentence for the person behind the
+agent (`null` for a full key); `contact` is `AGENTACK_CONTACT_EMAIL` or `null`.
+
+```json
+{"kind": "kept", "expires_at": null,
+ "sites": {"used": 3, "limit": 3}, "updates": {"used": 4, "limit": 10},
+ "uploads": {"max_files": 20, "max_file_bytes": 524288, "max_site_bytes": 2097152,
+             "file_types": ["css", "html", "ico", "jpeg", "jpg", "json", "png", "txt", "webp"],
+             "rules": "http://localhost:8001/#trial-rules"},
+ "next_step": "This key has the free-trial limits. To have them lifted, email info@example.com.",
+ "contact": "info@example.com"}
+```
+
+A full key has `"updates": {"used": n, "limit": null}`, `"uploads": {"max_files": 100,
+"max_file_bytes": 1048576}`, and `next_step` `null`. The dashboard shows the same facts in one
+line under its toolbar.
+
 **GET /v1/sites/{id}:**
 
 ```json

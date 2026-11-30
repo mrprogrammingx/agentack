@@ -115,7 +115,9 @@ def create_internal_app(settings: Settings, *, clock: Clock = system_clock) -> F
     so it can never run unprotected."""
     check_secret(settings)
     secret = settings.internal_secret.encode("utf-8")
-    service = SiteService(Layout(settings.data_dir), settings.sites_base_url, clock, trial_rules.limits_from(settings))
+    service = SiteService(
+        Layout(settings.data_dir), settings.sites_base_url, clock, trial_rules.limits_from(settings), settings.contact_email
+    )
     accounts = AccountKeys(service)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
     install_error_handlers(app)

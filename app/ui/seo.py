@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from xml.sax.saxutils import escape as xml_escape
 
-from app.ui.pages import DOCS_PATH, DOCS_UPDATED, HOME_DESCRIPTION, ProductFacts, _mib, duration_words, faq_items
+from app.ui.pages import CONNECT_PATH, DOCS_PATH, DOCS_UPDATED, HOME_DESCRIPTION, ProductFacts, _mib, duration_words, faq_items
 
 # AI crawlers named explicitly, so a later "User-agent: *" tightening can't shut them out
 # of the product pages by accident.
@@ -37,12 +37,14 @@ def robots_txt(api_base_url: str) -> str:
 SITES_ROBOTS_TXT = "# Users' sites: indexing is decided per response by X-Robots-Tag.\nUser-agent: *\nAllow: /\n"
 
 
-def sitemap_xml(api_base_url: str) -> str:
-    """Public product pages only: never the dashboard, the API or users' sites."""
+def sitemap_xml(api_base_url: str, connect: bool = False) -> str:
+    """Public product pages only: never the dashboard, the API or users' sites. connect adds
+    /connect, which exists only with an MCP URL."""
     api = api_base_url.rstrip("/")
+    paths = ("/", DOCS_PATH) + ((CONNECT_PATH,) if connect else ())
     urls = "".join(
         f"<url><loc>{xml_escape(api + path)}</loc><lastmod>{DOCS_UPDATED}</lastmod></url>\n"
-        for path in ("/", DOCS_PATH)
+        for path in paths
     )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

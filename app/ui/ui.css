@@ -1450,6 +1450,71 @@ td {
   .step:hover {
     transform: translateY(-3px);
   }
+
+  /* The home page chat demo: a 7 s loop, one duration for all so they stay in step. */
+  .demo-chat {
+    animation: demo-cycle 7s linear infinite;
+  }
+
+  .demo-line::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-left: 2px solid var(--ag-navy);
+    background: #dff1f1;
+    animation: demo-type-1 7s linear infinite;
+  }
+
+  .demo-line + .demo-line::after {
+    animation-name: demo-type-2;
+  }
+
+  .demo-agent {
+    animation: demo-reply 7s ease-out infinite;
+  }
+
+  .demo-link {
+    animation: demo-link 7s ease-out infinite;
+  }
+
+  .demo-preview {
+    transform-origin: 0 0;
+    animation: demo-preview 7s ease-out infinite;
+  }
+
+  @keyframes demo-cycle {
+    0% { opacity: 0; }
+    2%, 91% { opacity: 1; }
+    97%, 100% { opacity: 0; }
+  }
+
+  @keyframes demo-type-1 {
+    0%, 2% { transform: none; animation-timing-function: steps(27, end); }
+    14% { transform: translateX(101%); border-left-color: var(--ag-navy); }
+    14.1%, 100% { transform: translateX(101%); border-left-color: transparent; }
+  }
+
+  @keyframes demo-type-2 {
+    0%, 15% { transform: none; border-left-color: transparent; }
+    15.1% { transform: none; border-left-color: var(--ag-navy); animation-timing-function: steps(28, end); }
+    28% { transform: translateX(101%); border-left-color: var(--ag-navy); }
+    28.1%, 100% { transform: translateX(101%); border-left-color: transparent; }
+  }
+
+  @keyframes demo-reply {
+    0%, 31% { opacity: 0; transform: translateY(6px); }
+    36%, 100% { opacity: 1; transform: none; }
+  }
+
+  @keyframes demo-link {
+    0%, 46% { opacity: 0; transform: translateY(4px); }
+    51%, 100% { opacity: 1; transform: none; }
+  }
+
+  @keyframes demo-preview {
+    0%, 60% { opacity: 0; transform: scale(0.94); }
+    67%, 100% { opacity: 1; transform: none; }
+  }
 }
 
 @media (forced-colors: active) {
@@ -1968,4 +2033,445 @@ td {
   .ag-glow {
     display: none;
   }
+}
+
+/* Home page: "Works today with your agent". A white card under the hero: the copy and the
+   ways to start beside a small chat that asks for a site and gets its live link. The chat
+   is HTML + CSS only and changes only opacity and transform, so nothing moves around it.
+   Its base styles are the finished last frame: the loop is added only for people who allow
+   motion. */
+.ag-home .demo-band {
+  display: grid;
+  grid-template-areas: "copy" "demo" "actions";
+  gap: 1.5rem;
+  max-width: 72rem;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border: 1px solid #e1eaec;
+  border-radius: 24px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(27, 47, 78, 0.06), 0 24px 60px -32px rgba(27, 47, 78, 0.3);
+}
+
+@media (min-width: 56rem) {
+  .ag-home .demo-band {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-areas: "copy demo" "actions demo";
+    grid-template-rows: auto 1fr;
+    column-gap: clamp(2rem, 4vw, 3.5rem);
+  }
+}
+
+.demo-copy {
+  grid-area: copy;
+}
+
+.demo-copy h2 {
+  margin: 0 0 0.75rem;
+  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.1rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.demo-copy .eyebrow {
+  color: var(--ag-teal-ink);
+}
+
+.demo-lead {
+  margin: 0;
+  color: var(--ag-muted);
+  font-size: 1.0625rem;
+}
+
+.demo-actions {
+  grid-area: actions;
+  align-self: start;
+}
+
+.clients {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+
+.client-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.15rem;
+  border: 1px solid #c9d6d8;
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ag-navy);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.client-btn:hover {
+  border-color: var(--ag-navy);
+  text-decoration: none;
+}
+
+.client-btn img {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.client-more {
+  color: var(--ag-teal-ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.demo-start {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.clients + .demo-start {
+  margin-top: 1.5rem;
+}
+
+.demo-actions > .demo-start:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.demo-start .ag-pill {
+  font: inherit;
+  font-weight: 600;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.demo-start .ag-pill-outline:hover {
+  border-color: var(--ag-navy);
+  background: #f4f8f8;
+  color: var(--ag-navy);
+}
+
+.demo-fact {
+  margin: 0.6rem 0 0;
+  color: var(--ag-muted);
+  font-size: 0.875rem;
+}
+
+.demo-fallback {
+  margin: 0.4rem 0 0;
+  font-size: 0.875rem;
+}
+
+@supports selector(:popover-open) {
+  .demo-fallback {
+    display: none;
+  }
+}
+
+/* The chat. */
+.demo {
+  grid-area: demo;
+  align-self: center;
+  margin: 0;
+  min-width: 0;
+}
+
+.demo-chat {
+  display: grid;
+  gap: 0.85rem;
+  padding: clamp(0.9rem, 3vw, 1.25rem);
+  border: 1px solid #e1eaec;
+  border-radius: 18px;
+  background: #f7fafa;
+  font-size: 0.9375rem;
+}
+
+.demo figcaption {
+  margin-top: 0.75rem;
+  color: var(--ag-muted);
+  font-size: 0.875rem;
+}
+
+.demo-msg {
+  display: grid;
+  gap: 0.3rem;
+  max-width: 92%;
+}
+
+.demo-you {
+  justify-self: end;
+  justify-items: end;
+}
+
+.demo-who {
+  color: var(--ag-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.demo-bubble {
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.demo-you .demo-bubble {
+  border-bottom-right-radius: 4px;
+  background: #dff1f1;
+  color: var(--ag-navy);
+}
+
+.demo-line {
+  position: relative;
+  display: block;
+  width: fit-content;
+  white-space: nowrap;
+}
+
+.demo-agent .demo-bubble {
+  display: grid;
+  gap: 0.45rem;
+  border: 1px solid #e1eaec;
+  border-bottom-left-radius: 4px;
+  background: #ffffff;
+}
+
+.demo-reply,
+.demo-tool,
+.demo-link {
+  margin: 0;
+}
+
+.demo-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  justify-self: start;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid #c9d6d8;
+  border-radius: 999px;
+  background: #f4f8f8;
+  color: var(--ag-navy);
+  font: 500 0.8125rem/1.4 var(--mono);
+}
+
+.demo-tool img {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.demo-link {
+  color: var(--ag-teal-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.demo-ok {
+  color: #18703c;
+}
+
+.demo-url {
+  font: 500 0.8125rem/1.4 var(--mono);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.demo-preview {
+  display: grid;
+  gap: 0.4rem;
+  justify-self: start;
+  width: min(15rem, 80%);
+  margin-left: 0.25rem;
+  padding: 0 0 0.85rem;
+  overflow: hidden;
+  border: 1px solid #e1eaec;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px -16px rgba(27, 47, 78, 0.45);
+}
+
+.demo-preview > :not(.demo-preview-bar) {
+  margin: 0 0.85rem;
+}
+
+.demo-preview-bar {
+  display: block;
+  height: 0.5rem;
+  margin-bottom: 0.35rem;
+  background: linear-gradient(90deg, var(--ag-navy), var(--ag-teal));
+}
+
+.demo-preview-title {
+  color: var(--ag-navy);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.demo-preview-text {
+  display: block;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: #e1eaec;
+}
+
+.demo-preview-text.demo-short {
+  width: 60%;
+}
+
+.demo-preview-btn {
+  justify-self: start;
+  margin-top: 0.2rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--ag-teal-ink);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+@media (forced-colors: active) {
+  .demo-line::after {
+    content: none;
+  }
+}
+
+/* "Try it in your browser": the popup (popover attribute; the browser centres it, and Esc
+   or a click outside closes it). Without popover support it stays hidden and the plain
+   "Upload your files" link under the button is shown instead. */
+.start-choice {
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: clamp(1.1rem, 4vw, 1.75rem);
+  overflow: auto;
+  border: 0;
+  border-radius: 16px;
+  background: #ffffff;
+  color: var(--ag-navy);
+  box-shadow: 0 30px 80px -30px rgba(15, 30, 53, 0.6);
+}
+
+.start-choice::backdrop {
+  background: rgba(27, 47, 78, 0.45);
+}
+
+@supports not selector(:popover-open) {
+  .start-choice {
+    display: none;
+  }
+}
+
+.start-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.start-head h3 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.start-choice > p {
+  margin: 0.4rem 0 1.25rem;
+  color: var(--ag-muted);
+}
+
+.start-choice .start-close {
+  flex: none;
+  width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  border: 1px solid #c9d6d8;
+  background: #ffffff;
+  color: var(--ag-navy);
+  font-size: 1.4rem;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.start-choice .start-close:hover {
+  border-color: var(--ag-navy);
+  background: #f4f8f8;
+}
+
+.start-cards {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 40rem) {
+  .start-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.start-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #f9fbfb;
+}
+
+.start-card h4 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.start-card p {
+  margin: 0;
+  color: var(--ag-muted);
+  font-size: 0.9375rem;
+}
+
+.start-card .button {
+  margin-top: auto;
+}
+
+.start-card .clients {
+  margin-top: auto;
+}
+
+/* /connect: the steps to add AgenTack to a chat app. */
+.connect-card {
+  max-width: 40rem;
+  margin: 0 auto 1.5rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border-radius: 24px;
+  box-shadow: var(--glow);
+  scroll-margin-top: 1rem;
+}
+
+.connect-card h2 {
+  margin-top: 0;
+}
+
+.connect-steps {
+  display: grid;
+  gap: 0.75rem;
+  margin: 1rem 0 1.25rem;
+  padding-left: 1.4rem;
+}
+
+.connect-steps li::marker {
+  color: var(--ag-teal-ink);
+  font-weight: 700;
+}
+
+.connect-dev {
+  max-width: 40rem;
+  margin: 0 auto;
+  color: var(--ag-muted);
+  font-size: 0.9375rem;
+  text-align: center;
 }

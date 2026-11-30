@@ -30,7 +30,7 @@ from app.storage import mime
 from app.storage.layout import Layout
 from app.ui import Analytics
 from app.ui import seo
-from app.ui.pages import AGENTACK_FAVICON_LINKS, ProductFacts, TrialInfo, ag_header, api_home, api_landing, dashboard_page, signed_in_start
+from app.ui.pages import AGENTACK_FAVICON_LINKS, ProductFacts, TrialInfo, ag_header, api_home, api_landing, connect_page, dashboard_page, signed_in_start
 
 
 def create_app(
@@ -118,8 +118,12 @@ def create_app(
         github_url=settings.github_url,
     )
     app.state.home_page = api_home(facts, analytics)
+    # /connect (steps to add AgenTack to a chat app) exists only with a hosted MCP server.
+    app.state.connect_page = (
+        connect_page(facts, settings.trial_max_sites, settings.contact_email, analytics) if settings.mcp_url else None
+    )
     app.state.robots_txt = seo.robots_txt(settings.api_base_url).encode()
-    app.state.sitemap_xml = seo.sitemap_xml(settings.api_base_url).encode()
+    app.state.sitemap_xml = seo.sitemap_xml(settings.api_base_url, connect=bool(settings.mcp_url)).encode()
     app.state.llms_txt = seo.llms_txt(facts).encode()
     app.state.llms_full_txt = seo.llms_full_txt(facts).encode()
     # "Try as a guest" needs free keys: the sites home page makes them (it runs the bot check).

@@ -129,7 +129,7 @@ def create_app(
         settings.sites_base_url,
         settings.keep_enabled,
         analytics,
-        guest_url=settings.sites_base_url.rstrip("/") + "/#guest" if free_keys else "",
+        guest_url=settings.sites_base_url.rstrip("/") + "/guest" if free_keys else "",
         trial_minutes=settings.trial_key_ttl_minutes,
         trial_max_sites=settings.trial_max_sites,
         header_html=ag_header(facts),

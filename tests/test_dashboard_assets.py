@@ -173,7 +173,7 @@ def test_with_free_keys_the_card_leads_with_try_as_a_guest(trial_api):
     page = trial_api.get("/dashboard").text
     tags = parse_page(page).tags
     # The bot check and the key come from the sites home page, never this origin.
-    assert ("a", {"class": "button guest-button", "id": "guest", "href": "http://localhost:8001/#guest"}) in tags
+    assert ("a", {"class": "button guest-button", "id": "guest", "href": "http://localhost:8001/guest"}) in tags
     assert "A free key that works for 1 hour, for up to 3 sites." in page
     assert ("details", {"id": "key-signin"}) in tags
     assert "Have an API key? Sign in with it" in page

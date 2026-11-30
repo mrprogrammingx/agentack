@@ -84,7 +84,7 @@ def test_page_loads_only_the_dashboard_script(page):
         assert "style" not in attrs, tag
 
 
-def test_key_input_is_a_password_and_remembering_is_opt_in(page):
+def test_key_input_is_a_password_and_remembering_is_on_by_default(page):
     parts = parse_page(page)
     inputs = [attrs for tag, attrs in parts.tags if tag == "input" and attrs.get("type") == "password"]
     assert inputs == [
@@ -100,11 +100,17 @@ def test_key_input_is_a_password_and_remembering_is_opt_in(page):
     ]
     assert ("label", {"for": "api-key"}) in parts.tags
     boxes = [attrs for tag, attrs in parts.tags if tag == "input" and attrs.get("type") == "checkbox"]
-    assert boxes == [{"id": "remember", "type": "checkbox", "aria-describedby": "key-note"}]
-    assert "checked" not in boxes[0]
+    # Ticked by default: a reload stays signed in until the tab closes (sessionStorage only).
+    assert len(boxes) == 1 and "checked" in boxes[0]
+    assert {k: v for k, v in boxes[0].items() if k != "checked"} == {
+        "id": "remember",
+        "type": "checkbox",
+        "aria-describedby": "key-note",
+    }
     assert ("label", {"for": "remember"}) in parts.tags
     assert "Keep this key in this tab until I close it" in page
-    assert "The key stays in this tab’s memory. Tick the box to keep it until you close the tab." in page
+    assert "You stay signed in when you reload, until you close this tab." in page
+    assert "On a shared computer, untick the box" in page
     assert "gone when you reload" not in page
 
 

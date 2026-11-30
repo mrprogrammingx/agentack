@@ -595,11 +595,11 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytic
         '<input id="api-key" data-clarity-mask="True" type="password" autocomplete="off" autocapitalize="off" '
         'spellcheck="false" aria-describedby="key-note">\n'
         '<div class="check-row">\n'
-        '<input id="remember" type="checkbox" aria-describedby="key-note">\n'
+        '<input id="remember" type="checkbox" checked aria-describedby="key-note">\n'
         '<label for="remember">Keep this key in this tab until I close it</label>\n'
         "</div>\n"
-        '<p class="hint" id="key-note">The key stays in this tab’s memory. Tick the box to keep it '
-        "until you close the tab.</p>\n"
+        '<p class="hint" id="key-note">You stay signed in when you reload, until you close this tab. '
+        "On a shared computer, untick the box: the key then lives only in this page’s memory.</p>\n"
         '<button type="submit">Sign in</button>\n'
         "</form>\n"
         "</section>\n"

@@ -11,8 +11,8 @@
 //       no referrer;
 //   [d] links to sites open in a new tab with rel="noopener noreferrer";
 //   [e] a sign-in that can't be verified keeps no key.
-// The "remember" checks cover the opt-in box: sessionStorage only, under one name, cleared
-// on sign-out, on any 401 and on untick; localStorage is never touched.
+// The "remember" checks cover the box, ticked by default: sessionStorage only, under one
+// name, cleared on sign-out, on any 401 and on untick; localStorage is never touched.
 // The "plan" checks cover the line that shows the key's kind, usage and next step, from
 // GET /v1/account (answered by the fake fetch from its own queue).
 // The "trial" checks cover free trial keys: the ap_trial_ format, the key handed over in
@@ -272,7 +272,11 @@ async function trialKeyFromFragment() {
   check("trial: a key in the fragment signs in with one list call", page.calls.length === 1 && carriesKey(page.calls[0], TRIAL_KEY));
   check("trial: the fragment is wiped from the address bar", page.address.hash === "" && page.historyCalls[0] === "/dashboard");
   check("trial: signed in, the sites list shows", $("sites").hidden === false && $("signin").hidden === true);
-  check("trial: [b] the handed-over key is nowhere in the page or storage", keyLeaks(page, TRIAL_KEY).length === 0, keyLeaks(page, TRIAL_KEY));
+  check(
+    "trial: the handed-over key is kept in this tab, so a reload stays signed in",
+    stored(page).length === 1 && stored(page)[0][1] === TRIAL_KEY,
+  );
+  check("trial: [b] the handed-over key is nowhere in the page, cookies or localStorage", keyLeaks(page, TRIAL_KEY, { sessionStorageAllowed: true }).length === 0, keyLeaks(page, TRIAL_KEY, { sessionStorageAllowed: true }));
 }
 
 async function keepButton() {
@@ -287,7 +291,7 @@ async function keepButton() {
     call && call.url === "http://localhost:8001/#keep=" + encodeURIComponent(TRIAL_KEY) && call.target === "_blank" && /noopener/.test(call.features) && /noreferrer/.test(call.features),
     call,
   );
-  check("keep: [b] the key is still nowhere in the page", keyLeaks(page, TRIAL_KEY).length === 0, keyLeaks(page, TRIAL_KEY));
+  check("keep: [b] the key is still nowhere in the page", keyLeaks(page, TRIAL_KEY, { sessionStorageAllowed: true }).length === 0, keyLeaks(page, TRIAL_KEY, { sessionStorageAllowed: true }));
 
   const standard = boot();
   standard.reply({ status: 200, body: { sites: [] } });
@@ -353,9 +357,9 @@ async function signInListCopyDelete() {
     "signed in: list shown, sign-in hidden, focus on the list heading",
     !$("sites").hidden && $("signin").hidden && document.activeElement === $("sites-title"),
   );
-  const leaks = keyLeaks(page, KEY);
+  const leaks = keyLeaks(page, KEY, { sessionStorageAllowed: true });
   check(
-    "[b] after sign-in the key is in no element's text, attribute or value, nor the title, storage or cookies",
+    "[b] after sign-in the key is in no element's text, attribute or value, nor the title, cookies or localStorage",
     leaks.length === 0,
     "key found in: " + leaks.join(", "),
   );
@@ -477,7 +481,7 @@ async function signInListCopyDelete() {
     "sign out: list hidden, 'Signed out.', focus on the input, Refresh sends nothing",
     $("sites").hidden && $("status").textContent === "Signed out." && document.activeElement === $("api-key") && page.calls.length === count,
   );
-  const leaksAfter = keyLeaks(page, KEY);
+  const leaksAfter = keyLeaks(page, KEY, { sessionStorageAllowed: true });
   check("[b] the key is nowhere on the page after copy, delete and sign-out", leaksAfter.length === 0, "key found in: " + leaksAfter.join(", "));
 }
 
@@ -631,7 +635,7 @@ async function publishAndUpdateFromFolders() {
     check("update success says the new version and focuses the heading", $("status").textContent === "Updated dddddddddddddddd to version 2." && document.activeElement === $("sites-title"));
   }
 
-  const leaks = keyLeaks(page, KEY);
+  const leaks = keyLeaks(page, KEY, { sessionStorageAllowed: true });
   check("[b] the key is nowhere on the page after publishing and updating", leaks.length === 0, "key found in: " + leaks.join(", "));
 }
 
@@ -772,16 +776,28 @@ async function trialCountdown() {
 const stored = (page) => [...page.sessionStorage.items];
 const signedIn = (page) => !page.$("sites").hidden && page.$("signin").hidden;
 
-async function rememberIsOptIn() {
+async function rememberIsTheDefault() {
   const page = boot();
   const { $ } = page;
-  check("remember: the box starts unticked", $("remember").checked === false);
+  check("remember: the box starts ticked", $("remember").checked === true);
   page.reply({ status: 200, body: { sites: SITES } });
   await page.signIn(KEY);
+  const items = stored(page);
   check(
-    "remember: sign-in without the box leaves sessionStorage and localStorage empty",
-    signedIn(page) && page.sessionStorage.items.size === 0 && page.localStorage.items.size === 0,
-    { session: stored(page), local: [...page.localStorage.items] },
+    "remember: by default sign-in keeps the key in sessionStorage under one name, never in localStorage",
+    signedIn(page) && items.length === 1 && items[0][1] === KEY && page.localStorage.items.size === 0,
+    { session: items, local: [...page.localStorage.items] },
+  );
+
+  // Unticked before signing in (a shared computer): nothing is stored at all.
+  const shared = boot();
+  await shared.setRemember(false);
+  shared.reply({ status: 200, body: { sites: SITES } });
+  await shared.signIn(KEY);
+  check(
+    "remember: with the box unticked sign-in leaves sessionStorage and localStorage empty",
+    signedIn(shared) && shared.sessionStorage.items.size === 0 && shared.localStorage.items.size === 0,
+    { session: stored(shared), local: [...shared.localStorage.items] },
   );
 }
 
@@ -924,7 +940,7 @@ const SCENARIOS = [
   ["trial: bad fragment", trialBadFragment],
   ["keep: dashboard button", keepButton],
   ["trial: typed key, then expired", trialKeyTypedAndExpired],
-  ["remember: opt-in", rememberIsOptIn],
+  ["remember: on by default", rememberIsTheDefault],
   ["remember: across a reload", rememberAcrossAReload],
   ["remember: revoked key", rememberedKeyRevoked],
   ["remember: untick", rememberUntick],

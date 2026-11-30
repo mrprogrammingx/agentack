@@ -402,10 +402,10 @@ origin serves untrusted, agent-written pages and must never see a key. On the AP
 the threat that matters is XSS, so:
 
 - your key is kept in this tab's memory (one JavaScript variable), never in localStorage,
-  cookies, the URL or the page. By default it is gone on reload. If you tick "Keep this key
-  in this tab until I close it", it is also kept in this tab's `sessionStorage` under one
-  name, so a reload signs you back in; it is removed when the tab closes, on sign-out, on
-  any 401 and when you untick the box. Any script running on the API origin could read it
+  cookies, the URL or the page. While "Keep this key in this tab until I close it" is ticked
+  (the default), it is also kept in this tab's `sessionStorage` under one name, so a reload
+  signs you back in; it is removed when the tab closes, on sign-out, on any 401 and when you
+  untick the box. Unticked (for a shared computer), the key is gone on reload. Any script running on the API origin could read it
   there, so the protection is the next two points: a strict CSP and no HTML-injection sinks.
   If the browser refuses storage, the box simply has no effect;
 - the page ships no inline script, inline style or inline event handler, under a strict
@@ -556,8 +556,8 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 123 checks of
-sign-in, listing, copy, delete, publish, update, the opt-in key memory and trial keys (the
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 125 checks of
+sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:
 `node tests/js/dashboard_logic.mjs app/ui/dashboard.js`.

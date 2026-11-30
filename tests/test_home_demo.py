@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import replace
+from html import escape
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,7 +14,8 @@ from helpers import offsite_references, parse_page
 
 from app import config, trial_rules
 from app.api.main import create_app as create_api
-from app.ui.pages import DEMO_SLUG, ProductFacts, TrialInfo, api_home, connect_page
+from app.ui import UI_CSS_BYTES
+from app.ui.pages import DEMO_ASKS, DEMO_ORDER, DEMO_SLUG, ProductFacts, TrialInfo, api_home, connect_page
 
 MCP = "https://mcp.example.com/mcp"
 API = "http://localhost:8000"
@@ -57,14 +59,49 @@ def test_the_demo_is_hidden_from_screen_readers_with_a_visible_caption():
     demo = re.search(r'<figure class="demo">.*?</figure>', section, re.S).group(0)
     assert '<div class="demo-chat" aria-hidden="true">' in demo
     caption = re.search(r"<figcaption>(.*?)</figcaption>", demo, re.S).group(1)
-    assert caption.startswith("Example: you ask for a running-club page")
+    assert caption.startswith("Examples: you ask for a personal website, a portfolio from your CV")
     assert 'aria-hidden' not in caption
     # The example link is text, never a link, and uses the README's example slug.
     chat = demo.split("<figcaption>")[0]
     assert "<a " not in chat
     assert f'<span class="demo-url">localhost:8001/s/{DEMO_SLUG}/</span>' in chat
     assert "create_website" in chat and "Publishing with AgenTack…" in chat
-    assert '<span class="demo-line">Make a one-page site for my</span>' in chat
+    assert '<span class="demo-v demo-v1"><span class="demo-line">Make a personal website</span>' in chat
+
+
+def test_the_demo_plays_three_requests_and_each_names_agentack():
+    chat = _section(_home()).split("<figcaption>")[0]
+    assert len(DEMO_ASKS) == 3
+    for n, (lines, title, button) in enumerate(DEMO_ASKS, 1):
+        # Named on purpose: with a plain "publish it", Claude uses its own Artifacts instead.
+        assert lines[-1] == "and publish it with AgenTack."
+        # Three short lines: the typing animation has three, and they must fit a 320 px phone.
+        assert len(lines) == 3 and all(len(line) <= 30 for line in lines), lines
+        ask = "".join(f'<span class="demo-line">{escape(line)}</span>' for line in lines)
+        assert f'<span class="demo-v demo-v{n}">{ask}</span>' in chat
+        assert f'<span class="demo-v demo-v{n}">{escape(title)}</span>' in chat
+        assert f'<span class="demo-v demo-v{n}">{escape(button)}</span>' in chat
+    # The request, the card's title and its button each swap in one grid cell.
+    assert chat.count(" demo-swap") == 3
+
+
+def test_the_personal_site_comes_back_between_the_others():
+    # 1 2 1 3: the personal site every other round, twice as often as each of the others.
+    assert DEMO_ORDER == (1, 2, 1, 3)
+    css = UI_CSS_BYTES.decode()
+    rounds = {1: [], 2: [], 3: []}
+    for n in rounds:
+        frames = re.search(r"@keyframes demo-show-%d \{(.*?)\n  \}" % n, css, re.S).group(1)
+        for stops, value in re.findall(r"([\d%, ]+)\{ visibility: (\w+); \}", frames):
+            for stop in stops.replace("%", "").split(","):
+                rounds[n].append((int(stop), value))
+    def shown(n: int, round_: int) -> bool:
+        at = round_ * 25
+        return max((stop, value) for stop, value in rounds[n] if stop <= at)[1] == "visible"
+    for round_, n in enumerate(DEMO_ORDER):
+        assert [shown(v, round_) for v in (1, 2, 3)] == [v == n for v in (1, 2, 3)], (round_, n)
+    # Still, without motion: only the first one.
+    assert ".demo-v2,\n.demo-v3 {\n  visibility: hidden;\n}" in css
 
 
 @pytest.mark.parametrize("kwargs", [{}, {"trial": False}, {"mcp": False}, {"trial": False, "mcp": False}])

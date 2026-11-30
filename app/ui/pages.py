@@ -1068,7 +1068,17 @@ def _ag_hero() -> str:
 CONNECT_PATH = "/connect"
 # The example site in the home page demo: the README's example slug, never a real site.
 DEMO_SLUG = "k3vq7m2xw4tpa5re"
-DEMO_ASK = ("Make a one-page site for my", "running club and publish it.")
+# The requests the home page demo plays, in this order, one per 7 s round, then again:
+# the personal site comes back between the others, so it shows twice as often. Each one
+# names AgenTack on purpose: with a plain "publish it", Claude uses its own Artifacts.
+# Three short lines each, so they fit a 320 px phone; then the preview card's title and
+# button. ui.css plays the order (demo-show-1/2/3); keep the two in step.
+DEMO_ASKS = (
+    (("Make a personal website", "from what you know about me", "and publish it with AgenTack."), "Hi, I'm Sam", "Get in touch"),
+    (("Turn my CV into", "a portfolio site", "and publish it with AgenTack."), "Portfolio", "Download CV"),
+    (("Make a page for", "my birthday party", "and publish it with AgenTack."), "Birthday party", "RSVP"),
+)
+DEMO_ORDER = (1, 2, 1, 3)
 
 
 def _client_buttons(logos: dict[str, str]) -> str:
@@ -1135,14 +1145,23 @@ def _start_choice(facts: ProductFacts, logos: dict[str, str]) -> str:
 
 def _demo(sites: str) -> str:
     """A chat that asks for a site and gets its live link: HTML and CSS only (ui.css plays
-    it, about 7 s a loop). Hidden from screen readers; the caption says it in words. With
-    reduced motion it is the finished last frame, still."""
+    it, 7 s a round, a different request each round in DEMO_ORDER). Hidden from screen
+    readers; the caption says it in words. With reduced motion it is the first request's
+    finished last frame, still."""
     host = escape(sites.split("://", 1)[-1])
-    lines = "".join(f'<span class="demo-line">{escape(line)}</span>' for line in DEMO_ASK)
+
+    def swap(parts: list[str], tag: str = "span") -> str:
+        # All variants share one grid cell; ui.css shows one at a time (the first one alone
+        # with reduced motion), so the box never jumps in size.
+        return "".join(f'<{tag} class="demo-v demo-v{n}">{part}</{tag}>' for n, part in enumerate(parts, 1))
+
+    asks = swap(["".join(f'<span class="demo-line">{escape(line)}</span>' for line in lines) for lines, _, _ in DEMO_ASKS])
+    titles = swap([escape(title) for _, title, _ in DEMO_ASKS])
+    buttons = swap([escape(button) for _, _, button in DEMO_ASKS])
     return (
         '<figure class="demo">\n'
         '<div class="demo-chat" aria-hidden="true">\n'
-        f'<div class="demo-msg demo-you"><span class="demo-who">You</span><p class="demo-bubble">{lines}</p></div>\n'
+        f'<div class="demo-msg demo-you"><span class="demo-who">You</span><p class="demo-bubble demo-swap">{asks}</p></div>\n'
         '<div class="demo-msg demo-agent"><span class="demo-who">Your agent</span>\n'
         '<div class="demo-bubble">\n'
         '<p class="demo-reply">Publishing with AgenTack…</p>\n'
@@ -1152,13 +1171,14 @@ def _demo(sites: str) -> str:
         "</div>\n"
         '<div class="demo-preview">\n'
         '<span class="demo-preview-bar"></span>\n'
-        '<p class="demo-preview-title">Running club</p>\n'
+        f'<p class="demo-preview-title demo-swap">{titles}</p>\n'
         '<span class="demo-preview-text"></span><span class="demo-preview-text demo-short"></span>\n'
-        '<span class="demo-preview-btn">Join a run</span>\n'
+        f'<span class="demo-preview-btn demo-swap">{buttons}</span>\n'
         "</div>\n"
         "</div>\n"
-        "<figcaption>Example: you ask for a running-club page, your agent publishes it with the "
-        "<code>create_website</code> tool, and the reply is its live link.</figcaption>\n"
+        "<figcaption>Examples: you ask for a personal website, a portfolio from your CV or a "
+        "birthday party page, your agent publishes it with the <code>create_website</code> tool, "
+        "and the reply is its live link.</figcaption>\n"
         "</figure>\n"
     )
 

@@ -1,5 +1,6 @@
-"""The home page's "Works today with your agent" section: the chat demo, the connect
-buttons, the "Try it in your browser" popup, and the /connect page for people."""
+"""The home page's first screen (the "Works today with your agent" hero: the chat demo, the
+connect buttons and the "Try it in your browser" popup), its "Coming soon" section, and the
+/connect page for people."""
 
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ from app.ui.pages import DEMO_ASKS, DEMO_ORDER, DEMO_SLUG, ProductFacts, TrialIn
 MCP = "https://mcp.example.com/mcp"
 API = "http://localhost:8000"
 SITES = "http://localhost:8001"
+HEADLINE = '<h1 id="ag-title">Ask your agent for a site. Get a live link back.</h1>'
+FORM_TAGS = {"input", "textarea", "select", "button", "form", "label"}
 
 
 def _facts(trial: bool = True, mcp: bool = True, keep: bool = True) -> ProductFacts:
@@ -31,7 +34,18 @@ def _facts(trial: bool = True, mcp: bool = True, keep: bool = True) -> ProductFa
 
 
 def _section(page: str) -> str:
-    return re.search(r'<section class="section demo-band".*?</section>\n', page, re.S).group(0)
+    """The hero: from its <section> to the end of the demo that closes it."""
+    return re.search(r'<section class="ag-hero".*?</figure>\n</section>\n', page, re.S).group(0)
+
+
+def _soon(page: str) -> str:
+    return re.search(r'<section class="section soon-band".*?</section>\n', page, re.S).group(0)
+
+
+def _main(section: str) -> str:
+    """The hero's left column, without the popup."""
+    main = section.split('<div class="hero-main">', 1)[1].split('<figure class="demo">', 1)[0]
+    return main.split('<div id="start-choice"', 1)[0]
 
 
 def _home(**kwargs) -> str:
@@ -44,14 +58,170 @@ def mcp_api(settings: config.Settings) -> Iterator[TestClient]:
         yield client
 
 
-def test_the_section_sits_right_under_the_hero():
-    page = _home()
-    assert page.index("</section>", page.index('class="ag-hero"')) < page.index("demo-band") < page.index('class="how"')
-    section = _section(page)
-    assert '<p class="eyebrow">Works today with your agent</p>' in section
-    assert '<h2 id="demo-title">Ask your agent for a site. Get a live link back.</h2>' in section
-    assert "Your agent writes the page, AgenTack puts it online, and you get the link. " in section
+# The hero -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"trial": False}, {"mcp": False}, {"trial": False, "mcp": False}])
+def test_the_hero_has_the_new_headline_and_the_only_h1(kwargs):
+    page = _home(**kwargs)
+    hero = _section(page)
+    assert page.count("<h1") == 1 and HEADLINE in hero
+    assert '<p class="eyebrow">Works today with your agent</p>' in hero
+    assert '<p class="ag-sub">Your agent writes the page, AgenTack puts it online, and you get the link.</p>' in hero
+    # Nothing that doesn't work yet: no textarea, no disabled controls, no old builder copy.
+    tags = parse_page(hero).tags
+    assert not [t for t, _ in tags if t in {"textarea", "input", "form"}]
+    assert not [a for t, a in tags if "disabled" in a or a.get("aria-disabled") == "true"]
+    assert "Build something with your agent" not in page and "ag-box" not in page
+    # The hero is the first section and the demo is its right column.
+    assert page.index('class="ag-hero"') < page.index('class="how"')
+    assert '<figure class="demo">' in hero
+
+
+def test_on_a_phone_the_buttons_come_before_the_demo():
+    hero = _section(_home())
+    order = [hero.index(x) for x in ("<h1", 'class="ag-sub"', 'class="hero-cta"', 'class="demo-fact"',
+                                      "Other MCP clients", '<figure class="demo">')]
+    assert order == sorted(order)
+
+
+def test_the_hero_buttons_with_everything_on():
+    main = _main(_section(_home()))
+    cta = re.search(r'<div class="hero-cta">\n(.*?)</div>', main, re.S).group(1)
+    assert cta.startswith('<a class="ag-pill ag-pill-navy hero-btn" href="/connect#claude">')
+    assert "Add to Claude</a>" in cta
+    assert ('<button type="button" class="ag-pill ag-pill-outline hero-btn" popovertarget="start-choice">'
+            "Try it in your browser</button>") in cta
+    assert ('<p class="demo-fact">No sign-up needed: guest sites stay online for 1 hour, up to 3 sites. '
+            "Add your email to keep them, still free.</p>") in main
+    assert '<p class="demo-fallback"><a href="/login">Upload your files</a></p>' in main
+    assert ('<p class="hero-more"><a class="client-more" href="/agents/docs#mcp">Other MCP clients '
+            '<span aria-hidden="true">→</span></a></p>') in main
+    assert "ChatGPT" not in main and "official" not in main.lower() and "partner" not in main.lower()
+
+
+def test_the_claude_logo_shows_only_when_its_file_is_there():
+    from app.ui.pages import _ag_hero
+
+    without = _ag_hero(_facts(), logos={})
+    assert '<a class="ag-pill ag-pill-navy hero-btn" href="/connect#claude">Add to Claude</a>' in without
+    with_logo = _ag_hero(_facts(), logos={"claude": "/clients/claude.svg"})
+    assert ('<a class="ag-pill ag-pill-navy hero-btn" href="/connect#claude"><img src="/clients/claude.svg" '
+            'alt="" width="20" height="20">Add to Claude</a>') in with_logo
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"trial": False}, {"mcp": False}, {"trial": False, "mcp": False}])
+def test_no_script_no_style_and_nothing_offsite(kwargs):
+    page = _home(**kwargs)
+    # The only <script> tags are JSON-LD data blocks, which browsers never run.
+    scripts = [a for t, a in parse_page(page).tags if t == "script"]
+    assert scripts and all(a == {"type": "application/ld+json"} for a in scripts)
+    assert " style=" not in page and "<style" not in page
+    assert offsite_references(page) == []
+    for part in (_section(page), _soon(page)):
+        for tag, attrs in parse_page(part).tags:
+            for name in ("href", "src"):
+                if name in attrs:
+                    assert attrs[name].startswith("/"), (tag, attrs)
     assert page.count("<h1") == 1
+
+
+def test_the_popup_opens_and_closes_without_script():
+    section = _section(_home())
+    tags = parse_page(section).tags
+    openers = [a for t, a in tags if t == "button" and a.get("popovertarget") and "popovertargetaction" not in a]
+    assert [a["popovertarget"] for a in openers] == ["start-choice"]
+    popups = [a for t, a in tags if a.get("id") == "start-choice"]
+    assert len(popups) == 1 and "popover" in popups[0] and popups[0]["aria-labelledby"] == "start-choice-title"
+    close = [a for t, a in tags if a.get("popovertargetaction") == "hide"]
+    assert close == [{"type": "button", "class": "start-close", "popovertarget": "start-choice",
+                      "popovertargetaction": "hide", "aria-label": "Close"}]
+    assert '<h3 id="start-choice-title">How do you want to start?</h3>' in section
+    assert "Both are free to try. Pick the one that fits." in section
+    assert "<h4>I have my website files</h4>" in section and "<h4>I want my agent to build it</h4>" in section
+    assert "Pick a folder with an <code>index.html</code>. No sign-up needed: guest sites stay online for 1 hour, up to 3 sites. Add your email to keep them, still free.</p>" in section
+    # Never "free for 1 hour": the hour is the guest sites', and keeping them is free too.
+    assert "free for" not in section
+    assert '<a class="button" href="/login">Upload my files</a>' in section
+    # The popup's agent card repeats the connect buttons: two "Add to Claude" in the hero.
+    assert section.count('href="/connect#claude"') == 2
+
+
+def test_without_keep_the_fact_line_stops_at_the_limits():
+    section = _section(_home(keep=False))
+    assert '<p class="demo-fact">No sign-up needed: guest sites stay online for 1 hour, up to 3 sites.</p>' in section
+    assert "keep them" not in section
+
+
+def test_without_an_mcp_url_there_is_no_add_to_claude_and_no_agent_card():
+    page = _home(mcp=False)
+    section = _section(page)
+    assert "/connect" not in page and "Add to Claude" not in page and "Other MCP clients" not in page
+    assert "I want my agent to build it" not in section
+    # "Try it in your browser" is the main button then, and the popup keeps its first card.
+    assert ('<div class="hero-cta">\n<button type="button" class="ag-pill ag-pill-navy hero-btn" '
+            'popovertarget="start-choice">Try it in your browser</button>\n</div>') in section
+    assert "I have my website files" in section
+
+
+def test_without_free_keys_it_is_get_a_key_and_no_popup():
+    section = _section(_home(trial=False))
+    assert ('<a class="ag-pill ag-pill-outline hero-btn" href="/login">Get a key</a>') in section
+    assert "popover" not in section and "guest sites" not in section and "I have my website files" not in section
+    assert "Try it in your browser" not in section and "demo-fallback" not in section
+    assert 'href="/connect#claude"' in section  # Add to Claude stays
+
+
+def test_with_neither_it_is_only_get_a_key():
+    main = _main(_section(_home(trial=False, mcp=False)))
+    cta = re.search(r'<div class="hero-cta">\n(.*?)</div>', main, re.S).group(1)
+    assert cta == '<a class="ag-pill ag-pill-navy hero-btn" href="/login">Get a key</a>\n'
+    assert "demo-fact" not in main and "Other MCP clients" not in main
+
+
+# Coming soon ----------------------------------------------------------------------------
+
+
+def test_coming_soon_sits_after_how_it_works_and_before_the_faq():
+    page = _home()
+    soon = _soon(page)
+    assert page.index('class="how"') < page.index('class="section ag-example"') < page.index("soon-band") < page.index('id="faq"')
+    # Right above the FAQ: nothing in between.
+    assert page[page.index(soon) + len(soon):].startswith('<section id="faq"')
+    assert '<p class="soon-badge">Coming soon</p>' in soon
+    assert '<h2 id="soon-title">No agent needed</h2>' in soon
+    assert ("<p>Describe your site to AgenTack directly and it builds and publishes it. "
+            "Today, use your own agent.</p>") in soon
+    assert ('<a class="soon-link" href="/connect#claude">Add to Claude <span aria-hidden="true">→</span></a>'
+            in soon)
+
+
+def test_coming_soon_picture_is_hidden_and_has_nothing_to_press():
+    soon = _soon(_home())
+    tags = parse_page(soon).tags
+    assert not [t for t, _ in tags if t in FORM_TAGS]
+    box = re.search(r'<div class="soon-box" aria-hidden="true">(.*?)</div>', soon, re.S).group(1)
+    assert "<a " not in box and "tabindex" not in box
+    assert '<p class="soon-quote">“A page for my bakery with the menu and opening hours”</p>' in box
+    assert '<span class="soon-label">Preview only</span>' in box
+    # The section's own text says it all without the picture.
+    assert soon.index("No agent needed") < soon.index('class="soon-box"')
+
+
+def test_coming_soon_without_an_mcp_url_links_to_login():
+    soon = _soon(_home(mcp=False))
+    assert '<a class="soon-link" href="/login">Get a key <span aria-hidden="true">→</span></a>' in soon
+    assert "/connect" not in soon
+
+
+def test_the_old_builder_box_css_is_gone():
+    css = UI_CSS_BYTES.decode()
+    for selector in (".ag-box", ".ag-soon", ".ag-controls", ".ag-icon-btn", ".ag-mode", ".ag-send", ".ag-note",
+                     ".demo-band", ".demo-start"):
+        assert selector not in css, selector
+
+
+# The chat demo --------------------------------------------------------------------------
 
 
 def test_the_demo_is_hidden_from_screen_readers_with_a_visible_caption():
@@ -104,81 +274,6 @@ def test_the_personal_site_comes_back_between_the_others():
     assert ".demo-v2,\n.demo-v3 {\n  visibility: hidden;\n}" in css
 
 
-@pytest.mark.parametrize("kwargs", [{}, {"trial": False}, {"mcp": False}, {"trial": False, "mcp": False}])
-def test_no_script_no_style_and_nothing_offsite(kwargs):
-    page = _home(**kwargs)
-    section = _section(page)
-    assert "<script" not in section and " style=" not in section and "<style" not in section
-    assert offsite_references(page) == []
-    for tag, attrs in parse_page(section).tags:
-        for name in ("href", "src"):
-            if name in attrs:
-                assert attrs[name].startswith("/"), (tag, attrs)
-    assert page.count("<h1") == 1
-
-
-def test_connect_buttons_lead_to_connect_and_the_docs():
-    section = _section(_home())
-    actions = section.split('<div class="demo-actions">')[1]
-    assert actions.startswith('\n<div class="clients">\n<a class="client-btn" href="/connect#claude">')
-    assert "Add to Claude</a>" in actions
-    assert '<a class="client-more" href="/agents/docs#mcp">Other MCP clients <span aria-hidden="true">→</span></a>' in actions
-    assert "ChatGPT" not in section and "official" not in section.lower() and "partner" not in section.lower()
-
-
-def test_the_claude_logo_shows_only_when_its_file_is_there():
-    from app.ui.pages import _demo_section
-
-    without = _demo_section(_facts(), logos={})
-    assert '<a class="client-btn" href="/connect#claude">Add to Claude</a>' in without
-    with_logo = _demo_section(_facts(), logos={"claude": "/clients/claude.svg"})
-    assert '<img src="/clients/claude.svg" alt="" width="20" height="20">Add to Claude</a>' in with_logo
-
-
-def test_the_popup_opens_and_closes_without_script():
-    section = _section(_home())
-    tags = parse_page(section).tags
-    openers = [a for t, a in tags if t == "button" and a.get("popovertarget") and "popovertargetaction" not in a]
-    assert [a["popovertarget"] for a in openers] == ["start-choice"]
-    popups = [a for t, a in tags if a.get("id") == "start-choice"]
-    assert len(popups) == 1 and "popover" in popups[0] and popups[0]["aria-labelledby"] == "start-choice-title"
-    close = [a for t, a in tags if a.get("popovertargetaction") == "hide"]
-    assert close == [{"type": "button", "class": "start-close", "popovertarget": "start-choice",
-                      "popovertargetaction": "hide", "aria-label": "Close"}]
-    assert '<h3 id="start-choice-title">How do you want to start?</h3>' in section
-    assert "Both are free to try. Pick the one that fits." in section
-    assert "<h4>I have my website files</h4>" in section and "<h4>I want my agent to build it</h4>" in section
-    assert "Pick a folder with an <code>index.html</code>. No sign-up needed: guest sites stay online for 1 hour, up to 3 sites. Add your email to keep them, still free.</p>" in section
-    # Never "free for 1 hour": the hour is the guest sites', and keeping them is free too.
-    assert "free for" not in section
-    assert '<a class="button" href="/login">Upload my files</a>' in section
-    # The fallback link for browsers without popover, and the facts under the button.
-    assert '<p class="demo-fallback"><a href="/login">Upload your files</a></p>' in section
-    assert ('<p class="demo-fact">No sign-up needed: guest sites stay online for 1 hour, up to 3 sites. '
-            "Add your email to keep them, still free.</p>") in section
-    # Card 2 repeats the connect buttons: two "Add to Claude" in the section.
-    assert section.count('href="/connect#claude"') == 2
-
-
-def test_without_keep_the_fact_line_stops_at_the_limits():
-    section = _section(_home(keep=False))
-    assert '<p class="demo-fact">No sign-up needed: guest sites stay online for 1 hour, up to 3 sites.</p>' in section
-    assert "keep them" not in section
-
-
-def test_without_an_mcp_url_there_are_no_connect_buttons_and_no_card_two():
-    section = _section(_home(mcp=False))
-    assert "/connect" not in section and "client-btn" not in section and "Other MCP clients" not in section
-    assert "I want my agent to build it" not in section
-    assert "I have my website files" in section and 'popovertarget="start-choice"' in section
-
-
-def test_without_free_keys_it_is_get_a_key_and_no_popup():
-    section = _section(_home(trial=False))
-    assert '<a class="ag-pill ag-pill-outline" href="/login">Get a key</a>' in section
-    assert "popover" not in section and "guest sites" not in section and "I have my website files" not in section
-    assert "Try it in your browser" not in section
-    assert 'href="/connect#claude"' in section  # the connect buttons stay
 
 
 # /connect -------------------------------------------------------------------------------
@@ -243,7 +338,7 @@ def test_the_real_logo_shows_on_the_home_page_and_connect(mcp_api):
     assert CLIENT_LOGOS == {"claude": "/clients/claude.svg"}
     home = mcp_api.get("/").text
     assert home.count(CLAUDE_IMG) == 1  # no free keys in this app: no popup
-    assert _home().count(CLAUDE_IMG) == 2  # free keys on: the section and the popup's second card
+    assert _home().count(CLAUDE_IMG) == 2  # free keys on: the hero and the popup's second card
     assert offsite_references(home) == []
     connect = mcp_api.get("/connect").text
     assert ('<h2 id="claude-title" class="connect-app"><img src="/clients/claude.svg" alt="" width="28" '

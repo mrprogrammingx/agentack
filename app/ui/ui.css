@@ -1768,16 +1768,70 @@ td {
   background: #0f1e35;
 }
 
+/* The first screen: headline and ways to start, then the chat demo; side by side from
+   56rem. On a phone the buttons come before the demo, so they show without scrolling. */
 .ag-hero {
   position: relative;
   isolation: isolate;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  gap: clamp(2rem, 5vw, 3.5rem);
   align-items: center;
   margin: 0 calc(-1 * var(--gutter)) clamp(2.5rem, 6vw, 4rem);
-  padding: clamp(3rem, 9vw, 6.5rem) var(--gutter) clamp(3rem, 8vw, 5rem);
+  padding: clamp(1.25rem, 6vw, 5rem) var(--gutter) clamp(2.5rem, 7vw, 4.5rem);
   overflow-x: clip;
-  text-align: center;
+}
+
+@media (min-width: 56rem) {
+  .ag-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  }
+}
+
+.hero-main {
+  min-width: 0;
+}
+
+.hero-main .eyebrow {
+  margin-bottom: 0.6rem;
+  color: var(--ag-teal-ink);
+}
+
+.hero-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.hero-cta .hero-btn {
+  gap: 0.55rem;
+  min-height: 3rem;
+  padding: 0.55rem 1.35rem;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.hero-cta .hero-btn img {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.hero-cta .ag-pill-outline {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.hero-cta .ag-pill-outline:hover {
+  border-color: var(--ag-navy);
+  background: #ffffff;
+  color: var(--ag-navy);
+}
+
+.hero-more {
+  margin: 0.75rem 0 0;
 }
 
 .ag-glow {
@@ -1796,10 +1850,10 @@ td {
 }
 
 .ag-hero h1 {
-  max-width: 20ch;
+  max-width: 18ch;
   margin: 0 0 1rem;
   color: var(--ag-navy);
-  font-size: clamp(2.1rem, 1.2rem + 4.4vw, 4.25rem);
+  font-size: clamp(2rem, 1.3rem + 3vw, 3.5rem);
   font-weight: 800;
   line-height: 1.05;
   letter-spacing: -0.03em;
@@ -1807,116 +1861,9 @@ td {
 
 .ag-sub {
   max-width: 36rem;
-  margin: 0 0 2.25rem;
+  margin: 0 0 1.75rem;
   color: var(--ag-muted);
   font-size: clamp(1.0625rem, 1rem + 0.5vw, 1.3rem);
-}
-
-.ag-box {
-  position: relative;
-  width: 100%;
-  max-width: 46rem;
-  padding: 1rem 1rem 0.75rem;
-  border: 1px solid #e1eaec;
-  border-radius: 24px;
-  background: #ffffff;
-  box-shadow: 0 2px 6px rgba(27, 47, 78, 0.06), 0 24px 60px -24px rgba(27, 47, 78, 0.35);
-  text-align: left;
-  cursor: not-allowed;
-}
-
-.ag-soon {
-  position: absolute;
-  top: -0.8rem;
-  right: 1.25rem;
-  padding: 0.2rem 0.7rem;
-  border-radius: 999px;
-  background: var(--ag-teal-ink);
-  color: #ffffff;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.ag-box textarea {
-  display: block;
-  width: 100%;
-  min-height: 4.5rem;
-  padding: 0.25rem 0.25rem;
-  border: 0;
-  background: transparent;
-  color: var(--ag-navy);
-  font: inherit;
-  font-size: 1.0625rem;
-  resize: none;
-  cursor: not-allowed;
-}
-
-.ag-box textarea::placeholder {
-  color: #5d6b7e;
-  opacity: 1;
-}
-
-.ag-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-}
-
-.ag-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.ag-box button,
-.ag-box button:disabled {
-  min-height: 2.25rem;
-  padding: 0;
-  border: 1px solid #d9e4e6;
-  background: #ffffff;
-  color: var(--ag-navy);
-  box-shadow: none;
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.ag-box .ag-icon-btn {
-  width: 2.25rem;
-  border-radius: 999px;
-}
-
-.ag-box .ag-mode {
-  padding: 0 0.85rem;
-  border-radius: 999px;
-  font-size: 0.9375rem;
-  font-weight: 500;
-}
-
-.ag-box .ag-send {
-  width: 2.25rem;
-  border-color: var(--ag-navy);
-  border-radius: 999px;
-  background: var(--ag-navy);
-  color: #ffffff;
-}
-
-.ag-box .icon {
-  width: 1.1rem;
-  height: 1.1rem;
-}
-
-.ag-note {
-  max-width: 46rem;
-  margin: 1.25rem 0 0;
-  color: var(--ag-muted);
-  font-size: 0.9375rem;
-}
-
-.ag-note a {
-  color: var(--ag-teal-ink);
-  font-weight: 600;
 }
 
 .ag-home .how,
@@ -2078,58 +2025,10 @@ td {
   }
 }
 
-/* Home page: "Works today with your agent". A white card under the hero: the copy and the
-   ways to start beside a small chat that asks for a site and gets its live link. The chat
-   is HTML + CSS only and changes only opacity and transform, so nothing moves around it.
-   Its base styles are the finished last frame: the loop is added only for people who allow
-   motion. */
-.ag-home .demo-band {
-  display: grid;
-  grid-template-areas: "copy" "demo" "actions";
-  gap: 1.5rem;
-  max-width: 72rem;
-  padding: clamp(1.25rem, 4vw, 2.5rem);
-  border: 1px solid #e1eaec;
-  border-radius: 24px;
-  background: #ffffff;
-  box-shadow: 0 2px 6px rgba(27, 47, 78, 0.06), 0 24px 60px -32px rgba(27, 47, 78, 0.3);
-}
-
-@media (min-width: 56rem) {
-  .ag-home .demo-band {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    grid-template-areas: "copy demo" "actions demo";
-    grid-template-rows: auto 1fr;
-    column-gap: clamp(2rem, 4vw, 3.5rem);
-  }
-}
-
-.demo-copy {
-  grid-area: copy;
-}
-
-.demo-copy h2 {
-  margin: 0 0 0.75rem;
-  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.1rem);
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
-
-.demo-copy .eyebrow {
-  color: var(--ag-teal-ink);
-}
-
-.demo-lead {
-  margin: 0;
-  color: var(--ag-muted);
-  font-size: 1.0625rem;
-}
-
-.demo-actions {
-  grid-area: actions;
-  align-self: start;
-}
-
+/* Home page hero pieces: the connect buttons (also in the popup) and the facts line. The
+   chat demo below is HTML + CSS only and changes only opacity and transform, so nothing
+   moves around it. Its base styles are the first request's finished frame: the loop is
+   added only for people who allow motion. */
 .clients {
   display: flex;
   flex-wrap: wrap;
@@ -2169,35 +2068,6 @@ td {
   font-weight: 600;
 }
 
-.demo-start {
-  margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--border);
-}
-
-.clients + .demo-start {
-  margin-top: 1.5rem;
-}
-
-.demo-actions > .demo-start:first-child {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.demo-start .ag-pill {
-  font: inherit;
-  font-weight: 600;
-  box-shadow: none;
-  cursor: pointer;
-}
-
-.demo-start .ag-pill-outline:hover {
-  border-color: var(--ag-navy);
-  background: #f4f8f8;
-  color: var(--ag-navy);
-}
-
 .demo-fact {
   margin: 0.6rem 0 0;
   color: var(--ag-muted);
@@ -2217,8 +2087,6 @@ td {
 
 /* The chat. */
 .demo {
-  grid-area: demo;
-  align-self: center;
   margin: 0;
   min-width: 0;
 }
@@ -2551,4 +2419,80 @@ td {
   color: var(--ag-muted);
   font-size: 0.9375rem;
   text-align: center;
+}
+
+/* Home page: "Coming soon", above the FAQ. The box beside the text is only a picture
+   (aria-hidden, nothing focusable): a dashed outline around an example request. */
+.ag-home .soon-band {
+  display: grid;
+  gap: 1.5rem;
+  align-items: center;
+  max-width: 72rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: #ffffff;
+}
+
+@media (min-width: 48rem) {
+  .ag-home .soon-band {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: clamp(2rem, 4vw, 3.5rem);
+  }
+}
+
+.soon-copy h2 {
+  margin: 0.6rem 0 0.5rem;
+}
+
+.soon-copy p {
+  margin: 0;
+  color: var(--ag-muted);
+}
+
+.soon-copy p + p {
+  margin-top: 0.85rem;
+}
+
+.soon-copy .soon-badge {
+  display: inline-block;
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  background: var(--ag-teal-ink);
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.soon-link {
+  color: var(--ag-teal-ink);
+  font-weight: 600;
+}
+
+.soon-box {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  min-height: 7.5rem;
+  padding: 1.1rem 1.25rem;
+  border: 2px dashed #b9c8cb;
+  border-radius: 18px;
+  background: #f7fafa;
+}
+
+.soon-quote {
+  margin: 0;
+  color: #5d6b7e;
+  font-size: 1.0625rem;
+  font-style: italic;
+}
+
+.soon-label {
+  align-self: end;
+  padding: 0.1rem 0.55rem;
+  border: 1px solid #c9d6d8;
+  border-radius: 999px;
+  color: var(--ag-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
 }

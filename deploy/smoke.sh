@@ -7,8 +7,7 @@
 #   make smoke AGENTACK_API_BASE_URL=https://api.example.com \
 #              AGENTACK_SITES_BASE_URL=https://sites.example.com # another deployment
 #
-# URLs, each from the environment (`make` exports .env): the AGENTACK_* name, else its
-# pre-rename AGENTPAGES_* name, else the default.
+# URLs, each from the environment (`make` exports .env), else the default.
 #   AGENTACK_API_BASE_URL    default http://localhost:8000
 #   AGENTACK_SITES_BASE_URL  default http://localhost:8001
 #   AGENTACK_MCP_URL         optional: also check that the MCP endpoint answers
@@ -17,10 +16,10 @@
 # Nothing but the URLs and HTTP status codes is printed.
 set -uo pipefail
 
-# setting NAME DEFAULT: $AGENTACK_NAME, else $AGENTPAGES_NAME, else DEFAULT.
+# setting NAME DEFAULT: $AGENTACK_NAME, else DEFAULT.
 setting() {
-  local new="AGENTACK_$1" old="AGENTPAGES_$1"
-  local value="${!new:-${!old:-$2}}"
+  local name="AGENTACK_$1"
+  local value="${!name:-$2}"
   printf '%s' "${value%/}"
 }
 

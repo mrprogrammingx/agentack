@@ -91,13 +91,10 @@ env_file_value() {
 # resolve_url NAME DEFAULT: set RESOLVED (no trailing slash) and RESOLVED_FROM
 # (env, .env or default).
 resolve_url() {
-  # $1 is an AGENTACK_* name; its pre-rename AGENTPAGES_* name is read when it is unset.
-  local old=AGENTPAGES_${1#AGENTACK_}
-  local value=${!1:-${!old:-}}
+  local value=${!1:-}
   RESOLVED_FROM=env
   if [[ -z $value ]]; then
     value=$(env_file_value "$1")
-    [[ -n $value ]] || value=$(env_file_value "$old")
     RESOLVED_FROM=.env
   fi
   if [[ -z $value ]]; then

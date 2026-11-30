@@ -25,7 +25,7 @@ def _no_settings_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test starts from the defaults. `make test` exports the developer's .env, and a
     shell may hold settings too; a test that needs a setting sets it itself."""
     for name in list(os.environ):
-        if name.startswith(("AGENTACK_", "AGENTPAGES_")) or name in UNPREFIXED_SETTINGS:
+        if name.startswith("AGENTACK_") or name in UNPREFIXED_SETTINGS:
             monkeypatch.delenv(name)
     config.get_settings.cache_clear()
 

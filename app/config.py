@@ -79,15 +79,8 @@ class Settings:
     internal_port: int = 8002
 
 
-# Settings were called AGENTPAGES_* before the AgenTack rename. An AGENTACK_* name that is
-# unset or empty falls back to its old AGENTPAGES_* name, so an existing .env keeps working.
-_NEW_PREFIX, _OLD_PREFIX = "AGENTACK_", "AGENTPAGES_"
-
-
 def _env(name: str, default: str) -> str:
     value = os.environ.get(name, "")
-    if not value and name.startswith(_NEW_PREFIX):
-        value = os.environ.get(_OLD_PREFIX + name[len(_NEW_PREFIX):], "")
     return value if value else default
 
 

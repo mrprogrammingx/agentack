@@ -1,7 +1,8 @@
 // AgenTack dashboard. Served from the API origin; talks only to /v1/ on that origin.
-// The API key lives in one variable inside this closure, for this tab only; only when the
-// owner ticks the box is it also kept in this tab's sessionStorage, under one name, and it
-// is removed from there on sign-out, on any 401 and when the box is unticked. Every node is
+// The API key lives in one variable inside this closure, for this tab only. While the
+// "keep" box is ticked (the default) it is also kept in this tab's sessionStorage, under one
+// name, so a reload stays signed in; it is removed from there when the tab closes, on
+// sign-out, on any 401 and when the box is unticked. Every node is
 // built with createElement, textContent and setAttribute; text from the server is shown
 // with textContent only. A key handed over by the sites home page ("Try it free") arrives
 // in the URL fragment, which is never sent to a server; it is read once and wiped from the

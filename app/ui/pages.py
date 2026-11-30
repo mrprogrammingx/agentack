@@ -575,9 +575,9 @@ _SEEDLING = (
 
 
 def _guest_start(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool) -> str:
-    """The "Try as a guest" part of the sign-in card. The bot check runs on the sites home
-    page (the only origin that loads Turnstile); it makes the free key and hands it back
-    here in the URL fragment, so this origin never loads a third-party script."""
+    """The "Try as a guest" part of the sign-in card. The bot check runs on the sites
+    server's light /guest page (only that origin loads Turnstile); it makes the free key and
+    hands it back here in the URL fragment, so this origin never loads a third-party script."""
     keep = " Before it ends, you can keep your sites with your email." if keep_enabled else ""
     return (
         "<p>Publish your first site in a minute. No sign-up.</p>\n"
@@ -1122,4 +1122,102 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     return render_page(
         "Home", body, "link", analytics=analytics, footer=True, seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
+    ).encode("utf-8")
+
+
+# --- The guest hop: sites.agentack.site/guest ---------------------------------------------
+
+GUEST_PATH = "/guest"
+GUEST_SCRIPT = "/guest.js"
+
+# The AgenTack logo, drawn part by part so the page can move it while it waits: the A, the
+# swoosh sweeping up, the circuit traces lighting in turn, the T settling. CSS only; still
+# for people who ask for reduced motion.
+_GUEST_LOGO = """<svg class="mark" viewBox="0 0 1240 360" role="img" aria-label="AgenTack">
+<defs>
+<linearGradient id="g-swoosh" x1="38" y1="294" x2="340" y2="88" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#1B2F4E"/><stop offset="1" stop-color="#1FA2A6"/>
+</linearGradient>
+<clipPath id="g-t-right"><rect x="306" y="0" width="200" height="360"/></clipPath>
+</defs>
+<path class="m-a" d="M20 290 L140 40 L260 290 L212 290 L140 140 L68 290 Z" fill="#1B2F4E"/>
+<path class="m-swoosh" d="M30 296 C150 268 252 186 346 84 C282 214 196 282 124 296 Z" fill="url(#g-swoosh)"/>
+<g class="m-traces" fill="none" stroke="#7FE6EA" stroke-width="2.5" stroke-linecap="round">
+<path d="M92 280 L138 262 L150 250 L196 230"/><path d="M212 214 L250 186 L262 186 L292 150"/>
+<path d="M250 150 L268 139"/><path d="M286 160 L300 151"/>
+</g>
+<g class="m-dots" fill="#9BF3F6">
+<circle cx="92" cy="280" r="4.5"/><circle cx="196" cy="230" r="4.5"/><circle cx="212" cy="214" r="4"/><circle cx="292" cy="150" r="4.5"/>
+</g>
+<g class="m-t">
+<path d="M240 168 H394 L382 200 H331 V262 L306 332 L281 262 V200 H240 Z" fill="#1B2F4E"/>
+<path d="M240 168 H394 L382 200 H331 V262 L306 332 L281 262 V200 H240 Z" fill="#1FA2A6" clip-path="url(#g-t-right)"/>
+</g>
+<text x="440" y="290" font-family="Montserrat, Poppins, 'Helvetica Neue', Arial, sans-serif" font-size="176" font-weight="700" letter-spacing="-2"><tspan fill="#1B2F4E">Agen</tspan><tspan fill="#1FA2A6">Tack</tspan></text>
+</svg>"""
+
+_GUEST_STYLE = """
+:root { color-scheme: light; --navy: #1b2f4e; --teal-ink: #0d6e72; --muted: #4a5a70; --bg: #f4f8f8;
+  --danger: #b42318; --danger-bg: #fdeceb; --danger-border: #f2b8b2;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem;
+  background: radial-gradient(60% 50% at 50% 55%, rgba(127, 230, 234, 0.35), transparent 70%), var(--bg);
+  color: var(--navy); }
+main { width: min(28rem, 100%); text-align: center; }
+.mark { display: block; width: min(16rem, 80vw); height: auto; margin: 0 auto 1.75rem; overflow: visible; }
+.status { margin: 0; min-height: 1.6em; font-size: 1.125rem; font-weight: 600; }
+.hint { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.9375rem; }
+.error { margin: 1rem 0 0; padding: 0.75rem 1rem; border: 1px solid var(--danger-border); border-radius: 12px;
+  background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+button { margin-top: 1rem; padding: 0.7rem 1.5rem; border: 0; border-radius: 999px; background: var(--navy);
+  color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+button:hover { background: #0f1e35; }
+button:focus-visible { outline: 3px solid var(--teal-ink); outline-offset: 2px; }
+a { color: var(--teal-ink); font-weight: 600; }
+[hidden] { display: none !important; }
+.m-a, .m-swoosh, .m-traces path, .m-dots circle, .m-t { transform-box: fill-box; }
+.is-waiting .m-swoosh { transform-origin: 0% 100%; animation: sweep 1.8s ease-in-out infinite; }
+.is-waiting .m-traces path { stroke-dasharray: 120; animation: trace 1.8s ease-in-out infinite; }
+.is-waiting .m-traces path:nth-child(2) { animation-delay: 0.15s; }
+.is-waiting .m-traces path:nth-child(3) { animation-delay: 0.3s; }
+.is-waiting .m-traces path:nth-child(4) { animation-delay: 0.45s; }
+.is-waiting .m-dots circle { transform-origin: 50% 50%; animation: blink 1.8s ease-in-out infinite; }
+.is-waiting .m-dots circle:nth-child(2) { animation-delay: 0.2s; }
+.is-waiting .m-dots circle:nth-child(3) { animation-delay: 0.4s; }
+.is-waiting .m-dots circle:nth-child(4) { animation-delay: 0.6s; }
+.is-waiting .m-t { transform-origin: 50% 0%; animation: settle 1.8s ease-in-out infinite; }
+@keyframes sweep { 0%, 100% { transform: scale(0.92); opacity: 0.75; } 50% { transform: scale(1); opacity: 1; } }
+@keyframes trace { 0% { stroke-dashoffset: 120; } 50%, 100% { stroke-dashoffset: 0; } }
+@keyframes blink { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.25); } }
+@keyframes settle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .is-waiting * { animation: none !important; } }
+"""
+
+
+def guest_page(api_base_url: str, turnstile_site_key: str) -> bytes:
+    """The light hop behind the people's "Try as a guest": the moving logo and one line of
+    status while /guest.js runs the bot check and makes the free key, then straight back to
+    the people's dashboard. On a failure: the error and Try again. Fixed markup, never user
+    content; its own CSP (sites/main.py) lets in /guest.js, Turnstile and the API only."""
+    api = escape(api_base_url.rstrip("/"))
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '<meta name="robots" content="noindex">\n'
+        "<title>Setting up your guest account · AgenTack</title>\n"
+        '<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">\n'
+        f"<style>{_GUEST_STYLE}</style>\n"
+        f'<script src="{GUEST_SCRIPT}" defer></script>\n'
+        "</head>\n<body>\n"
+        f'<main id="guest" class="is-waiting" data-api="{api}" data-sitekey="{escape(turnstile_site_key)}">\n'
+        f"{_GUEST_LOGO}\n"
+        '<p id="guest-status" class="status" role="status" aria-live="polite">Setting up your guest account…</p>\n'
+        '<p class="hint">No sign-up: a free key for an hour, then you can keep your sites.</p>\n'
+        '<p id="guest-error" class="error" role="alert" hidden></p>\n'
+        '<button type="button" id="guest-retry" hidden>Try again</button>\n'
+        '<div id="guest-widget"></div>\n'
+        f'<noscript><p class="error">This page needs JavaScript. <a href="{api}/login">Back to sign-in</a></p></noscript>\n'
+        "</main>\n</body>\n</html>\n"
     ).encode("utf-8")

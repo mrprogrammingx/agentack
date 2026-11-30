@@ -17,6 +17,7 @@ UI_CSS: str = (_HERE / "ui.css").read_text(encoding="utf-8")
 UI_CSS_BYTES: bytes = UI_CSS.encode("utf-8")
 DASHBOARD_JS_BYTES: bytes = (_HERE / "dashboard.js").read_bytes()
 HOME_JS_BYTES: bytes = (_HERE / "home.js").read_bytes()
+GUEST_JS_BYTES: bytes = (_HERE / "guest.js").read_bytes()
 ANALYTICS_JS_BYTES: bytes = (_HERE / "analytics.js").read_bytes()
 ANALYTICS_SCRIPT = "/static/analytics.js"
 

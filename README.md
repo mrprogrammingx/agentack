@@ -269,13 +269,15 @@ sites origin; no other API route answers CORS. The key goes to the dashboard in 
 fragment (`/dashboard#key=…`), which browsers never send to a server; the dashboard reads
 it once and removes it from the address bar and history.
 
-**Try as a guest.** With free keys on, the dashboard's sign-in card leads with "Try as a
-guest" and folds the API key form away. The button opens the sites home page at `#guest`,
-which wipes the fragment, runs the same bot check, makes the free key and goes straight
-back to `/dashboard#key=…` (with `location.replace`, so Back doesn't make another key). The
-dashboard then shows "Signed in as a guest" with the countdown. The API origin, where keys
-live, still never loads Turnstile or any other third-party script. If the bot check
-fails, the visitor stays on the sites home page with the error and the normal button.
+**Try as a guest.** With free keys on, the people's sign-in card leads with "Try as a
+guest" and folds the API key form away. The button opens the sites server's light `/guest`
+page: the AgenTack logo moves (CSS only, still with reduced motion) while `/guest.js` runs
+the same bot check, makes the free key and goes straight back to `/dashboard#key=…` (with
+`location.replace`, so Back doesn't make another key). The dashboard then shows "Signed in
+as a guest" with the countdown. The API origin, where keys live, still never loads
+Turnstile or any other third-party script. If the bot check fails, `/guest` shows the error
+and Try again. `/guest` has the home page's strict CSP (its own script, Turnstile, the API)
+and exists only with free keys on; the dark home page's `#guest` still works for old links.
 
 **Email sign-in.** On `/login`, "Continue with email" sends a magic link (no password)
 through Resend, from `AGENTACK_MAIL_FROM`, with `AGENTACK_RESEND_API_KEY`. Both empty: the

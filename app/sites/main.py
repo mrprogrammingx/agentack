@@ -34,6 +34,7 @@ from app.ui import (
     ANALYTICS_SCRIPT,
     FAVICON_CACHE,
     FAVICONS,
+    GUEST_JS_BYTES,
     HOME_JS_BYTES,
     NO_ANALYTICS,
     Analytics,
@@ -41,7 +42,17 @@ from app.ui import (
 )
 from app.ui.pages import TrialInfo
 from app.ui.seo import SITES_ROBOTS_TXT
-from app.ui.pages import HOME_SCRIPT, SITES_404, SITES_405, SITES_500, SITES_EXPIRED, sites_landing
+from app.ui.pages import (
+    GUEST_PATH,
+    GUEST_SCRIPT,
+    HOME_SCRIPT,
+    SITES_404,
+    SITES_405,
+    SITES_500,
+    SITES_EXPIRED,
+    guest_page,
+    sites_landing,
+)
 
 logger = logging.getLogger("agentack.sites")
 
@@ -197,9 +208,12 @@ class SitesApp:
         analytics: bool = False,
         index_user_sites: bool = False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        guest: bytes | None = None,
     ) -> None:
         self.layout = layout
         self.home_page = home_page
+        # /guest and /guest.js (the people's "Try as a guest") exist only with trial keys on.
+        self.guest = guest
         # /home.js exists only when the home page uses it (trial keys on).
         self.home_script = home_script
         # /static/analytics.js exists only when analytics is configured.
@@ -232,6 +246,10 @@ class SitesApp:
             return Response(self.home_page, media_type=_HTML)
         if path == HOME_SCRIPT and self.home_script:
             return Response(HOME_JS_BYTES, media_type=_JS)
+        if path == GUEST_PATH and self.guest is not None:
+            return Response(self.guest, media_type=_HTML, headers={"Cache-Control": "no-store"})
+        if path == GUEST_SCRIPT and self.guest is not None:
+            return Response(GUEST_JS_BYTES, media_type=_JS)
         if path == ANALYTICS_SCRIPT and self.analytics:
             return Response(ANALYTICS_JS_BYTES, media_type=_JS)
         if path in FAVICONS:
@@ -370,10 +388,12 @@ class SecurityHeadersMiddleware:
     Set-Cookie, sends HEAD responses without a body (headers unchanged), and turns an
     unhandled error into a 500 page that carries the headers too."""
 
-    def __init__(self, app: ASGIApp, home_headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, app: ASGIApp, home_headers: dict[str, str] | None = None, guest_headers: dict[str, str] | None = None
+    ) -> None:
         self.app = app
-        # Replaces SECURITY_HEADERS on a 200 for "/" only (see home_page_headers).
-        self.home_headers = home_headers
+        # Replace SECURITY_HEADERS on a 200 for "/" and for "/guest" only (see home_page_headers).
+        self.page_headers = {path: h for path, h in (("/", home_headers), (GUEST_PATH, guest_headers)) if h}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -390,8 +410,8 @@ class SecurityHeadersMiddleware:
                 headers = MutableHeaders(scope=message)
                 del headers["set-cookie"]
                 chosen = SECURITY_HEADERS
-                if self.home_headers and scope.get("path") == "/" and message["status"] == 200:
-                    chosen = self.home_headers
+                if message["status"] == 200 and scope.get("path") in self.page_headers:
+                    chosen = self.page_headers[scope["path"]]
                 # A trial page's "no-store" is stricter than "no-cache", and its CSP is the
                 # sandbox plus more: keep both. (Only this server's code sets headers;
                 # uploaded files can't.)
@@ -449,6 +469,10 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         if trial or analytics.enabled
         else None
     )
+    # The light hop behind the people's "Try as a guest": the same strict CSP as the home
+    # page (its own script, Turnstile, the API), without analytics.
+    guest = guest_page(settings.api_base_url, settings.turnstile_site_key) if trial else None
+    guest_headers = home_page_headers(guest, settings.api_base_url, turnstile=True) if guest else None
     app = SitesApp(
         Layout(settings.data_dir),
         home_page,
@@ -459,5 +483,6 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         analytics=analytics.enabled,
         index_user_sites=settings.index_user_sites,
         **({"clock": clock} if clock else {}),
+        guest=guest,
     )
-    return SecurityHeadersMiddleware(app, home_headers)
+    return SecurityHeadersMiddleware(app, home_headers, guest_headers)

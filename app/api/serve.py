@@ -24,7 +24,7 @@ import uvicorn
 
 from app.api.internal import create_internal_app
 from app.api.main import create_app
-from app.applog import show_app_logs
+from app.applog import hide_query_strings, show_app_logs
 from app.config import get_settings
 
 logger = logging.getLogger("agentack.api")
@@ -72,6 +72,7 @@ def main(argv: list[str] | None = None) -> None:
         logger.info("internal key endpoint on port %d", settings.internal_port)
     else:
         logger.info("internal key endpoint off (AGENTACK_INTERNAL_SECRET is not set)")
+    hide_query_strings()  # again, after uvicorn.Config configured logging; both servers share the logger
     asyncio.run(serve(public, internal))
 
 

@@ -25,6 +25,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.staticfiles import NotModifiedResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.applog import hide_query_strings
 from app.config import Settings, get_settings
 from app.legal import Legal
 from app.sites import banner
@@ -455,6 +456,7 @@ async def _lifespan(receive: Receive, send: Send) -> None:
 def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime] | None = None) -> ASGIApp:
     """clock is for tests: trial expiry is checked against it on every request."""
     settings = settings or get_settings()
+    hide_query_strings()
     trial = bool(settings.turnstile_site_key)
     analytics = Analytics.from_settings(settings)
     home_page = sites_landing(

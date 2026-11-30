@@ -423,3 +423,91 @@ def test_sign_in_off_notice_has_no_server_words(settings):
         for r in (client.get("/auth/verify?token=x"), client.post("/auth/verify", data={"token": "x"}, headers=SAME)):
             assert r.status_code == 404 and "<p>Email sign-in isn't available here yet.</p>" in r.text
             assert not re.search(r"\bkey\b|operator|server", _notice_text(r), re.I)
+
+
+class _Transport:
+    """The least of an asyncio transport that uvicorn's h11 protocol uses."""
+
+    def __init__(self) -> None:
+        self.out = bytearray()
+        self.closed = False
+
+    def get_extra_info(self, name, default=None):
+        return {"sockname": ("127.0.0.1", 8000), "peername": ("203.0.113.7", 50000)}.get(name, default)
+
+    def write(self, data: bytes) -> None:
+        self.out += data
+
+    def is_closing(self) -> bool:
+        return self.closed
+
+    def close(self) -> None:
+        self.closed = True
+
+    def pause_reading(self) -> None: ...
+
+    def resume_reading(self) -> None: ...
+
+    def set_protocol(self, protocol) -> None: ...
+
+
+def test_the_access_log_never_holds_a_sign_in_link(login_settings, clock, mailer):
+    """uvicorn's own access log, set up as app.api.serve does it (the app first, then the
+    Config that configures uvicorn's logging): it keeps each request, never its token.
+    Raw HTTP goes through uvicorn's h11 protocol, so no port is opened."""
+    import asyncio
+
+    import uvicorn
+    from uvicorn.lifespan.on import LifespanOn
+    from uvicorn.protocols.http.h11_impl import H11Protocol
+    from uvicorn.server import ServerState
+
+    app = create_api(login_settings, clock=clock, mailer=mailer)
+    config = uvicorn.Config(app, http="h11", lifespan="on", log_level="info")
+    config.load()
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append  # type: ignore[method-assign]
+    access = logging.getLogger("uvicorn.access")  # uvicorn stops it propagating, so no caplog
+    access.addHandler(handler)
+
+    async def request(raw: bytes) -> bytes:
+        transport = _Transport()
+        protocol = H11Protocol(config, ServerState(), lifespan.state)
+        protocol.connection_made(transport)  # type: ignore[arg-type]
+        protocol.data_received(raw)
+        for _ in range(500):
+            if transport.out.count(b"HTTP/1.1 ") and b"\r\n\r\n" in transport.out and protocol.cycle.response_complete:
+                break
+            await asyncio.sleep(0.01)
+        protocol.connection_lost(None)
+        return bytes(transport.out)
+
+    async def run() -> tuple[bytes, bytes]:
+        await lifespan.startup()
+        try:
+            body = b'{"email": "%s", "accepted_terms": true}' % ME.encode()
+            asked = await request(
+                b"POST /auth/email HTTP/1.1\r\nHost: localhost:8000\r\nOrigin: " + API.encode()
+                + b"\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n" % len(body) + body
+            )
+            cookie = re.search(rb"set-cookie: ([^;]+);", asked).group(1)  # the link works only in this browser
+            opened = await request(
+                b"GET /auth/verify?token=%s HTTP/1.1\r\nHost: localhost:8000\r\nCookie: %s\r\n\r\n"
+                % (mailer.token().encode(), cookie)
+            )
+            return asked, opened
+        finally:
+            await lifespan.shutdown()
+
+    lifespan = LifespanOn(config)
+    try:
+        asked, opened = asyncio.run(run())
+    finally:
+        access.removeHandler(handler)
+    assert asked.startswith(b"HTTP/1.1 202") and opened.startswith(b"HTTP/1.1 200"), (asked[:200], opened[:200])
+    lines = [handler.format(r) for r in records]
+    assert any('"POST /auth/email HTTP/1.1" 202' in line for line in lines), lines
+    assert any('"GET /auth/verify?… HTTP/1.1" 200' in line for line in lines), lines
+    text = "\n".join(lines)
+    assert mailer.token() not in text and "token=" not in text and ME not in text

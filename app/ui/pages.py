@@ -1704,7 +1704,8 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
         "Deleting a site in the dashboard removes its files at once.",
         "<strong>Server logs</strong>: short technical logs of requests (the time, the address requested, the "
         "response and the connecting network address) for security and troubleshooting, overwritten "
-        "automatically once they reach a fixed size. They never contain email addresses.",
+        "automatically once they reach a fixed size. The address is logged without its query string, so they "
+        "never contain email addresses or sign-in links.",
     ]
     if data.ga:
         retention.append("<strong>Analytics</strong>: kept by Google" + (" and Microsoft" if data.clarity else "")

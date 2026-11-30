@@ -125,9 +125,11 @@ def create_app(
     # "Try as a guest" needs free keys: the sites home page makes them (it runs the bot check).
     # The secret is what turns them on here; the site key is the sites server's setting.
     free_keys = bool(settings.turnstile_secret_key)
+    # "Keep my sites" confirms an email, so it needs email sign-in as well as the setting.
+    keep_on = settings.keep_enabled and app.state.email_login is not None
     app.state.dashboard_page = dashboard_page(
         settings.sites_base_url,
-        settings.keep_enabled,
+        keep_on,
         analytics,
         guest_url=settings.sites_base_url.rstrip("/") + "/guest" if free_keys else "",
         trial_minutes=settings.trial_key_ttl_minutes,
@@ -140,7 +142,7 @@ def create_app(
     app.state.agentack_favicon_links = AGENTACK_FAVICON_LINKS
     # A browser that sends a session cookie starts on "Loading your sites…" (no sign-in flash).
     app.state.dashboard_page_session = signed_in_start(app.state.dashboard_page)
-    app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled, analytics, agents=True)
+    app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, keep_on, analytics, agents=True)
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

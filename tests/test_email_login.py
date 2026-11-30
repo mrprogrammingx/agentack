@@ -27,14 +27,22 @@ class FakeMailer:
 
     def __init__(self) -> None:
         self.sent: list[tuple[str, str, int]] = []
+        self.kinds: list[str] = []
         self.fail = False
 
     def send_sign_in(self, to: str, link: str, minutes: int) -> None:
+        self._send("sign_in", to, link, minutes)
+
+    def send_keep(self, to: str, link: str, minutes: int) -> None:
+        self._send("keep", to, link, minutes)
+
+    def _send(self, kind: str, to: str, link: str, minutes: int) -> None:
         if self.fail:
             from app.api.mail import MailError
 
             raise MailError("Resend answered 500")
         self.sent.append((to, link, minutes))
+        self.kinds.append(kind)
 
     def token(self) -> str:
         return parse_qs(urlsplit(self.sent[-1][1]).query)["token"][0]

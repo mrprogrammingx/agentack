@@ -49,6 +49,7 @@ from app.api.service import SiteService
 from app.api.trial import MIN_SALT_LENGTH, client_ip, normalize_email, origin_of
 from app.config import Settings
 from app.storage import db
+from app.storage.layout import KEPT_MARKER
 from app.ui import render_page
 
 logger = logging.getLogger("agentack.api")
@@ -134,6 +135,7 @@ class EmailLogin:
         self.origin = origin_of(self.api_base_url)
         self.secure = self.api_base_url.lower().startswith("https://")
         self.ip_header = settings.client_ip_header
+        self.keep_enabled = settings.keep_enabled
         self._salt = settings.ip_hash_salt.encode("utf-8")
 
     # Hashes and cookies
@@ -161,9 +163,11 @@ class EmailLogin:
 
     # 1. The link
 
-    def request_link(self, email: str, ip_hash: str, browser: str) -> str | None:
+    def request_link(self, email: str, ip_hash: str, browser: str, trial_key_id: int | None = None) -> str | None:
         """Store a new link and return its token, or None when a limit is reached (the
-        caller answers 429). The email is already normalized."""
+        caller answers 429). The email is already normalized. A trial_key_id makes it a
+        "Keep my sites" link: confirming it also moves that trial key's sites. Sign-in and
+        keep links share the limits."""
         now_dt = self.service.clock()
         now, hour_ago = db.iso(now_dt), db.iso(now_dt - HOUR)
         email_hash = self._mac("email", email)
@@ -183,9 +187,13 @@ class EmailLogin:
                     db.rollback(conn)
                     return None
                 conn.execute(
-                    "INSERT INTO login_links (token_hash, email, email_hash, ip_hash, browser_hash, created_at, expires_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (token_hash(token), email, email_hash, ip_hash, token_hash(browser), now, db.iso(now_dt + LINK_TTL)),
+                    "INSERT INTO login_links"
+                    " (token_hash, email, email_hash, ip_hash, browser_hash, created_at, expires_at, trial_key_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        token_hash(token), email, email_hash, ip_hash, token_hash(browser), now,
+                        db.iso(now_dt + LINK_TTL), trial_key_id,
+                    ),
                 )
                 db.commit(conn)
             except BaseException:
@@ -199,33 +207,38 @@ class EmailLogin:
     # 2-3. Checking and using the link
 
     def check_link(self, token: str, browser: str) -> str:
-        """"ok", "bad" (unknown, used or expired) or "other_browser"."""
+        """"sign_in" or "keep" (a good link of that kind), "bad" (unknown, used or expired)
+        or "other_browser"."""
         if not is_token(token):
             return "bad"
         with self.service._connect() as conn:
             row = conn.execute(
-                "SELECT browser_hash FROM login_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+                "SELECT browser_hash, trial_key_id FROM login_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
                 (token_hash(token), self.service.now()),
             ).fetchone()
         if row is None:
             return "bad"
         if not browser or not hmac.compare_digest(token_hash(browser), row["browser_hash"]):
             return "other_browser"
-        return "ok"
+        return "sign_in" if row["trial_key_id"] is None else "keep"
 
     def use_link(self, token: str, browser: str) -> str:
-        """Use the link up and start a session. Returns the session token. Raises ApiError:
-        link_invalid, other_browser, account_disabled or email_ambiguous."""
+        """Use the link up and start a session. A "Keep my sites" link first moves its trial
+        key's sites into the email's account. Returns the session token. Raises ApiError:
+        link_invalid, other_browser, keep_expired, account_disabled or email_ambiguous."""
         if not is_token(token):
             raise ApiError(400, "link_invalid", "This link doesn't work any more.")
         now_dt = self.service.clock()
         now = db.iso(now_dt)
         session = secrets.token_urlsafe(TOKEN_BYTES)
+        moved: list[str] = []
+        account_kind = db.KIND_KEPT
         with self.service._connect() as conn:
             db.begin(conn)
             try:
                 row = conn.execute(
-                    "SELECT email, browser_hash FROM login_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+                    "SELECT email, browser_hash, trial_key_id FROM login_links"
+                    " WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
                     (token_hash(token), now),
                 ).fetchone()
                 if row is None:
@@ -237,7 +250,9 @@ class EmailLogin:
                 conn.execute(
                     "UPDATE login_links SET used_at = ?, email = '' WHERE token_hash = ?", (now, token_hash(token))
                 )
-                self._account_key(conn, email, now)
+                account_id = self._account_key(conn, email, now)
+                if row["trial_key_id"] is not None:
+                    account_kind, moved = self._keep(conn, int(row["trial_key_id"]), account_id, now)
                 conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
                 conn.execute(
                     "INSERT INTO sessions (token_hash, email, created_at, expires_at, last_used_at) VALUES (?, ?, ?, ?, ?)",
@@ -247,8 +262,37 @@ class EmailLogin:
             except BaseException:
                 db.rollback(conn)
                 raise
+        # After the commit, as the old keep did: the banner and the expiry go at once; a kept
+        # account's restrictions stay ("kept" marker), a full key's go.
+        for slug in moved:
+            try:
+                if account_kind == db.KIND_KEPT:
+                    self.service.layout.write_trial(slug, KEPT_MARKER)
+                else:
+                    self.service.layout.remove_trial(slug)
+            except OSError:
+                logger.exception("could not update the marker of a kept site")
+        if moved or row["trial_key_id"] is not None:
+            logger.info("guest sites kept by email confirmation: %d", len(moved))
         logger.info("email sign-in completed")
         return session
+
+    def _keep(self, conn: sqlite3.Connection, trial_id: int, account_id: int, now: str) -> tuple[str, list[str]]:
+        """Inside the caller's write lock: move a still-live trial key's sites to the account.
+        Returns (the account's kind, the moved slugs). Raises keep_expired when the guest
+        time ran out (or the key is gone), so nothing is half done."""
+        trial = db.get_key_state(conn, trial_id)
+        if (
+            trial is None
+            or trial["kind"] != db.KIND_TRIAL
+            or trial["purged_at"] is not None
+            or db.is_expired(trial, now)
+            or db.get_unrevoked_key(conn, trial_id) is None
+        ):
+            raise ApiError(400, "keep_expired", "Your guest time ran out before the email was confirmed.")
+        account = db.get_key_state(conn, account_id)
+        kind = account["kind"] if account is not None else db.KIND_KEPT
+        return kind, db.move_trial_sites(conn, trial_id, account_id, kind, now)
 
     def _account_key(self, conn: sqlite3.Connection, email: str, now: str) -> int:
         """Inside the caller's write lock: the email's key id, made if the email is new.
@@ -320,13 +364,7 @@ DISABLED = ApiError(503, "email_sign_in_disabled", "Email sign-in is not enabled
 CROSS_SITE = ApiError(403, "forbidden", "cross-origin request")
 
 
-@router.post("/auth/email")
-async def request_email_link(request: Request) -> Response:
-    login = _login(request)
-    if login is None:
-        raise DISABLED
-    if not same_origin(request, login.origin):
-        raise CROSS_SITE
+async def _email(request: Request) -> str:
     raw = await read_json_body(request, MAX_EMAIL_BODY_BYTES)
     try:
         body = EmailIn.model_validate_json(raw)
@@ -335,16 +373,22 @@ async def request_email_link(request: Request) -> Response:
     email = normalize_email(body.email)
     if email is None:
         raise ApiError(422, "invalid_email", "That doesn't look like an email address.")
+    return email
+
+
+async def _send_link(request: Request, login: EmailLogin, email: str, trial_key_id: int | None) -> Response:
+    """Store the link, email it and answer 202 (the same for every address)."""
     browser = request.cookies.get(BROWSER_COOKIE, "")
     if not is_token(browser):
         browser = secrets.token_urlsafe(TOKEN_BYTES)
-    token = await run_in_threadpool(login.request_link, email, login.ip_hash(request), browser)
+    token = await run_in_threadpool(login.request_link, email, login.ip_hash(request), browser, trial_key_id)
     if token is None:
-        response = error_response(429, "rate_limited", "Too many sign-in emails. Please wait an hour and try again.")
+        response = error_response(429, "rate_limited", "Too many emails. Please wait an hour and try again.")
         response.headers["Retry-After"] = str(int(HOUR.total_seconds()))
         return response
+    send = login.mailer.send_sign_in if trial_key_id is None else login.mailer.send_keep
     try:
-        await run_in_threadpool(login.mailer.send_sign_in, email, login.link_url(token), int(LINK_TTL.total_seconds() // 60))
+        await run_in_threadpool(send, email, login.link_url(token), int(LINK_TTL.total_seconds() // 60))
     except MailError as exc:
         logger.error("sign-in email not sent: %s", exc)
         raise ApiError(503, "mail_failed", "We couldn't send the email. Please try again in a few minutes.") from None
@@ -352,6 +396,44 @@ async def request_email_link(request: Request) -> Response:
     response = JSONResponse({"status": "sent"}, status_code=202, headers={"Cache-Control": "no-store"})
     login.set_browser_cookie(response, browser)
     return response
+
+
+@router.post("/auth/email")
+async def request_email_link(request: Request) -> Response:
+    login = _login(request)
+    if login is None:
+        raise DISABLED
+    if not same_origin(request, login.origin):
+        raise CROSS_SITE
+    return await _send_link(request, login, await _email(request), None)
+
+
+KEEP_DISABLED = ApiError(503, "keep_disabled", "Keeping sites is not available on this server.")
+NOT_A_GUEST = ApiError(422, "not_a_trial_key", "Only a guest's free key can be kept; this key is already permanent.")
+
+
+@router.post("/auth/keep")
+async def request_keep_link(request: Request) -> Response:
+    """"Keep my sites" from the dashboard: the guest's free key (Bearer) and an email. The
+    email gets a link; confirming it (in this browser, before the guest time runs out)
+    moves the guest's sites into that email's account and signs the browser in to it."""
+    login = _login(request)
+    if login is None:
+        raise DISABLED
+    if not login.keep_enabled:
+        raise KEEP_DISABLED
+    if not same_origin(request, login.origin):
+        raise CROSS_SITE
+    scheme, _, key = request.headers.get("authorization", "").partition(" ")
+    key = key.strip()
+    if scheme.lower() != "bearer" or not db.KEY_RE.fullmatch(key):
+        raise ApiError(401, "unauthorized", "missing API key", headers={"WWW-Authenticate": "Bearer"})
+    trial_id = await run_in_threadpool(login.service.authenticate, key)
+    with login.service._connect() as conn:
+        row = db.get_key_state(conn, trial_id)
+    if row is None or row["kind"] != db.KIND_TRIAL:
+        raise NOT_A_GUEST
+    return await _send_link(request, login, await _email(request), trial_id)
 
 
 # The confirm page
@@ -398,21 +480,35 @@ async def verify_page(request: Request) -> Response:
     if login is None:
         return _notice(request, "Email sign-in is off", "Email sign-in is not enabled on this server.", 404)
     token = request.query_params.get("token", "")
-    status = await run_in_threadpool(login.check_link, token, request.cookies.get(BROWSER_COOKIE, ""))
-    if status == "bad":
+    kind = await run_in_threadpool(login.check_link, token, request.cookies.get(BROWSER_COOKIE, ""))
+    if kind == "bad":
         return bad_link(request)
-    if status == "other_browser":
+    if kind == "other_browser":
         return other_browser(request)
     # Mail scanners open links: only this button uses the link up.
+    if kind == "keep":
+        title, heading, text, button = (
+            "Keep your sites",
+            "Keep your sites?",
+            "Your guest sites move to this email's account, and you're signed in to it. "
+            "If you didn't ask for this, close this page.",
+            "Keep my sites",
+        )
+    else:
+        title, heading, text, button = (
+            "Sign in",
+            "Sign in to AgenTack?",
+            "You'll go to your dashboard. If you didn't ask to sign in, close this page.",
+            "Sign in",
+        )
     body = (
-        "<h1>Sign in to AgenTack?</h1>\n"
-        "<p>You'll go to your dashboard. If you didn't ask to sign in, close this page.</p>\n"
+        f"<h1>{heading}</h1>\n<p>{text}</p>\n"
         '<form method="post" action="/auth/verify">\n'
         f'<input type="hidden" name="token" value="{html.escape(token, quote=True)}">\n'
-        '<button type="submit">Sign in</button>\n'
+        f'<button type="submit">{button}</button>\n'
         "</form>\n"
     )
-    return _page(request, "Sign in", body)
+    return _page(request, title, body)
 
 
 @router.post("/auth/verify", include_in_schema=False)
@@ -436,6 +532,12 @@ async def verify_submit(request: Request) -> Response:
             return _notice(request, "This account is disabled", "Its key was revoked. Contact the operator of this server.", 403)
         if exc.code == "email_ambiguous":
             return _notice(request, "Sign-in couldn't be finished", "Contact the operator of this server.", 409)
+        if exc.code == "keep_expired":
+            return _notice(
+                request, "Your guest time ran out",
+                "The guest key expired before the email was confirmed, so its sites are gone. "
+                "Sign in with your email, or try again as a guest.", 400,
+            )
         return bad_link(request)
     response = RedirectResponse("/dashboard", status_code=303, headers={"Cache-Control": "no-store"})
     login.set_session_cookie(response, session)

@@ -112,7 +112,7 @@ def test_keep_flag(trial_settings, clock, fake_turnstile):
         site = create_site(api, key, **{"index.html": "<body><p>x</p></body>"})
         r = api.post("/v1/trial-keys/keep", headers={**auth(key), "CF-Connecting-IP": "203.0.113.7"},
                      json={"email": "a@example.org", "turnstile_token": "good"})
-        assert (r.status_code, r.json()["error"]["code"]) == (503, "keep_disabled")
+        assert (r.status_code, r.json()["error"]["code"]) == (410, "keep_moved")
     page = asgi_get(create_sites(off, clock=clock), f"/s/{site['slug']}/").body.decode()
     assert "Keep this site" not in page and "Demo site" in page
 

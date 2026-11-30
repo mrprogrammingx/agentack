@@ -55,7 +55,7 @@ def test_script_has_no_dialogs_string_timers_or_console(served_js):
 
 def test_every_fetch_goes_to_a_relative_v1_path(served_js):
     # The API under /v1/, plus email sign-in's two same-origin routes.
-    allowed = tuple(q + p for q in ('"', "'", "`") for p in ("/v1/",)) + ('"/auth/email"', '"/auth/logout"')
+    allowed = tuple(q + p for q in ('"', "'", "`") for p in ("/v1/",)) + ('"/auth/email"', '"/auth/keep"', '"/auth/logout"')
     calls = [m.end() for m in re.finditer(r"\bfetch\s*\(", served_js)]
     assert len(calls) >= 2
     for end in calls:

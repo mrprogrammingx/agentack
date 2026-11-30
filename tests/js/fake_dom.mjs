@@ -188,7 +188,27 @@ const PAGE = [
   ["empty", "p", {}, { hidden: true }],
   ["site-list", "ul"],
   ["keep-row", "p", {}, { hidden: true }],
-  ["keep-sites", "button", { "data-sites": "http://localhost:8001" }],
+  ["keep-sites", "button"],
+  [
+    "keep-dialog",
+    "dialog",
+    {},
+    {
+      open: false,
+      showModal() {
+        this.open = true;
+      },
+      close() {
+        this.open = false;
+      },
+    },
+  ],
+  ["keep-form", "form"],
+  ["keep-email", "input", { type: "email" }],
+  ["keep-send", "button"],
+  ["keep-cancel", "button"],
+  ["keep-dialog-status", "p"],
+  ["keep-dialog-error", "p"],
 ];
 
 export function createEnvironment() {

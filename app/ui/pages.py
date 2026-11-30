@@ -291,8 +291,10 @@ def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int, info:
     )
 
 
-def _keep_card(abuse_email: str, trial_key_minutes: int = 60) -> str:
-    """"Keep your site": trial key + email → a kept key. /home.js does the work."""
+def _keep_card(api: str, abuse_email: str, trial_key_minutes: int = 60) -> str:
+    """"Keep your site": how to keep a free key's sites. It happens in the dashboard, which
+    emails a link to confirm the address; the button opens it (/home.js adds the key just
+    made, in the URL fragment)."""
     if abuse_email:
         delete = f'To have it deleted, write to <a href="mailto:{escape(abuse_email)}">{escape(abuse_email)}</a>.'
     else:
@@ -300,32 +302,15 @@ def _keep_card(abuse_email: str, trial_key_minutes: int = 60) -> str:
     return (
         '<section id="keep" class="card keep section" aria-labelledby="keep-title">\n'
         '<h2 id="keep-title">Keep your site</h2>\n'
-        f"<p>A free key and its sites disappear after {duration_words(trial_key_minutes)[0]}. Keep them: "
-        "you get a new key that never expires, and your sites stay where they are.</p>\n"
-        '<label for="keep-trial">Your free key</label>\n'
-        '<input id="keep-trial" data-clarity-mask="True" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" '
-        'placeholder="ap_trial_…">\n'
-        '<label for="keep-email">Your email</label>\n'
-        '<input id="keep-email" data-clarity-mask="True" type="email" autocomplete="email" spellcheck="false" aria-describedby="keep-privacy">\n'
-        f'<p id="keep-privacy" class="hint">We use your email only to contact you about your sites. No spam, '
-        f"no newsletters. {delete}</p>\n"
+        f"<p>A free key and its sites disappear after {duration_words(trial_key_minutes)[0]}. To keep them, "
+        "open the dashboard with your free key and click <strong>Keep my sites</strong>. We email you a "
+        "link: open it to confirm your address, and your sites move to your account for good.</p>\n"
+        f'<p id="keep-privacy" class="hint">We use your email only to sign you in and to contact you about '
+        f"your sites. No spam, no newsletters. {delete}</p>\n"
         '<p class="hint">Kept sites keep the demo rules: no scripts, forms or redirects, and they '
         "stay out of search engines.</p>\n"
-        '<div id="keep-widget" class="trial-widget"></div>\n'
-        '<p><button type="button" id="keep-button">Keep my sites</button></p>\n'
-        '<p id="keep-status" class="status" role="status" aria-live="polite"></p>\n'
-        '<p id="keep-error" class="error" role="alert"></p>\n'
-        '<div id="keep-result" data-clarity-mask="True" class="trial-result" hidden>\n'
-        '<p class="keep-warning"><strong>Save this key now. It won\u2019t be shown again.</strong></p>\n'
-        '<label for="keep-key">Your permanent key</label>\n'
-        '<div class="copy-row">\n'
-        '<input id="keep-key" data-clarity-mask="True" type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false">\n'
-        '<button type="button" id="keep-copy" data-clarity-mask="True" class="secondary">Copy</button>\n'
-        "</div>\n"
-        '<p class="trial-label">Your sites</p>\n'
-        '<ul id="keep-sites" data-clarity-mask="True"></ul>\n'
-        "<p class=\"hint\">Your free key no longer works; use this one from now on.</p>\n"
-        "</div>\n"
+        f'<p><a class="button" id="keep-open" data-clarity-mask="True" href="{api}{AGENTS_DASHBOARD_PATH}">'
+        "Open the dashboard</a></p>\n"
         "</section>\n"
     )
 
@@ -372,7 +357,7 @@ def sites_landing(
         '<p class="hint">You sign in there with your API key, and it stays in that browser tab only.</p>\n'
         "</section>\n"
         "</div>\n"
-        + (_keep_card(abuse_email, trial_key_minutes) if turnstile_site_key and (trial_info is None or trial_info.keep_enabled) else "")
+        + (_keep_card(api, abuse_email, trial_key_minutes) if turnstile_site_key and (trial_info is None or trial_info.keep_enabled) else "")
     )
     scripts = (HOME_SCRIPT,) if turnstile_site_key else ()
     base = api_base_url.rstrip("/")
@@ -601,6 +586,25 @@ _KEY_FORM_FIELDS = (
 )
 
 
+_KEEP_DIALOG = (
+    '<dialog id="keep-dialog" class="keep-dialog" aria-labelledby="keep-dialog-title">\n'
+    '<form id="keep-form" data-clarity-mask="True" novalidate>\n'
+    '<h2 id="keep-dialog-title">Keep your sites</h2>\n'
+    "<p>Enter your email. We'll send you a link: open it in this browser to confirm, and your "
+    "sites move to your account. Confirm before your guest time runs out.</p>\n"
+    '<label for="keep-email">Your email</label>\n'
+    '<input id="keep-email" data-clarity-mask="True" type="email" autocomplete="email" maxlength="254" required>\n'
+    '<p id="keep-dialog-status" class="status" role="status" aria-live="polite"></p>\n'
+    '<p id="keep-dialog-error" class="error" role="alert"></p>\n'
+    '<div class="dialog-actions">\n'
+    '<button type="submit" id="keep-send">Send the link</button>\n'
+    '<button type="button" id="keep-cancel" class="secondary">Close</button>\n'
+    "</div>\n"
+    "</form>\n"
+    "</dialog>\n"
+)
+
+
 def _agents_signin() -> str:
     """The agent sign-in: paste an API key, nothing else. The URL follows the state:
     /agents/login while signed out, /agents/dashboard once signed in (dashboard.js)."""
@@ -679,7 +683,8 @@ def signed_in_start(page: bytes) -> bytes:
         (b'<section id="signin" aria-labelledby="signin-title"', b'<section id="signin" hidden aria-labelledby="signin-title"'),
         (b'<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title" hidden>',
          b'<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title">'),
-        (b'role="status" aria-live="polite"></p>', "role=\"status\" aria-live=\"polite\">Loading your sites…</p>".encode()),
+        (b'<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>',
+         '<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite">Loading your sites…</p>'.encode()),
     )
     for old, new in swaps:
         if page.count(old) != 1:
@@ -740,11 +745,12 @@ def dashboard_page(
         '<p id="plan" data-clarity-mask="True" class="status" hidden></p>\n'
         # A free trial key's live countdown, like the one on the sites home page.
         '<p id="expiry" class="trial-timer" role="timer" hidden></p>\n'
-        # Shown only for a free trial key; opens the sites home page's "Keep your site" card.
+        # Shown only for a free trial key: "Keep my sites" opens the popup below, which emails
+        # a link to confirm the address (POST /auth/keep).
         + (
             '<p id="keep-row" data-clarity-mask="True" class="status" hidden>Keep these sites after the free key expires. '
-            f'<button type="button" id="keep-sites" data-sites="{escape(sites_base_url.rstrip("/"))}">'
-            "Keep my sites</button></p>\n"
+            '<button type="button" id="keep-sites">Keep my sites</button></p>\n'
+            + _KEEP_DIALOG
             if keep_enabled
             else ""
         )

@@ -27,6 +27,7 @@
   // Signed in by email (the people's /login): the API takes the HttpOnly session cookie in
   // place of a key, so there is no key in this page at all.
   let sessionMode = false;
+  let lastLoadUnauthorized = false;
   let pendingPublish = null;
   let expiryTimer = null;
   let expiryTick = null;
@@ -73,6 +74,13 @@
     publishResult: document.getElementById("publish-result"),
     keepRow: document.getElementById("keep-row"),
     keepSites: document.getElementById("keep-sites"),
+    keepDialog: document.getElementById("keep-dialog"),
+    keepForm: document.getElementById("keep-form"),
+    keepEmail: document.getElementById("keep-email"),
+    keepSend: document.getElementById("keep-send"),
+    keepCancel: document.getElementById("keep-cancel"),
+    keepStatus: document.getElementById("keep-dialog-status"),
+    keepError: document.getElementById("keep-dialog-error"),
     keyDetails: document.getElementById("key-signin"),
     emailStart: document.getElementById("email-start"),
     emailForm: document.getElementById("email-form"),
@@ -235,9 +243,17 @@
     await useKey(candidate);
   }
 
-  async function useKey(candidate) {
+  async function useKey(candidate, fromStorage) {
     apiKey = candidate;
-    const loaded = await loadSites();
+    const quiet = Boolean(fromStorage && SESSION_LOGIN);
+    const loaded = await loadSites(quiet);
+    if (!loaded && quiet && lastLoadUnauthorized) {
+      // e.g. a guest key whose sites were just kept by email: the session takes over.
+      apiKey = null;
+      forgetKey();
+      await useSession();
+      return;
+    }
     if (loaded) {
       if (els.remember.checked) {
         storeKey(candidate);
@@ -269,7 +285,9 @@
 
   // Listing
 
-  async function loadSites() {
+  // quiet401: on a 401, return false without signing out (the caller has another way in).
+  async function loadSites(quiet401) {
+    lastLoadUnauthorized = false;
     if (!signedIn()) {
       return false;
     }
@@ -278,6 +296,11 @@
     els.list.setAttribute("aria-busy", "true");
     const result = await settle(fetch("/v1/sites", requestOptions("GET")));
     els.list.removeAttribute("aria-busy");
+    if (result.status === 401 && quiet401) {
+      lastLoadUnauthorized = true;
+      say("");
+      return false;
+    }
     if (result.status === 401) {
       // A session that ended (signed out elsewhere, or 30 days unused) just shows the sign-in.
       showSignedOut(sessionMode ? "" : authFailure(result));
@@ -926,7 +949,7 @@
       return;
     }
     els.remember.checked = true;
-    useKey(remembered);
+    useKey(remembered, true);
   }
 
   // Email sign-in. The session lives in an HttpOnly cookie this page can't read, so the only
@@ -1008,15 +1031,62 @@
     say("Signed out.");
   }
 
-  // "Keep my sites": the sites home page's keep card, with the key in the URL fragment
-  // (never sent to a server). The key never goes into this page's DOM.
-  if (els.keepSites) {
-    els.keepSites.addEventListener("click", function () {
-      const sites = els.keepSites.getAttribute("data-sites") || "";
-      if (apiKey === null || !sites || typeof window === "undefined" || typeof window.open !== "function") {
-        return;
-      }
-      window.open(sites + "/#keep=" + encodeURIComponent(apiKey), "_blank", "noopener,noreferrer");
+  // "Keep my sites": a popup asks for an email; POST /auth/keep sends a link to confirm it.
+  // The guest key goes in the header as always; this one request also sends this origin's
+  // cookie, so the link works only in this browser. Opening the link (and clicking) moves
+  // the sites into that email's account and signs this browser in to it.
+  function keepSay(status, error) {
+    els.keepStatus.textContent = status;
+    els.keepError.textContent = error;
+  }
+
+  function openKeep() {
+    if (apiKey === null || typeof els.keepDialog.showModal !== "function") {
+      return;
+    }
+    keepSay("", "");
+    els.keepSend.disabled = false;
+    els.keepDialog.showModal();
+    els.keepEmail.focus();
+  }
+
+  async function sendKeepLink(event) {
+    event.preventDefault();
+    const email = els.keepEmail.value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s.]+$/.test(email) || email.length > 254) {
+      keepSay("", "That doesn't look like an email address.");
+      els.keepEmail.focus();
+      return;
+    }
+    if (apiKey === null) {
+      return;
+    }
+    els.keepSend.disabled = true;
+    keepSay("Sending the link…", "");
+    const result = await settle(
+      fetch("/auth/keep", {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
+        body: JSON.stringify({ email: email }),
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+      }),
+    );
+    if (result.status === 202) {
+      keepSay("Check your email. Open the link in this browser to confirm: it works once, for 15 minutes, and must be opened before your guest time runs out.", "");
+      return;
+    }
+    els.keepSend.disabled = false;
+    keepSay("", result.status === 0 ? UNREACHABLE : serverMessage(result, "We couldn't send the email (HTTP " + result.status + ")."));
+  }
+
+  if (els.keepSites && els.keepDialog && els.keepForm && els.keepEmail && els.keepSend) {
+    els.keepSites.addEventListener("click", openKeep);
+    els.keepForm.addEventListener("submit", sendKeepLink);
+    els.keepCancel.addEventListener("click", function () {
+      els.keepDialog.close();
     });
   }
 

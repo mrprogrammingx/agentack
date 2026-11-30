@@ -102,9 +102,8 @@ def test_a_kept_it_key_is_linked_to_the_account(internal, trial_api, data_dir):
     assert new["update_count"] == 1
     assert key_row(data_dir, kept)["revoked_at"] is not None
     assert {r["key_kind"] for r in db_rows(data_dir, "SELECT key_kind FROM sites")} == {"kept"}
-    # "Keep it" still counts one keep, and the email still can't keep a second trial.
+    # "Keep it" still counts one keep.
     assert run_cli("trial-stats", "--json")[1].count('"keeps": 1') == 1
-    assert error_code(keep(trial_api, trial_key(trial_api, ip="203.0.113.9"), email=EMAIL, ip="203.0.113.9")) == "email_used"
 
 
 def test_a_standard_key_stays_standard(internal, trial_api, data_dir):

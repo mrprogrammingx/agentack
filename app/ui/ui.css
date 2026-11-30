@@ -1023,6 +1023,37 @@ td {
   margin-top: 0.75rem;
 }
 
+/* "Keep my sites": the popup that emails a link to confirm the address. */
+.keep-dialog {
+  width: calc(100% - 2rem);
+  max-width: 28rem;
+  padding: clamp(1.25rem, 4vw, 1.75rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+}
+
+.keep-dialog::backdrop {
+  background: rgba(15, 20, 35, 0.55);
+}
+
+.keep-dialog h2 {
+  margin-top: 0;
+}
+
+.keep-dialog input[type="email"] {
+  width: 100%;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;

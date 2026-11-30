@@ -22,6 +22,7 @@ from test_trial_keys import (  # noqa: F401 (fixtures)
 )
 
 from app.api.main import create_app as create_api
+from app.legal import LEGAL_VERSION
 from app.api.service import MAX_FILES, MAX_SITES_PER_KEY
 from app.sites.main import create_app as create_sites
 from app.ui import OG_IMAGE_BYTES, Seo, render_page
@@ -166,7 +167,7 @@ def test_seo_values_are_escaped():
 
 def test_home_json_ld_parses_and_has_the_product_types(trial_api):
     blocks = json_ld(trial_api.get("/").text)
-    assert ld_types(blocks) == {"WebSite", "Organization", "SoftwareApplication", "FAQPage"}
+    assert ld_types(blocks) == {"WebSite", "Organization", "AboutPage", "SoftwareApplication", "FAQPage"}
     app = next(b for b in blocks if b.get("@type") == "SoftwareApplication")
     assert app["applicationCategory"] == "DeveloperApplication"
     assert app["offers"]["price"] == "0" and app["offers"]["url"] == f"{API}/"
@@ -174,6 +175,9 @@ def test_home_json_ld_parses_and_has_the_product_types(trial_api):
     assert "key" not in app["offers"]["description"].lower()
     org = next(i for b in blocks for i in b.get("@graph", []) if i["@type"] == "Organization")
     assert org["logo"] == f"{API}/apple-touch-icon.png"
+    # The Organization's About page, linked by @id.
+    about = next(i for b in blocks for i in b.get("@graph", []) if i["@type"] == "AboutPage")
+    assert about["url"] == f"{API}/about" and about["about"] == {"@id": org["@id"]}
 
 
 def test_no_trial_offer_when_trial_keys_are_off(api):
@@ -240,8 +244,10 @@ def test_sitemap_lists_only_public_product_pages(api):
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     root = ET.fromstring(r.content)
     locs = [u.find("s:loc", ns).text for u in root.findall("s:url", ns)]
-    assert locs == [f"{API}/", f"{API}/agents/docs"]
-    assert all(u.find("s:lastmod", ns).text == DOCS_UPDATED for u in root.findall("s:url", ns))
+    assert locs == [f"{API}/", f"{API}/agents/docs", f"{API}/about", f"{API}/privacy", f"{API}/terms"]
+    lastmods = {u.find("s:loc", ns).text: u.find("s:lastmod", ns).text for u in root.findall("s:url", ns)}
+    assert lastmods[f"{API}/privacy"] == lastmods[f"{API}/terms"] == LEGAL_VERSION
+    assert all(lastmods[loc] == DOCS_UPDATED for loc in locs[:3])
     for loc in locs:
         assert api.get(loc.removeprefix(API)).status_code == 200
 

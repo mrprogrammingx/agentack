@@ -24,6 +24,7 @@ from app.ui import (
     analytics_sources,
 )
 from app.api.email_login import SESSION_COOKIE
+from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
 from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, CONNECT_PATH, DASHBOARD_PATH, DOCS_PATH, LOGIN_PATH
 
 PAGE_CSP = (
@@ -90,6 +91,20 @@ async def connect(request: Request) -> Response:
     if state.connect_page is None:
         raise HTTPException(404)
     return static_response(request, state.connect_page, HTML, state.home_csp, PUBLIC_PAGE_CACHE)
+
+
+# About, Privacy Policy and Terms of Service: public people's pages with no script, served
+# like the home page (its CSP and cache).
+def _public_page(path: str, attr: str) -> None:
+    async def page(request: Request) -> Response:
+        state = request.app.state
+        return static_response(request, getattr(state, attr), HTML, state.home_csp, PUBLIC_PAGE_CACHE)
+
+    router.add_api_route(path, page, methods=["GET", "HEAD"], include_in_schema=False)
+
+
+for _path, _attr in ((ABOUT_PATH, "about_page"), (PRIVACY_PATH, "privacy_page"), (TERMS_PATH, "terms_page")):
+    _public_page(_path, _attr)
 
 
 # Old addresses, already shared and indexed: a permanent redirect to where they moved. The

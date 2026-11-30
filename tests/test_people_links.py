@@ -1,7 +1,8 @@
 """The people's pages never send people to the agent pages by accident.
 
-People's pages: / , /login, /dashboard (also as sent with a session cookie), /connect and
-the sites server's /guest. Agent pages: /agents/* and the sites home's API-key cards
+People's pages: / , /login, /dashboard (also as sent with a session cookie), /connect,
+/about, /privacy, /terms and the sites server's /guest. The footer's "For developers" link
+is marked too. Agent pages: /agents/* and the sites home's API-key cards
 (/#try, /#keep). A people's page may link to an agent page only from inside an element
 marked data-audience="developers" (pages.DEVELOPERS): the home page's "For developers"
 sections and the /connect "For developers" lines."""
@@ -74,6 +75,10 @@ def agent_target(href: str) -> bool:
     return False
 
 
+# About, Privacy and Terms: people's pages for links, but written precisely, so they may
+# say "key" and "operator" (see the words test below).
+LEGAL = ("/about", "/privacy", "/terms")
+
 COMBOS = [
     pytest.param((True, True), id="mcp+free-keys"),
     pytest.param((True, False), id="mcp-only"),
@@ -98,6 +103,7 @@ def people_pages(settings: config.Settings, request) -> Iterator[dict[str, str]]
             "/login": api.get("/login").text,
             "/dashboard": api.get("/dashboard").text,
             "/dashboard (session)": api.get("/dashboard", headers={"Cookie": "agentack_session=x"}).text,
+            **{path: api.get(path).text for path in LEGAL},
         }
         r = api.get("/connect")
         assert r.status_code == (200 if mcp else 404)
@@ -254,6 +260,8 @@ def test_people_pages_say_no_key_or_operator_outside_developer_parts(people_page
                 self.text.append(data.strip())
 
     for name, page in people_pages.items():
+        if name in LEGAL:
+            continue  # the legal pages name keys and the operator on purpose
         parser = Visible()
         parser.feed(page)
         found = [t for t in parser.text if re.search(r"\bkeys?\b|operator", t, re.I)]

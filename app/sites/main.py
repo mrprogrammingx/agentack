@@ -26,6 +26,7 @@ from starlette.staticfiles import NotModifiedResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings, get_settings
+from app.legal import Legal
 from app.sites import banner
 from app.storage import mime, paths
 from app.storage.layout import KEPT_MARKER, SLUG_RE, Layout
@@ -464,6 +465,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         abuse_email=settings.abuse_email,
         trial_info=TrialInfo.from_settings(settings) if settings.turnstile_site_key else None,
         analytics=analytics,
+        legal=Legal.from_settings(settings),
     )
     # The home page leaves the sandbox only when it needs to run scripts with its own
     # origin: Turnstile, or analytics (whose cookie a sandboxed page can't set).

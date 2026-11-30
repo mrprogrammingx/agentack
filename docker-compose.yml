@@ -49,6 +49,12 @@ services:
       # "Keep my sites" (README) on or off; it also needs email sign-in.
       AGENTACK_KEEP_ENABLED: ${AGENTACK_KEEP_ENABLED:-true}
       AGENTACK_CONTACT_EMAIL: ${AGENTACK_CONTACT_EMAIL:-}
+      # Where the Terms of Service tell people to report abuse (public, not a secret).
+      AGENTACK_ABUSE_EMAIL: ${AGENTACK_ABUSE_EMAIL:-}
+      # Who runs AgenTack, named on /about, /privacy, /terms and in the footer. All optional.
+      AGENTACK_OPERATOR_NAME: ${AGENTACK_OPERATOR_NAME:-}
+      AGENTACK_OPERATOR_COUNTRY: ${AGENTACK_OPERATOR_COUNTRY:-}
+      AGENTACK_OPERATOR_ADDRESS: ${AGENTACK_OPERATOR_ADDRESS:-}
       # The header the proxy puts the visitor's IP in (CF-Connecting-IP behind Cloudflare).
       AGENTACK_CLIENT_IP_HEADER: ${AGENTACK_CLIENT_IP_HEADER:-}
       # The read-only /admin stats page (a secret: only in .env, only the API). Empty: no /admin.
@@ -105,6 +111,8 @@ services:
       TRIAL_KEYS_PER_IP_PER_DAY: ${TRIAL_KEYS_PER_IP_PER_DAY:-3}
       AGENTACK_KEEP_ENABLED: ${AGENTACK_KEEP_ENABLED:-true}
       AGENTACK_CONTACT_EMAIL: ${AGENTACK_CONTACT_EMAIL:-}
+      # The footer's copyright line names who runs AgenTack (optional).
+      AGENTACK_OPERATOR_NAME: ${AGENTACK_OPERATOR_NAME:-}
       # Analytics on the home pages and /dashboard (README "Analytics"); public ids, not
       # secrets. Empty AGENTACK_GA_ID: no analytics. Users' sites never get it.
       AGENTACK_GA_ID: ${AGENTACK_GA_ID:-}

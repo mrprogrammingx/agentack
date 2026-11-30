@@ -188,7 +188,9 @@ def test_login_and_dashboard_for_people_are_one_light_page(api):
     assert '<body class="ag-home ag-app"' in login
     assert '<img src="/agentack-logo.svg" alt="AgenTack"' in login
     assert '<a class="ag-pill ag-pill-navy" href="/login">Start free</a>' in login
-    assert 'data-words="people"' in login and "/agents/" not in login
+    # The only agent link is the footer's "For developers", marked for developers.
+    assert 'data-words="people"' in login
+    assert login.replace('<a href="/agents/docs" data-audience="developers">For developers</a>', "").count("/agents/") == 0
     assert '<h2 id="signin-title">Welcome to AgenTack</h2>' in login
     # Email sign-in is shown but not live yet.
     assert '<button type="button" class="secondary email-button" disabled aria-disabled="true">' in login

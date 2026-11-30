@@ -66,8 +66,10 @@ def web(login_settings, clock, mailer):
         yield client
 
 
-def ask(client, email=ME, ip="203.0.113.7", headers=SAME):
-    return client.post("/auth/email", json={"email": email}, headers={**headers, "CF-Connecting-IP": ip})
+def ask(client, email=ME, ip="203.0.113.7", headers=SAME, terms=True):
+    """POST /auth/email as /login sends it: with the "I agree" box ticked (accepted_terms)."""
+    body = {"email": email} if terms is None else {"email": email, "accepted_terms": terms}
+    return client.post("/auth/email", json=body, headers={**headers, "CF-Connecting-IP": ip})
 
 
 def sign_in(client, mailer, email=ME):

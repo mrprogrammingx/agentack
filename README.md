@@ -134,7 +134,10 @@ support can tell them apart.
 | `AGENTACK_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
 | `AGENTACK_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
 | `AGENTACK_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
-| `AGENTACK_PRIVACY_URL` | both | empty | Footer "Privacy" link on the two home pages. Empty: no link. |
+| `AGENTACK_PRIVACY_URL` | both | empty | Footer "Privacy" link, only for a policy hosted elsewhere. Empty: AgenTack's own `/privacy`. |
+| `AGENTACK_OPERATOR_NAME` | both | empty | Who runs AgenTack (a person or a company), on `/about`, `/privacy`, `/terms` and in the footer. Empty: "run by its operator". See "About, Privacy and Terms". |
+| `AGENTACK_OPERATOR_COUNTRY` | API | empty | The operator's country, also the Terms' governing law. Empty: no country line. |
+| `AGENTACK_OPERATOR_ADDRESS` | API | empty | A postal address for the Privacy Policy. Empty: not shown. |
 | `AGENTACK_MCP_URL` | API | empty | The hosted [agentack-mcp](https://github.com/mrprogrammingx/agentack-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/agents/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
 | `AGENTACK_INTERNAL_SECRET` | API | empty | Bearer secret for the internal key endpoint agentack-mcp calls, at least 32 characters (`openssl rand -hex 32`). Empty: the internal app does not start. **Secret.** See "Internal key endpoint". |
 | `AGENTACK_INTERNAL_PORT` | API | 8002 | Port of the internal app inside the api container. Never published, never in the tunnel. |
@@ -425,8 +428,29 @@ analytics hosts; there is no inline script. Every element that shows or takes an
 an email carries `data-clarity-mask="True"`. Events are fixed names with fixed reasons only
 (`trial_key_click`, `trial_key_created`, `trial_key_error`, `keep_submit`, `keep_success`,
 `keep_error`, `read_api_click`, `open_dashboard_click`, `dashboard_sign_in`); no key, email,
-slug or URL is ever sent. Nothing loads on `localhost`. Set `AGENTACK_PRIVACY_URL` to the
-policy that discloses it.
+slug or URL is ever sent. Nothing loads on `localhost`. AgenTack's own `/privacy` page
+discloses it (`AGENTACK_PRIVACY_URL` points the footer elsewhere instead).
+
+**About, Privacy and Terms.** `/about`, `/privacy` and `/terms` are light people's pages
+with no script at all, in the sitemap. Who runs AgenTack comes from
+`AGENTACK_OPERATOR_NAME`, `AGENTACK_OPERATOR_COUNTRY` and `AGENTACK_OPERATOR_ADDRESS`, the
+contact from `AGENTACK_CONTACT_EMAIL` (else `AGENTACK_ABUSE_EMAIL`), and abuse reports go to
+`AGENTACK_ABUSE_EMAIL`; any of them may be empty. The Privacy Policy's numbers (link and
+session lifetimes, the guest time, the cleanup interval) come from the code and settings that
+enforce them, and its analytics part follows `AGENTACK_GA_ID` and `AGENTACK_CLARITY_ID`.
+`LEGAL_VERSION` in `app/legal.py` is their "Last updated" date: bump it when either page
+changes in substance. Every page of ours (never users' sites) has one footer: About, Terms,
+Privacy, Contact, For developers and the copyright line.
+
+**I agree.** Email sign-in and "Keep my sites" make an account, so both forms have a
+required "I agree to the Terms of Service and Privacy Policy" box, and `POST /auth/email` and
+`POST /auth/keep` answer 400 `terms_not_accepted` without `"accepted_terms": true` (or the
+current `LEGAL_VERSION`). The version and its time ride on the link and are stored on the
+account (`keys.terms_version`, `keys.terms_accepted_at`) when it is confirmed; an older stored
+version is replaced, a newer one never. The box is asked on every email sign-in: the form
+can't know whether the address has an account without telling anyone who types it. Guests
+see one line under "Try as a guest"; the API docs and the agent dashboard say using AgenTack
+means agreeing. API keys and the API itself are unchanged.
 
 **Search engines.** The API host's `/` is the canonical home; the sites home page points
 its `rel=canonical` there. `/` and `/agents/docs` carry a description, canonical, Open Graph and

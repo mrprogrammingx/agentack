@@ -96,8 +96,10 @@ def trial_api(trial_settings, clock, fake_turnstile, mailer):
         yield client
 
 
-def ask_keep(api, trial, email=ME, ip="203.0.113.7", headers=SAME):
-    return api.post("/auth/keep", json={"email": email}, headers={**auth(trial), **headers, "CF-Connecting-IP": ip})
+def ask_keep(api, trial, email=ME, ip="203.0.113.7", headers=SAME, terms=True):
+    """POST /auth/keep as the Keep popup sends it: with the "I agree" box ticked."""
+    body = {"email": email} if terms is None else {"email": email, "accepted_terms": terms}
+    return api.post("/auth/keep", json=body, headers={**auth(trial), **headers, "CF-Connecting-IP": ip})
 
 
 def confirm(api, mailer):
@@ -322,7 +324,9 @@ def test_only_this_origin_may_ask(trial_api, mailer, headers):
 
 
 def test_keep_links_share_the_hourly_limits_with_sign_in(trial_api, mailer):
-    assert trial_api.post("/auth/email", json={"email": ME}, headers={**SAME, "CF-Connecting-IP": "203.0.113.7"}).status_code == 202
+    assert trial_api.post(
+        "/auth/email", json={"email": ME, "accepted_terms": True}, headers={**SAME, "CF-Connecting-IP": "203.0.113.7"}
+    ).status_code == 202
     for _ in range(2):
         assert ask_keep(trial_api, trial_key(trial_api, ip="198.51.100.1")).status_code == 202
     r = ask_keep(trial_api, trial_key(trial_api, ip="198.51.100.2"))

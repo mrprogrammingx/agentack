@@ -101,11 +101,15 @@
     keepCancel: document.getElementById("keep-cancel"),
     keepStatus: document.getElementById("keep-dialog-status"),
     keepError: document.getElementById("keep-dialog-error"),
+    keepTerms: document.getElementById("keep-terms"),
+    keepTermsError: document.getElementById("keep-terms-error"),
     keyDetails: document.getElementById("key-signin"),
     emailStart: document.getElementById("email-start"),
     emailForm: document.getElementById("email-form"),
     emailInput: document.getElementById("email"),
     emailSubmit: document.getElementById("email-submit"),
+    emailTerms: document.getElementById("email-terms"),
+    emailTermsError: document.getElementById("email-terms-error"),
     plan: document.getElementById("plan"),
     expiry: document.getElementById("expiry"),
   };
@@ -1075,6 +1079,33 @@
     els.heading.focus();
   }
 
+  // The forms that make an account (email sign-in, Keep my sites) carry a required "I agree
+  // to the Terms of Service and Privacy Policy" box. Unticked, nothing is sent and a short
+  // message shows by the box; ticked, the request says so (accepted_terms), and the server
+  // checks it too.
+  const TERMS_NEEDED = "Please tick the box to agree to the Terms of Service and Privacy Policy.";
+
+  function termsAgreed(box, message) {
+    const agreed = Boolean(box && box.checked);
+    if (message) {
+      message.textContent = agreed ? "" : TERMS_NEEDED;
+    }
+    if (!agreed && box) {
+      box.focus();
+    }
+    return agreed;
+  }
+
+  function clearOnTick(box, message) {
+    if (box && message) {
+      box.addEventListener("change", function () {
+        if (box.checked) {
+          message.textContent = "";
+        }
+      });
+    }
+  }
+
   function showEmailForm() {
     els.emailStart.hidden = true;
     els.emailForm.hidden = false;
@@ -1090,13 +1121,16 @@
       els.emailInput.focus();
       return;
     }
+    if (!termsAgreed(els.emailTerms, els.emailTermsError)) {
+      return;
+    }
     els.emailSubmit.disabled = true;
     say("Sending your sign-in link…");
     const result = await settle(
       fetch("/auth/email", {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email }),
+        body: JSON.stringify({ email: email, accepted_terms: true }),
         cache: "no-store",
         credentials: "same-origin",
         redirect: "error",
@@ -1144,6 +1178,9 @@
       return;
     }
     keepSay("", "");
+    if (els.keepTermsError) {
+      els.keepTermsError.textContent = "";
+    }
     els.keepSend.disabled = false;
     els.keepDialog.showModal();
     els.keepEmail.focus();
@@ -1157,6 +1194,10 @@
       els.keepEmail.focus();
       return;
     }
+    keepSay("", "");
+    if (!termsAgreed(els.keepTerms, els.keepTermsError)) {
+      return;
+    }
     if (apiKey === null) {
       return;
     }
@@ -1166,7 +1207,7 @@
       fetch("/auth/keep", {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
-        body: JSON.stringify({ email: email }),
+        body: JSON.stringify({ email: email, accepted_terms: true }),
         cache: "no-store",
         credentials: "same-origin",
         redirect: "error",
@@ -1181,6 +1222,8 @@
     keepSay("", result.status === 0 ? UNREACHABLE : serverMessage(result, "We couldn't send the email (HTTP " + result.status + ")."));
   }
 
+  clearOnTick(els.emailTerms, els.emailTermsError);
+  clearOnTick(els.keepTerms, els.keepTermsError);
   if (els.keepSites && els.keepDialog && els.keepForm && els.keepEmail && els.keepSend) {
     els.keepSites.addEventListener("click", openKeep);
     els.keepForm.addEventListener("submit", sendKeepLink);

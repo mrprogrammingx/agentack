@@ -81,7 +81,23 @@ def test_everything_else_is_still_the_json_404(api, path):
     r = api.get(path)
     assert r.status_code == 404
     assert r.content == NOT_FOUND
-    assert _headers(r) == {"content-type": "application/json", "content-length": str(len(NOT_FOUND))}
+    assert _headers(r) == {
+        "content-type": "application/json", "content-length": str(len(NOT_FOUND)), "cache-control": "no-store"
+    }
+
+
+@pytest.mark.parametrize(("method", "path", "status"), [
+    ("GET", "/clients/not-there-yet.svg", 404),  # a file asked for while a deploy is rolling out
+    ("GET", "/v1/sites", 401),
+    ("POST", "/", 405),
+    ("GET", "/connect", 404),  # no MCP URL in the test settings
+])
+def test_errors_are_never_cached(api, method, path, status):
+    # Cloudflare caches 404s for static-looking paths when the origin says nothing, so a
+    # logo requested a moment before its deploy stayed "not found" for hours.
+    r = api.request(method, path)
+    assert r.status_code == status
+    assert r.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize("raw", ["//", "//ui.css", "/ui.css%00", "/./ui.css"])
@@ -101,7 +117,8 @@ def test_v1_responses_are_unchanged(api, make_key):
     body = b'{"error":{"code":"unauthorized","message":"missing API key"}}'
     assert (r.content, _headers(r)) == (
         body,
-        {"content-type": "application/json", "content-length": str(len(body)), "www-authenticate": "Bearer"},
+        {"content-type": "application/json", "content-length": str(len(body)), "www-authenticate": "Bearer",
+         "cache-control": "no-store"},
     )
 
 

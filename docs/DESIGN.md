@@ -442,7 +442,7 @@ dashboard reads once and removes with `history.replaceState`.
 
 The four API routes are fixed routes served from in-memory bytes: there is no static-files
 mount and no filesystem lookup by request path. Any other method on them gets the JSON
-405, and `/dashboard/`, `/docs`, `/openapi.json` and `/favicon.ico` stay JSON 404s. Every
+405, and `/dashboard/`, `/docs/`, `/openapi.json` and `/favicon.ico` stay JSON 404s. Every
 response from these four routes carries exactly:
 
 - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`

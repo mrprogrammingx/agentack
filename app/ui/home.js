@@ -238,7 +238,10 @@
   function show(issued) {
     els.key.value = issued.key;
     els.curl.textContent = typeof issued.example_curl === "string" ? issued.example_curl : "";
-    els.dashboard.href = api + "/dashboard#key=" + encodeURIComponent(issued.key);
+    // This page is for agents and developers: its key opens the agent dashboard. A guest sent
+    // here by the human dashboard's "Try as a guest" goes back to that one.
+    const target = handBack ? "/dashboard#key=" : "/agents/dashboard#key=";
+    els.dashboard.href = api + target + encodeURIComponent(issued.key);
     if (handBack) {
       // replace, not assign: Back then skips this page instead of making another key.
       say("Opening your dashboard…");

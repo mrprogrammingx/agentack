@@ -348,7 +348,7 @@ def sites_landing(
     api = escape(api_base_url.rstrip("/"))
     sites = escape(sites_base_url.rstrip("/"))
     actions = (
-        f'<a class="button" href="{api}/dashboard" data-track="open_dashboard_click">Open the dashboard</a>\n'
+        f'<a class="button" href="{api}{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">Open the dashboard</a>\n'
         f'<a class="button ghost" href="{api}{DOCS_PATH}" data-track="read_api_click">Read the API</a>'
     )
     if turnstile_site_key:
@@ -367,7 +367,7 @@ def sites_landing(
         + _trial_card(api, turnstile_site_key, trial_key_minutes, trial_info)
         + '<section class="card" aria-labelledby="manage-title">\n'
         '<h2 id="manage-title">Manage your sites</h2>\n'
-        f'<p>Use the <a href="{api}/dashboard" data-track="open_dashboard_click">dashboard</a> to publish, update, open and delete your '
+        f'<p>Use the <a href="{api}{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">dashboard</a> to publish, update, open and delete your '
         "sites.</p>\n"
         '<p class="hint">You sign in there with your API key, and it stays in that browser tab only.</p>\n'
         "</section>\n"
@@ -488,7 +488,7 @@ def api_landing(
             "HTTP and get a live link back. Sites are served from "
             f'<a href="{sites}/">{sites}</a>. '
             f'<span class="hint">Last updated <time datetime="{DOCS_UPDATED}">{_long_date(DOCS_UPDATED)}</time>.</span>',
-            '<a class="button" href="/dashboard" data-track="open_dashboard_click">Open the dashboard</a>\n'
+            f'<a class="button" href="{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">Open the dashboard</a>\n'
             '<a class="button ghost" href="#reference" data-track="read_api_click">Read the API</a>',
             _terminal(api, sites),
         )
@@ -539,7 +539,7 @@ def api_landing(
         + '<section class="section card" aria-labelledby="dashboard-title">\n'
         '<h2 id="dashboard-title">Dashboard</h2>\n'
         "<p>Publish, update, open and delete your sites in the browser.</p>\n"
-        '<p class="actions"><a class="button" href="/dashboard" data-track="open_dashboard_click">Open the dashboard</a> '
+        f'<p class="actions"><a class="button" href="{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">Open the dashboard</a> '
         f'<a class="button secondary" href="{sites}/">Go to the sites server</a></p>\n'
         "</section>"
     )
@@ -574,14 +574,6 @@ _SEEDLING = (
 )
 
 
-def _duration_words(minutes: int) -> str:
-    """60 → "1 hour", 120 → "2 hours", 90 → "90 minutes"."""
-    if minutes % 60 == 0:
-        hours = minutes // 60
-        return "1 hour" if hours == 1 else f"{hours} hours"
-    return "1 minute" if minutes == 1 else f"{minutes} minutes"
-
-
 def _guest_start(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool) -> str:
     """The "Try as a guest" part of the sign-in card. The bot check runs on the sites home
     page (the only origin that loads Turnstile); it makes the free key and hands it back
@@ -590,10 +582,64 @@ def _guest_start(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_
     return (
         "<p>Publish your first site in a minute. No sign-up.</p>\n"
         f'<a class="button guest-button" id="guest" href="{escape(guest_url)}">Try as a guest</a>\n'
-        f'<p class="hint">A free key that works for {_duration_words(trial_minutes)}, for up to '
+        f'<p class="hint">A free key that works for {duration_words(trial_minutes)[0]}, for up to '
         f"{trial_max_sites} sites.{keep}</p>\n"
         '<details id="key-signin">\n'
         "<summary>Have an API key? Sign in with it</summary>\n"
+    )
+
+
+_KEY_FORM_FIELDS = (
+    '<label for="api-key">API key</label>\n'
+    '<input id="api-key" data-clarity-mask="True" type="password" autocomplete="off" autocapitalize="off" '
+    'spellcheck="false" aria-describedby="key-note">\n'
+    '<div class="check-row">\n'
+    '<input id="remember" type="checkbox" checked aria-describedby="key-note">\n'
+    '<label for="remember">Keep this key in this tab until I close it</label>\n'
+    "</div>\n"
+    '<p class="hint" id="key-note">You stay signed in when you reload, until you close this tab. '
+    "On a shared computer, untick the box: the key then lives only in this page’s memory.</p>\n"
+    '<button type="submit">Sign in</button>\n'
+)
+
+
+def _agents_signin() -> str:
+    """The agent sign-in: paste an API key, nothing else. The URL follows the state:
+    /agents/login while signed out, /agents/dashboard once signed in (dashboard.js)."""
+    return (
+        f'<section id="signin" aria-labelledby="signin-title" data-login-path="{AGENTS_LOGIN_PATH}" '
+        f'data-dashboard-path="{AGENTS_DASHBOARD_PATH}">\n'
+        '<form id="signin-form" data-clarity-mask="True" class="card signin-card" novalidate>\n'
+        f'<span class="tile-icon">{ICON_KEY}</span>\n'
+        '<h2 id="signin-title">Sign in</h2>\n'
+        "<p>Welcome! Paste your API key. It starts with <code>ap_</code>.</p>\n"
+        + _KEY_FORM_FIELDS
+        + "</form>\n"
+        "</section>\n"
+    )
+
+
+def _human_signin(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool) -> str:
+    """The sign-in on /dashboard: "Try as a guest" first (with free keys on), the API key
+    form folded away. Its light restyle and email sign-in come next."""
+    start = (
+        _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled)
+        if guest_url
+        else '<details id="key-signin" open>\n<summary>Sign in with your API key</summary>\n'
+    )
+    return (
+        '<section id="signin" aria-labelledby="signin-title">\n'
+        '<div class="card signin-card">\n'
+        f'<span class="tile-icon">{ICON_KEY}</span>\n'
+        '<h2 id="signin-title">Get started</h2>\n'
+        + start
+        + '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
+        "<p>Paste your API key. It starts with <code>ap_</code>.</p>\n"
+        + _KEY_FORM_FIELDS
+        + "</form>\n"
+        "</details>\n"
+        "</div>\n"
+        "</section>\n"
     )
 
 
@@ -602,17 +648,19 @@ def dashboard_page(
     keep_enabled: bool = True,
     analytics: Analytics = NO_ANALYTICS,
     *,
+    agents: bool = False,
     guest_url: str = "",
     trial_minutes: int = 60,
     trial_max_sites: int = 3,
 ) -> bytes:
-    """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline. With a
-    guest_url (free keys on), the sign-in card leads with "Try as a guest" and folds the API
-    key form away; without it, the key form is open."""
-    start = (
-        _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled)
-        if guest_url
-        else '<details id="key-signin" open>\n<summary>Sign in with your API key</summary>\n'
+    """The dashboard shell. All behaviour is in /dashboard.js; nothing inline. agents=True is
+    the agent dashboard (/agents/login and /agents/dashboard): API key sign-in only. Otherwise
+    the human one (/dashboard): with a guest_url (free keys on) it leads with "Try as a guest"
+    and folds the API key form away."""
+    signin = (
+        _agents_signin()
+        if agents
+        else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled)
     )
     body = (
         '<section class="hero hero-compact">\n'
@@ -624,28 +672,8 @@ def dashboard_page(
         "</section>\n"
         '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
         'directly; see the <a href="/">API home page</a>.</p></noscript>\n'
-        '<section id="signin" aria-labelledby="signin-title">\n'
-        '<div class="card signin-card">\n'
-        f'<span class="tile-icon">{ICON_KEY}</span>\n'
-        '<h2 id="signin-title">Get started</h2>\n'
-        + start
-        + '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
-        "<p>Paste your API key. It starts with <code>ap_</code>.</p>\n"
-        '<label for="api-key">API key</label>\n'
-        '<input id="api-key" data-clarity-mask="True" type="password" autocomplete="off" autocapitalize="off" '
-        'spellcheck="false" aria-describedby="key-note">\n'
-        '<div class="check-row">\n'
-        '<input id="remember" type="checkbox" checked aria-describedby="key-note">\n'
-        '<label for="remember">Keep this key in this tab until I close it</label>\n'
-        "</div>\n"
-        '<p class="hint" id="key-note">You stay signed in when you reload, until you close this tab. '
-        "On a shared computer, untick the box: the key then lives only in this page’s memory.</p>\n"
-        '<button type="submit">Sign in</button>\n'
-        "</form>\n"
-        "</details>\n"
-        "</div>\n"
-        "</section>\n"
-        '<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>\n'
+        + signin
+        + '<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>\n'
         '<p id="error" data-clarity-mask="True" class="error" role="alert"></p>\n'
         '<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title" hidden>\n'
         '<div class="toolbar">\n'
@@ -693,7 +721,10 @@ def dashboard_page(
 # The date the docs last changed in substance; shown on /docs and used as the sitemap's
 # lastmod. Bump it when the API reference or the FAQ changes.
 DOCS_UPDATED = "2026-11-28"
-DOCS_PATH = "/docs"
+DOCS_PATH = "/agents/docs"
+# The agent dashboard (dark, API key sign-in). The human dashboard stays at /dashboard.
+AGENTS_LOGIN_PATH = "/agents/login"
+AGENTS_DASHBOARD_PATH = "/agents/dashboard"
 
 HOME_TITLE = "AgenTack: Let AI Agents Publish Websites via API"
 HOME_DESCRIPTION = (

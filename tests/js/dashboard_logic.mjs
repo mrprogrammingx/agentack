@@ -158,13 +158,20 @@ function boot(options = {}) {
   };
   const opened = [];
   context.window = { open: (url, target, features) => opened.push({ url, target, features }) };
-  const address = { pathname: "/dashboard", search: "", hash: options.hash || "" };
+  const address = { pathname: options.pathname || "/dashboard", search: "", hash: options.hash || "" };
+  // options.signinPaths: the agent page's data-login-path / data-dashboard-path on #signin.
+  if (options.signinPaths) {
+    env.$("signin").setAttribute("data-login-path", options.signinPaths[0]);
+    env.$("signin").setAttribute("data-dashboard-path", options.signinPaths[1]);
+  }
   const historyCalls = [];
   context.location = address;
   context.history = {
     replaceState(state, title, url) {
       historyCalls.push(url);
       address.hash = "";
+      const path = String(url).split(/[?#]/)[0];
+      if (path) address.pathname = path;
     },
   };
   if (options.storageAccessThrows) {
@@ -735,6 +742,44 @@ async function keyFormFoldsAway() {
   );
 }
 
+// The agent dashboard: one page at two addresses, kept in step with the signed-in state.
+const AGENT_PATHS = ["/agents/login", "/agents/dashboard"];
+
+async function agentAddresses() {
+  const page = boot({ pathname: "/agents/dashboard", signinPaths: AGENT_PATHS });
+  await settle();
+  check("agents: signed out at /agents/dashboard, the address becomes /agents/login", page.address.pathname === "/agents/login" && page.calls.length === 0);
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(KEY);
+  check("agents: after sign-in the address is /agents/dashboard", signedIn(page) && page.address.pathname === "/agents/dashboard");
+  check("agents: the key is never in the address", page.historyCalls.every((url) => !url.includes(KEY)));
+  await page.$("sign-out").fire("click");
+  await settle();
+  check("agents: signing out goes back to /agents/login", page.address.pathname === "/agents/login");
+
+  // A reload at /agents/login with the key kept in the tab lands on /agents/dashboard.
+  const reloaded = boot({ pathname: "/agents/login", signinPaths: AGENT_PATHS, sessionStorage: page.sessionStorage });
+  check("agents: sign-out cleared the kept key", reloaded.sessionStorage.items.size === 0);
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(KEY);
+  const back = boot({
+    pathname: "/agents/login",
+    signinPaths: AGENT_PATHS,
+    sessionStorage: page.sessionStorage,
+    replies: [{ status: 200, body: { sites: [] } }],
+  });
+  await settle();
+  check("agents: a kept key at /agents/login signs in and moves to /agents/dashboard", signedIn(back) && back.address.pathname === "/agents/dashboard");
+
+  // The human dashboard names no addresses: it never rewrites the address bar.
+  const human = boot();
+  human.reply({ status: 200, body: { sites: [] } });
+  await human.signIn(KEY);
+  await human.$("sign-out").fire("click");
+  await settle();
+  check("agents: the human dashboard never changes its address", human.historyCalls.length === 0 && human.address.pathname === "/dashboard");
+}
+
 async function trialCountdown() {
   const page = boot();
   const plan = page.$("plan");
@@ -947,6 +992,7 @@ const SCENARIOS = [
   ],
   ["plan line", planLine],
   ["trial countdown", trialCountdown],
+  ["agents: addresses", agentAddresses],
   ["guest: key form", keyFormFoldsAway],
   ["trial: key in the fragment", trialKeyFromFragment],
   ["trial: bad fragment", trialBadFragment],

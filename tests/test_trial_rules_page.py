@@ -28,7 +28,7 @@ def pages(settings, clock, turnstile) -> tuple[str, str]:
     """(sites home, API docs) for these settings."""
     sites = asgi_get(create_sites(settings, clock=clock), "/").body.decode()
     with TestClient(create_api(settings, clock=clock, turnstile=turnstile)) as api:
-        return sites, api.get("/docs").text
+        return sites, api.get("/agents/docs").text
 
 
 def rules_of(page: str) -> str:
@@ -86,7 +86,7 @@ def test_the_upload_rule_uses_the_same_list(trial_api, monkeypatch):
 def test_no_rules_when_trial_keys_are_off(settings, clock):
     sites = asgi_get(create_sites(settings, clock=clock), "/").body.decode()
     with TestClient(create_api(settings)) as api:
-        api_page = api.get("/docs").text
+        api_page = api.get("/agents/docs").text
     for page in (sites, api_page):
         assert 'id="trial-rules"' not in page and "The free trial includes" not in page
     assert "Limits for free trial keys" not in api_page

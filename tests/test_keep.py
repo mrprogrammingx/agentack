@@ -367,3 +367,8 @@ def test_keep_limits_come_from_settings(settings, clock, fake_turnstile):
         assert keep(client, trial_key(client, ip="198.51.100.1"), ip="198.51.100.1").status_code == 201
         assert keep(client, trial_key(client, ip="198.51.100.2"), ip="198.51.100.2").status_code == 201
         assert keep(client, trial_key(client, ip="198.51.100.3"), ip="198.51.100.3").status_code == 409
+
+
+def test_agent_dashboard_has_the_keep_button_too(trial_api):
+    page = trial_api.get("/agents/dashboard").text
+    assert 'id="keep-sites" data-sites="http://localhost:8001"' in page

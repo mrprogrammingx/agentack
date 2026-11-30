@@ -135,7 +135,7 @@ support can tell them apart.
 | `AGENTACK_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
 | `AGENTACK_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
 | `AGENTACK_PRIVACY_URL` | both | empty | Footer "Privacy" link on the two home pages. Empty: no link. |
-| `AGENTACK_MCP_URL` | API | empty | The hosted [agentack-mcp](https://github.com/mrprogrammingx/agentack-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
+| `AGENTACK_MCP_URL` | API | empty | The hosted [agentack-mcp](https://github.com/mrprogrammingx/agentack-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/agents/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
 | `AGENTACK_INTERNAL_SECRET` | API | empty | Bearer secret for the internal key endpoint agentack-mcp calls, at least 32 characters (`openssl rand -hex 32`). Empty: the internal app does not start. **Secret.** See "Internal key endpoint". |
 | `AGENTACK_INTERNAL_PORT` | API | 8002 | Port of the internal app inside the api container. Never published, never in the tunnel. |
 
@@ -354,17 +354,21 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 
 | URL | What it is |
 |---|---|
-| `http://localhost:8001/` | Sites home: what AgenTack is, a curl example for publishing, "Try it free" (or, with trial keys off, how an operator makes a key), and a link to the dashboard. |
+| `http://localhost:8001/` | Sites home (for agents and developers): what AgenTack is, a curl example for publishing, "Try it free" (or, with trial keys off, how an operator makes a key), and a link to the agent dashboard. |
 | `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
 | `http://localhost:8000/` | Product home (the one canonical home for search): what AgenTack is, the curl example, and a FAQ. |
-| `http://localhost:8000/docs` | API reference: base URL, auth header, endpoints and limits, with a last-updated date. |
-| `http://localhost:8000/dashboard` | The owner dashboard: try it as a guest (with free keys on) or sign in with your key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
+| `http://localhost:8000/dashboard` | The dashboard for people: try it as a guest (with free keys on) or sign in with a key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
+| `http://localhost:8000/agents/docs` | For agents and developers: the API reference (base URL, auth header, endpoints and limits, with a last-updated date). `/docs` redirects here (301). |
+| `http://localhost:8000/agents/login` | For agents and developers: sign in with an API key. The same page as `/agents/dashboard`; the address follows the state (`/agents/login` signed out, `/agents/dashboard` signed in) without a reload. |
+| `http://localhost:8000/agents/dashboard` | For agents and developers: the same dashboard as `/dashboard`, signed in with an API key. Both share the sign-in kept in the tab. |
 | `http://localhost:8000/admin` | Operator stats, read-only, behind `ADMIN_PASSWORD`; a 404 when it isn't set. See below. |
 
-The API server serves these HTML routes: `/`, `/docs`, `/dashboard`, `/ui.css`, `/dashboard.js`,
+Pages for people stay at the top (`/`, `/dashboard`); pages for agents and developers live
+under `/agents/`. The API server serves these HTML routes: `/`, `/dashboard`, `/agents/docs`,
+`/agents/login`, `/agents/dashboard`, `/ui.css`, `/dashboard.js`,
 and `/admin` when it's turned on, plus `/robots.txt`, `/sitemap.xml`, `/llms.txt`,
-`/llms-full.txt` and `/og-image.png`. Everything else on it, `/v1` included, stays JSON as
-before.
+`/llms-full.txt` and `/og-image.png`, and `/docs` as a 301 to `/agents/docs`. Everything else
+on it, `/v1` included, stays JSON as before.
 
 **Analytics.** Set `AGENTACK_GA_ID` (and optionally `AGENTACK_CLARITY_ID`) to load
 Google Analytics 4 and Microsoft Clarity from one same-origin file, `/static/analytics.js`,
@@ -380,11 +384,11 @@ slug or URL is ever sent. Nothing loads on `localhost`. Set `AGENTACK_PRIVACY_UR
 policy that discloses it.
 
 **Search engines.** The API host's `/` is the canonical home; the sites home page points
-its `rel=canonical` there. `/` and `/docs` carry a description, canonical, Open Graph and
+its `rel=canonical` there. `/` and `/agents/docs` carry a description, canonical, Open Graph and
 Twitter tags and JSON-LD (WebSite, Organization, SoftwareApplication and FAQPage on `/`,
-TechArticle on `/docs`); every URL in them is built from `AGENTACK_API_BASE_URL`.
+TechArticle on `/agents/docs`); every URL in them is built from `AGENTACK_API_BASE_URL`.
 `/robots.txt` allows all crawlers (AI crawlers named too) except `/v1/` and `/admin`, and
-`/sitemap.xml` lists `/` and `/docs` only. Users' sites never rank under the AgenTack
+`/sitemap.xml` lists `/` and `/agents/docs` only. Users' sites never rank under the AgenTack
 name: trial and kept sites send `X-Robots-Tag: noindex, nofollow`, and standard sites send
 `X-Robots-Tag: noindex` unless `AGENTACK_INDEX_USER_SITES=true`. It is a header only, so
 uploaded HTML is never changed. An expired trial site answers 410 Gone; any other miss is
@@ -440,7 +444,7 @@ two ways:
 - **Hosted** (Streamable HTTP): users add it by URL with their own key as a Bearer header.
   It runs next to this deployment on `agentack_net` and calls `api:8000`; see its
   `docs/DEPLOY.md`. Set `AGENTACK_MCP_URL` to its public URL to show it on the home page,
-  `/docs` and `llms.txt`.
+  `/agents/docs` and `llms.txt`.
 
   ```bash
   claude mcp add --transport http agentack https://mcp.example.com/mcp --header "Authorization: Bearer ap_..."
@@ -564,7 +568,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 127 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 134 checks of
 sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:

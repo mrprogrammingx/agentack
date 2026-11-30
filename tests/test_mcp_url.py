@@ -26,11 +26,11 @@ def test_home_shows_the_url_and_the_claude_code_command(mcp_api):
     assert f"<code>{MCP}</code>" in text
     assert "claude mcp add --transport http agentack" in text
     assert "&quot;Authorization: Bearer ap_…&quot;" in text  # HTML-escaped in the page
-    assert '/docs#mcp-title' in text
+    assert '/agents/docs#mcp-title' in text
 
 
 def test_docs_has_an_mcp_section(mcp_api):
-    text = mcp_api.get("/docs").text
+    text = mcp_api.get("/agents/docs").text
     assert '<h2 id="mcp-title">MCP server</h2>' in text
     assert "create_website" in text
     # Cursor reads "url"; Gemini CLI reads "httpUrl". Each snippet names only its own client.
@@ -49,7 +49,7 @@ def test_faq_and_llms_txt_name_the_url(mcp_api):
 
 
 def test_nothing_changes_without_the_setting(api):
-    home, docs, llms = api.get("/").text, api.get("/docs").text, api.get("/llms.txt").text
+    home, docs, llms = api.get("/").text, api.get("/agents/docs").text, api.get("/llms.txt").text
     assert "claude mcp add" not in home + docs
     assert "MCP server (Streamable HTTP)" not in llms
     assert '<h2 id="mcp-title">MCP server</h2>' not in docs

@@ -59,6 +59,9 @@ def error_response(
     error = {"code": code, "message": message}
     if docs:
         error["docs"] = docs
+    # Never cached: Cloudflare caches 404s for static-looking paths (.svg, .png…) when the
+    # origin says nothing, so a file asked for during a deploy stayed "not found" for hours.
+    headers = {"Cache-Control": "no-store", **(headers or {})}
     return JSONResponse({"error": error}, status_code=status_code, headers=headers)
 
 

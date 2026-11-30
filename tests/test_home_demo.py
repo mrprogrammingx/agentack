@@ -95,7 +95,7 @@ def test_the_hero_buttons_with_everything_on():
     assert ('<p class="demo-fact">No sign-up needed: guest sites stay online for 1 hour, up to 3 sites. '
             "Add your email to keep them, still free.</p>") in main
     assert '<p class="demo-fallback"><a href="/login">Upload your files</a></p>' in main
-    assert ('<p class="hero-more"><a class="client-more" href="/agents/docs#mcp">Other MCP clients '
+    assert ('<p class="hero-more"><a class="client-more" href="/connect#other-clients">Other MCP clients '
             '<span aria-hidden="true">→</span></a></p>') in main
     assert "ChatGPT" not in main and "official" not in main.lower() and "partner" not in main.lower()
 
@@ -164,18 +164,18 @@ def test_without_an_mcp_url_there_is_no_add_to_claude_and_no_agent_card():
     assert "I have my website files" in section
 
 
-def test_without_free_keys_it_is_get_a_key_and_no_popup():
+def test_without_free_keys_it_is_start_free_and_no_popup():
     section = _section(_home(trial=False))
-    assert ('<a class="ag-pill ag-pill-outline hero-btn" href="/login">Get a key</a>') in section
+    assert ('<a class="ag-pill ag-pill-outline hero-btn" href="/login">Start free</a>') in section
     assert "popover" not in section and "guest sites" not in section and "I have my website files" not in section
     assert "Try it in your browser" not in section and "demo-fallback" not in section
     assert 'href="/connect#claude"' in section  # Add to Claude stays
 
 
-def test_with_neither_it_is_only_get_a_key():
+def test_with_neither_it_is_only_start_free():
     main = _main(_section(_home(trial=False, mcp=False)))
     cta = re.search(r'<div class="hero-cta">\n(.*?)</div>', main, re.S).group(1)
-    assert cta == '<a class="ag-pill ag-pill-navy hero-btn" href="/login">Get a key</a>\n'
+    assert cta == '<a class="ag-pill ag-pill-navy hero-btn" href="/login">Start free</a>\n'
     assert "demo-fact" not in main and "Other MCP clients" not in main
 
 
@@ -210,7 +210,7 @@ def test_coming_soon_picture_is_hidden_and_has_nothing_to_press():
 
 def test_coming_soon_without_an_mcp_url_links_to_login():
     soon = _soon(_home(mcp=False))
-    assert '<a class="soon-link" href="/login">Get a key <span aria-hidden="true">→</span></a>' in soon
+    assert '<a class="soon-link" href="/login">Start free <span aria-hidden="true">→</span></a>' in soon
     assert "/connect" not in soon
 
 
@@ -294,7 +294,8 @@ def test_connect_page_steps(mcp_api):
     assert "Free accounts hold up to 3 sites.</p>" in text and "Contact us" not in text
     assert '<a href="/agents/docs#mcp">MCP setup in the API docs</a>' in text
     assert "<script>" not in text and " style=" not in text and offsite_references(text) == []
-    assert "ChatGPT" not in text
+    # ChatGPT is only named as "steps to come" in the other-apps section, never with steps.
+    assert text.count("ChatGPT") == 1 and "ChatGPT and other apps will get their own steps here" in text
     assert '<link rel="canonical" href="http://localhost:8000/connect">' in text
 
 

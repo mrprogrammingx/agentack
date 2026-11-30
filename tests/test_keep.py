@@ -265,6 +265,8 @@ def test_a_link_confirmed_after_the_guest_time_does_nothing(trial_api, mailer, c
     clock.advance(minutes=10, seconds=1)  # the link is still good; the guest time is over
     r = confirm(trial_api, mailer)
     assert r.status_code == 400 and "Your guest time ran out" in r.text
+    assert "Your guest time ended before the email was confirmed, so the guest sites are gone." in r.text
+    assert "guest key" not in r.text
     assert keys_with(data_dir, ME) == [] and db_rows(data_dir, "SELECT * FROM sessions") == []
     assert {r["key_kind"] for r in db_rows(data_dir, "SELECT key_kind FROM sites")} == {"trial"}
 
@@ -441,7 +443,9 @@ def test_old_databases_are_widened_for_kept(settings, data_dir):
 
 def test_banner_links_to_keep(trial_api, sites_app):
     site = create_site(trial_api, trial_key(trial_api), **{"index.html": PAGE})
-    assert 'href="/#keep"' in asgi_get(sites_app, f"/s/{site['slug']}/").body.decode()
+    page = asgi_get(sites_app, f"/s/{site['slug']}/").body.decode()
+    # The people's dashboard, whose sign-in card says where Keep my sites is.
+    assert f'href="{API}/dashboard#keep-help" target="_top">Keep this site →' in page
 
 
 def test_home_page_keep_card_points_to_the_dashboard(trial_settings, clock):

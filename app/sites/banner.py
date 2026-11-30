@@ -25,6 +25,8 @@ from urllib.parse import quote
 from app.storage import htmlscan
 
 ROBOTS = "noindex, nofollow"
+# On the people's dashboard (API host): the sign-in card's note on keeping a guest site.
+KEEP_HELP_PATH = "/dashboard#keep-help"
 BANNER_HEIGHT_PX = 36
 _META_ROBOTS = f'<meta name="robots" content="{ROBOTS}">'.encode()
 
@@ -107,7 +109,16 @@ def report_href(abuse_email: str, site_url: str) -> str:
     return f"mailto:{abuse_email}?subject={subject}&body={body}"
 
 
-def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = None, keep: bool = True) -> bytes:
+def banner_html(
+    expires_at: str,
+    home_href: str = "/#try",
+    report: str | None = None,
+    keep: bool = True,
+    keep_href: str = "/#keep",
+) -> bytes:
+    """The bar. Visitors of a trial site are people: with the API base URL, "Make your own"
+    goes to the people's home page and "Keep this site" to the people's dashboard (whose
+    sign-in card says where the Keep button is). The defaults are the sites home's cards."""
     report_link = (
         f'<a class="report" href="{escape(report)}" target="_top">Report abuse</a>' if report else ""
     )
@@ -118,7 +129,7 @@ def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = 
         '<div class="bar" role="note" aria-label="Demo site notice">'
         '<span class="msg">Demo site<span class="long"> · made with AgenTack</span> · '
         f'<span id="t">{escape(static_expiry(expires_at))}</span></span>'
-        + ('<a class="keep" href="/#keep" target="_top">Keep this site →</a>' if keep else "")
+        + (f'<a class="keep" href="{escape(keep_href)}" target="_top">Keep this site →</a>' if keep else "")
         + f'<a class="make" href="{escape(home_href)}" target="_top">Make your own →</a>'
         f"{report_link}"
         "</div></template></agentack-demo>"
@@ -127,14 +138,20 @@ def banner_html(expires_at: str, home_href: str = "/#try", report: str | None = 
     ).encode("utf-8")
 
 
-def inject(page: bytes, expires_at: str, report: str | None = None, keep: bool = True) -> bytes:
+def inject(
+    page: bytes, expires_at: str, report: str | None = None, keep: bool = True, api_base_url: str = ""
+) -> bytes:
     """The page with meta robots and the banner, placed by the HTML tokenizer:
     - the banner right after the real <body> start tag, so it is body's first element;
     - without one, right after </head>, else right after the doctype, else first; never
       before <!DOCTYPE>, which would put the page in quirks mode;
     - meta robots right after <head>, or just before the banner when there is no <head>."""
     found = htmlscan.scan(page)
-    banner = banner_html(expires_at, report=report, keep=keep)
+    if api_base_url:
+        api = api_base_url.rstrip("/")
+        banner = banner_html(expires_at, f"{api}/", report=report, keep=keep, keep_href=f"{api}{KEEP_HELP_PATH}")
+    else:
+        banner = banner_html(expires_at, report=report, keep=keep)
     meta = _META_ROBOTS
     if found.body_start_end is not None:
         at = found.body_start_end

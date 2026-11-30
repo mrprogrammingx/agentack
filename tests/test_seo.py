@@ -169,7 +169,9 @@ def test_home_json_ld_parses_and_has_the_product_types(trial_api):
     assert ld_types(blocks) == {"WebSite", "Organization", "SoftwareApplication", "FAQPage"}
     app = next(b for b in blocks if b.get("@type") == "SoftwareApplication")
     assert app["applicationCategory"] == "DeveloperApplication"
-    assert app["offers"]["price"] == "0" and app["offers"]["url"] == f"{SITES}/#try"
+    assert app["offers"]["price"] == "0" and app["offers"]["url"] == f"{API}/"
+    assert app["offers"]["description"].startswith("Free to try with no sign-up: guest sites stay online for 1 hour")
+    assert "key" not in app["offers"]["description"].lower()
     org = next(i for b in blocks for i in b.get("@graph", []) if i["@type"] == "Organization")
     assert org["logo"] == f"{API}/apple-touch-icon.png"
 
@@ -201,7 +203,7 @@ def test_faq_facts_come_from_the_enforced_limits(trial_api, trial_settings):
     assert "5 MiB" in limits and "1 MiB" in limits
     assert f"{trial_settings.trial_max_sites} sites" in limits and "2 MB per site" in limits
     assert "1 hour" in answers["How long do published sites stay online?"]
-    assert "410 Gone" in answers["How long do published sites stay online?"]
+    assert "their address then stops working" in answers["How long do published sites stay online?"]
     assert "noindex" in answers["Do published sites show up in search engines?"]
 
 

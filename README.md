@@ -174,7 +174,11 @@ hand with `agentack purge-expired` (`--dry-run` only lists), and pause it with
 **Trial sites are marked as demos.** While a trial site is live, every response from it
 carries `X-Robots-Tag: noindex, nofollow`, and every HTML page gets `<meta name="robots"
 content="noindex, nofollow">` plus a fixed bar at the top: "Demo site · made with
-AgenTack · expires in 47 min · Make your own →" (phones drop "made with AgenTack").
+AgenTack · expires in 47 min · Keep this site → · Make your own →" (phones drop "made
+with AgenTack"). Visitors of a trial site are people, so the links go to the people's pages
+on the API host: "Make your own" to the home page, "Keep this site" to
+`/dashboard#keep-help`, a note on the sign-in card saying where Keep my sites is (a guest's
+key lives only in the tab it was made in, so a site opened in a new tab arrives signed out).
 The sites server can't read the DB, so the API writes `slugs/trial/{slug}` (the key's
 `expires_at`) when a trial key publishes or updates, and removes it on delete and purge;
 a future "Keep it" only has to remove that file. The bar is a Declarative Shadow DOM (no
@@ -247,8 +251,7 @@ it shows a "Keep my sites" button; clicking it, before the guest time runs out:
 Sites moved into a full (standard) account lose every restriction; into a kept account,
 the restrictions stay, and its limits apply only to new publishes, so nothing moved is
 lost. A confirmation after the guest time ran out changes nothing. The sites home page's
-"Keep your site" card (linked from every demo banner as "Keep this site →") explains this
-and opens the agent dashboard. The old `POST /v1/trial-keys/keep`, which took an email
+"Keep your site" card explains this for keys made there and opens the agent dashboard. The old `POST /v1/trial-keys/keep`, which took an email
 without checking it, answers 410 `keep_moved`.
 
 A kept key never expires, its sites lose the banner and are never purged, but **every

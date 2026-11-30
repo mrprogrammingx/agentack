@@ -60,7 +60,10 @@ def test_trial_html_gets_meta_robots_and_the_banner_right_after_body(sites_app, 
     after_body = body.split("<body>", 1)[1]
     assert after_body.startswith('<agentack-demo id="agentack-demo" data-expires="2026-11-27T13:00:00Z"')
     assert "Demo site" in body and "made with AgenTack" in body and "expires at 13:00 UTC" in body
-    assert 'href="/#try"' in body and "Make your own →" in body
+    # Visitors of a trial site are people: the bar sends them to the people's pages.
+    assert 'href="http://localhost:8000/" target="_top">Make your own →' in body
+    assert 'href="http://localhost:8000/dashboard#keep-help" target="_top">Keep this site →' in body
+    assert "/#try" not in body and "/#keep" not in body
     assert after_body.endswith("<h1>Hi</h1></body></html>")
     # Still sandboxed like every site page.
     assert r.headers["content-security-policy"].startswith("sandbox")

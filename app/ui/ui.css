@@ -1897,6 +1897,10 @@ td {
   color: #ffffff;
 }
 
+.ag-example .eyebrow {
+  color: var(--ag-cyan);
+}
+
 .ag-example .hero-lead {
   color: var(--hero-muted);
 }
@@ -1928,23 +1932,38 @@ td {
   color: var(--ag-muted);
 }
 
+/* Phones: one row, the logo on the left and the links on the right. Under 25rem Connect
+   (and GitHub) step aside; Dashboard and Start free stay. */
 @media (max-width: 30rem) {
   .ag-header {
-    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 0.5rem;
   }
 
-  .ag-logo {
-    margin-right: 0;
+  .ag-logo img {
+    height: 1.9rem;
   }
 
   .ag-nav {
-    order: 3;
-    width: 100%;
+    gap: 0.75rem;
+  }
+
+  .ag-cta {
+    flex: none;
+    gap: 0.35rem;
   }
 
   .ag-pill {
-    padding: 0.35rem 0.85rem;
-    font-size: 0.875rem;
+    min-height: 2.25rem;
+    padding: 0.3rem 0.75rem;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 25rem) {
+  .ag-nav {
+    display: none;
   }
 }
 
@@ -2411,6 +2430,36 @@ td {
 .connect-steps li::marker {
   color: var(--ag-teal-ink);
   font-weight: 700;
+}
+
+.connect-url {
+  margin: 0.5rem 0 0;
+}
+
+/* The address on its own line, selected whole with one click or tap. */
+.connect-url code {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+/* Only for people arriving from a guest site's "Keep this site" (/dashboard#keep-help):
+   hidden on every other visit. :target is set when the page loads and stays when
+   dashboard.js later moves the address to /login (replaceState doesn't change it). */
+.keep-help {
+  display: none;
+}
+
+.keep-help:target {
+  display: block;
+  padding: 0.6rem 0.8rem;
+  border-radius: 12px;
+  background: var(--info-bg);
+  outline: 2px solid var(--ag-teal-ink);
 }
 
 .connect-dev {

@@ -140,6 +140,7 @@ def create_app(
         trial_max_sites=settings.trial_max_sites,
         header_html=ag_header(facts),
         email_login=app.state.email_login is not None,
+        contact_email=settings.contact_email,
     )
     # The email sign-in pages (/auth/verify) use the same light header.
     app.state.ag_header_html = ag_header(facts)

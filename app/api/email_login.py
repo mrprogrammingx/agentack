@@ -138,6 +138,8 @@ class EmailLogin:
         self.secure = self.api_base_url.lower().startswith("https://")
         self.ip_header = settings.client_ip_header
         self.keep_enabled = settings.keep_enabled
+        # Named in the people's notices ("contact us at ..."); empty: just "contact us".
+        self.contact_email = settings.contact_email
         self._salt = settings.ip_hash_salt.encode("utf-8")
 
     # Hashes and cookies
@@ -461,6 +463,16 @@ def _notice(request: Request, title: str, message: str, status: int) -> Response
     return _page(request, title, body, status)
 
 
+def _contact_us(login: "EmailLogin", before: str = "", after: str = ".") -> str:
+    """'[<before> c|C]ontact us at <a href="mailto:x">x</a><after>' (escaped), or without an
+    address '... contact us<after>'. People read these notices: no key, no operator."""
+    words = f"{before} contact us" if before else "Contact us"
+    if not login.contact_email:
+        return f"{words}{after}"
+    mail = html.escape(login.contact_email, quote=True)
+    return f'{words} at <a href="mailto:{mail}">{mail}</a>{after}'
+
+
 def bad_link(request: Request) -> Response:
     return _notice(
         request, "This link doesn't work any more",
@@ -480,7 +492,7 @@ def other_browser(request: Request) -> Response:
 async def verify_page(request: Request) -> Response:
     login = _login(request)
     if login is None:
-        return _notice(request, "Email sign-in is off", "Email sign-in is not enabled on this server.", 404)
+        return _notice(request, "Email sign-in is off", "Email sign-in isn't available here yet.", 404)
     token = request.query_params.get("token", "")
     kind = await run_in_threadpool(login.check_link, token, request.cookies.get(BROWSER_COOKIE, ""))
     if kind == "bad":
@@ -517,7 +529,7 @@ async def verify_page(request: Request) -> Response:
 async def verify_submit(request: Request) -> Response:
     login = _login(request)
     if login is None:
-        return _notice(request, "Email sign-in is off", "Email sign-in is not enabled on this server.", 404)
+        return _notice(request, "Email sign-in is off", "Email sign-in isn't available here yet.", 404)
     if not same_origin(request, login.origin):
         return error_response(403, "forbidden", "cross-origin request")
     declared = request.headers.get("content-length", "")
@@ -531,13 +543,14 @@ async def verify_submit(request: Request) -> Response:
         if exc.code == "other_browser":
             return other_browser(request)
         if exc.code == "account_disabled":
-            return _notice(request, "This account is disabled", "Its key was revoked. Contact the operator of this server.", 403)
+            message = _contact_us(login, after=" if you think this is a mistake.")
+            return _notice(request, "This account is disabled", message, 403)
         if exc.code == "email_ambiguous":
-            return _notice(request, "Sign-in couldn't be finished", "Contact the operator of this server.", 409)
+            return _notice(request, "Sign-in couldn't be finished", _contact_us(login, "Please try again, or"), 409)
         if exc.code == "keep_expired":
             return _notice(
                 request, "Your guest time ran out",
-                "The guest key expired before the email was confirmed, so its sites are gone. "
+                "Your guest time ended before the email was confirmed, so the guest sites are gone. "
                 "Sign in with your email, or try again as a guest.", 400,
             )
         return bad_link(request)

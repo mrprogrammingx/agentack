@@ -42,6 +42,25 @@
   const DASHBOARD_PATH = (signinSection && signinSection.getAttribute("data-dashboard-path")) || "";
   // The people's page with email sign-in on: look for a session on load.
   const SESSION_LOGIN = Boolean(signinSection && signinSection.getAttribute("data-session-login") === "on");
+  // The people's page (/login and /dashboard) says "account" where the agent page says "key".
+  const PEOPLE = Boolean(signinSection && signinSection.getAttribute("data-words") === "people");
+  // Whom "Need more sites? Contact us" names on the people's page (data-contact; may be absent).
+  const CONTACT = (PEOPLE && signinSection && signinSection.getAttribute("data-contact")) || "";
+  // Opened from a guest site's "Keep this site" (/dashboard#keep-help). Read here, before
+  // anything moves the address to /login or /dashboard (which drops the fragment). Signed
+  // out, the sign-in card's note (shown by CSS :target) explains; signed in, the note is
+  // hidden with the card, so keepHelpNote() says it once in the status line instead.
+  let keepHelpPending = false;
+  try {
+    keepHelpPending = PEOPLE && typeof location !== "undefined" && String(location.hash || "") === "#keep-help";
+  } catch (err) {
+    keepHelpPending = false;
+  }
+  const KEEP_HELP_ACCOUNT =
+    "That guest site isn't in this account yet. To keep it, go back to the tab where you made it and " +
+    "choose Keep my sites before your guest time ends.";
+  const GUEST_ENDED = "Your guest time has ended, and its sites are gone. Try again as a guest, or sign in with your email.";
+  const KEEP_HELP_GUEST = "To keep your guest sites, choose Keep my sites below before your guest time ends.";
 
   function showPath(path) {
     if (!path) {
@@ -106,6 +125,17 @@
     fail("");
   }
 
+  // Once, after the first sign-in on a page opened at #keep-help (people's page only). A
+  // guest key in this tab has the Keep my sites button right here; any other account doesn't
+  // hold that guest site.
+  function keepHelpNote(guest) {
+    if (!keepHelpPending) {
+      return;
+    }
+    keepHelpPending = false;
+    say(guest ? KEEP_HELP_GUEST : KEEP_HELP_ACCOUNT);
+  }
+
   // Requests. Every call passes a literal /v1/ or /auth/ path straight to fetch. With a key,
   // the key goes in the header and no cookie is sent; signed in by email, the session
   // cookie goes instead (same-origin only).
@@ -159,7 +189,8 @@
   function authFailure(result) {
     const error = result.body && result.body.error;
     if (error && error.code === "key_expired" && typeof error.message === "string" && error.message) {
-      return error.message;
+      // The API's message talks about the trial key; people get the guest version.
+      return PEOPLE ? GUEST_ENDED : error.message;
     }
     return INVALID_KEY;
   }
@@ -282,6 +313,7 @@
         els.keepRow.hidden = candidate.indexOf("ap_trial_") !== 0;
       }
       showPath(DASHBOARD_PATH);
+      keepHelpNote(candidate.indexOf("ap_trial_") === 0 && Boolean(els.keepRow));
       els.heading.focus();
     } else if (signedIn()) {
       // Not verified (network or server error): don't keep it, and show the sign-in again
@@ -347,7 +379,9 @@
   // The key's plan: kind, usage against its limits, and how to get past them. Best effort:
   // any failure just leaves the line hidden; the site list is what matters.
 
-  const KIND_NAMES = { standard: "Full key", trial: "Signed in as a guest", kept: "Kept free key" };
+  const KIND_NAMES = PEOPLE
+    ? { standard: "Full account", trial: "Signed in as a guest", kept: "Free account" }
+    : { standard: "Full key", trial: "Signed in as a guest", kept: "Kept free key" };
 
   function usage(part, noun) {
     if (!part || typeof part.used !== "number") {
@@ -371,7 +405,7 @@
     if (result.status !== 200 || !body || typeof body.kind !== "string") {
       return;
     }
-    const parts = [KIND_NAMES[body.kind] || "API key"];
+    const parts = [KIND_NAMES[body.kind] || (PEOPLE ? "Account" : "API key")];
     const sites = usage(body.sites, "sites");
     const updates = usage(body.updates, "updates");
     if (sites) {
@@ -381,16 +415,40 @@
       parts.push(updates);
     }
     let text = parts.join(" · ") + ".";
+    const nextStep = typeof body.next_step === "string" ? body.next_step : "";
     // A trial key's next step is "keep it before it expires": the countdown and the Keep
     // row below say that, so the line doesn't say it a third time.
-    if (body.kind !== "trial" && typeof body.next_step === "string" && body.next_step) {
-      text += " " + body.next_step;
+    if (PEOPLE) {
+      // The API's next_step talks about keys and the operator (the agent dashboard and the
+      // MCP server use it as is); people get "Contact us" instead, for a free account always
+      // and for a full one only when the API says there is a next step.
+      els.plan.textContent = text;
+      if (body.kind === "kept" || (body.kind !== "trial" && nextStep)) {
+        appendContact(els.plan, body.kind === "kept" ? "Need more sites?" : "Need more?");
+      }
+    } else {
+      if (body.kind !== "trial" && nextStep) {
+        text += " " + nextStep;
+      }
+      els.plan.textContent = text;
     }
-    els.plan.textContent = text;
     els.plan.hidden = false;
     if (typeof body.expires_in === "number" && body.expires_in >= 0) {
       startExpiry(body.expires_in);
     }
+  }
+
+  // " Need more sites? Contact us at <a href="mailto:…">…</a>." (or "Contact us." with no
+  // address). Built from nodes and text only.
+  function appendContact(node, question) {
+    if (!CONTACT) {
+      node.append(" " + question + " Contact us.");
+      return;
+    }
+    const link = document.createElement("a");
+    link.setAttribute("href", "mailto:" + CONTACT);
+    link.textContent = CONTACT;
+    node.append(" " + question + " Contact us at ", link, ".");
   }
 
   // The trial countdown. It counts down from the seconds the server gave, so a wrong clock
@@ -417,7 +475,7 @@
       const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
       els.expiry.hidden = false;
       if (left === 0) {
-        els.expiry.textContent = "This free key has expired.";
+        els.expiry.textContent = PEOPLE ? "Your guest time has ended." : "This free key has expired.";
         clearInterval(expiryTimer);
         expiryTimer = null;
         expiryTick = null;
@@ -1013,6 +1071,7 @@
       els.keepRow.hidden = true;
     }
     showPath(DASHBOARD_PATH);
+    keepHelpNote(false);
     els.heading.focus();
   }
 

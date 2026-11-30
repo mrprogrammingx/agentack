@@ -166,6 +166,10 @@ function boot(options = {}) {
   }
   // options.sessionLogin: the people's page with email sign-in on.
   if (options.sessionLogin) env.$("signin").setAttribute("data-session-login", "on");
+  // options.people: the people's page (/login, /dashboard), which says "account" for "key".
+  if (options.people) env.$("signin").setAttribute("data-words", "people");
+  // options.contact: the people's page's data-contact (whom "Contact us" names).
+  if (options.contact) env.$("signin").setAttribute("data-contact", options.contact);
   // options.startSignedIn: the page the server sends with a session cookie (no sign-in flash).
   if (options.startSignedIn) {
     env.$("signin").hidden = true;
@@ -988,6 +992,157 @@ async function reloadWithAKey() {
   check("reload: with no key the sign-in shows and nothing is sent", empty.$("signin").hidden === false && empty.calls.length === 0);
 }
 
+async function peoplesWords() {
+  // The people's dashboard says "account", never "key", in the plan line and the countdown.
+  const page = boot({ people: true });
+  const plan = page.$("plan");
+  const expiry = page.$("expiry");
+  page.account.replies.push({ status: 200, body: { kind: "kept", sites: { used: 1, limit: 3 }, next_step: null } });
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(KEY);
+  check("people: a kept key is a free account", plan.textContent === "Free account · 1 of 3 sites. Need more sites? Contact us.", plan.textContent);
+  page.account.replies.push({ status: 200, body: { kind: "standard", sites: { used: 1, limit: 10 }, next_step: null } });
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.$("refresh").fire("click");
+  await settle();
+  check("people: a full key is a full account", plan.textContent === "Full account · 1 of 10 sites.", plan.textContent);
+  page.account.replies.push({ status: 200, body: { kind: "trial", expires_in: 2, sites: { used: 0, limit: 3 } } });
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.$("refresh").fire("click");
+  await settle();
+  page.advance(2);
+  check("people: the guest countdown ends with the guest time, not a key", expiry.textContent === "Your guest time has ended.", expiry.textContent);
+}
+
+const KEEP_HELP_ACCOUNT =
+  "That guest site isn't in this account yet. To keep it, go back to the tab where you made it and choose Keep my sites before your guest time ends.";
+
+async function keepHelp() {
+  const PEOPLE_PAGE = { people: true, pathname: "/dashboard", signinPaths: ["/login", "/dashboard"] };
+  // Signed in by email on the people's page, opened at #keep-help: one line in the status area.
+  const session = boot({ ...PEOPLE_PAGE, sessionLogin: true, hash: "#keep-help", replies: [{ status: 200, body: { sites: [SITES[0]] } }] });
+  await settle();
+  check(
+    "keep help: signed in by email at #keep-help, the status line says how to keep the guest site",
+    signedIn(session) && session.$("status").textContent === KEEP_HELP_ACCOUNT && session.address.pathname === "/dashboard",
+    session.$("status").textContent,
+  );
+  // Only once: a refresh shows the usual count again.
+  session.reply({ status: 200, body: { sites: [SITES[0]] } });
+  await session.$("refresh").fire("click");
+  await settle();
+  check("keep help: said once, a refresh shows the count again", session.$("status").textContent === "You have 1 site.", session.$("status").textContent);
+
+  // Signed in with a key at #keep-help: the same line (a full or kept account has no guest site).
+  const keyed = boot({ ...PEOPLE_PAGE, hash: "#keep-help" });
+  keyed.reply({ status: 200, body: { sites: [] } });
+  await keyed.signIn(KEY);
+  check("keep help: signed in with a key at #keep-help, the same line shows", keyed.$("status").textContent === KEEP_HELP_ACCOUNT, keyed.$("status").textContent);
+
+  // A guest key in this tab: the Keep my sites button is right here.
+  const guest = boot({ ...PEOPLE_PAGE, hash: "#keep-help" });
+  guest.reply({ status: 200, body: { sites: [] } });
+  await guest.signIn("ap_trial_" + "A".repeat(43));
+  check(
+    "keep help: signed in as the guest, it points at Keep my sites on this page",
+    guest.$("status").textContent === "To keep your guest sites, choose Keep my sites below before your guest time ends." &&
+      guest.$("keep-row").hidden === false,
+    guest.$("status").textContent,
+  );
+
+  // Without the fragment: the usual count.
+  const plain = boot({ ...PEOPLE_PAGE, sessionLogin: true, replies: [{ status: 200, body: { sites: [SITES[0]] } }] });
+  await settle();
+  check("keep help: without #keep-help, nothing extra", plain.$("status").textContent === "You have 1 site.", plain.$("status").textContent);
+
+  // The agent dashboard never says it, fragment or not.
+  const agents = boot({ pathname: "/agents/dashboard", signinPaths: ["/agents/login", "/agents/dashboard"], hash: "#keep-help" });
+  agents.reply({ status: 200, body: { sites: [] } });
+  await agents.signIn(KEY);
+  check("keep help: never on the agent dashboard", agents.$("status").textContent === "You have 0 sites.", agents.$("status").textContent);
+
+  // Signed out at #keep-help: the sign-in card shows (its note is CSS :target), no status line.
+  const out = boot({ ...PEOPLE_PAGE, sessionLogin: true, hash: "#keep-help", replies: [NO_SESSION] });
+  await settle();
+  check(
+    "keep help: signed out at #keep-help, the sign-in shows and the status line stays empty",
+    !signedIn(out) && out.$("signin").hidden === false && out.$("status").textContent === "" && out.$("error").textContent === "",
+    out.$("status").textContent,
+  );
+}
+
+const API_NEXT_STEP = "This key has the free-trial limits. To have them lifted, ask the operator of this server.";
+
+async function peoplesPlan() {
+  const kept = { kind: "kept", sites: { used: 0, limit: 3 }, updates: { used: 0, limit: 10 }, next_step: API_NEXT_STEP };
+  const words = (text) => /\bkey\b|operator/i.test(text);
+
+  // A free account with a contact address: the API's next_step is replaced, the address is a link.
+  const withMail = boot({ people: true, contact: "x@example.com" });
+  withMail.account.replies.push({ status: 200, body: kept });
+  withMail.reply({ status: 200, body: { sites: [] } });
+  await withMail.signIn(KEY);
+  const plan = withMail.$("plan");
+  const link = plan.querySelector("a");
+  check(
+    "people's plan: a free account ends with Need more sites? Contact us at the address",
+    plan.textContent === "Free account · 0 of 3 sites · 0 of 10 updates. Need more sites? Contact us at x@example.com." &&
+      plan.textContent.endsWith("Need more sites? Contact us at x@example.com."),
+    plan.textContent,
+  );
+  check(
+    "people's plan: the address is a mailto link with the address as its text",
+    link !== null && link.getAttribute("href") === "mailto:x@example.com" && link.textContent === "x@example.com",
+    link ? link.getAttribute("href") : "no link",
+  );
+  check("people's plan: never key or operator", !words(plan.textContent), plan.textContent);
+
+  // A guest whose time ran out: the people's page says so without the API's "trial key".
+  const ended = boot({ people: true });
+  ended.reply({ status: 401, body: { error: { code: "key_expired", message: "Trial key expired. Create a new one." } } });
+  await ended.signIn("ap_trial_" + "A".repeat(43));
+  check(
+    "people's plan: an ended guest time reads in people's words",
+    ended.$("error").textContent === "Your guest time has ended, and its sites are gone. Try again as a guest, or sign in with your email." &&
+      !words(ended.$("error").textContent),
+    ended.$("error").textContent,
+  );
+
+  // Without a contact address.
+  const noMail = boot({ people: true });
+  noMail.account.replies.push({ status: 200, body: kept });
+  noMail.reply({ status: 200, body: { sites: [] } });
+  await noMail.signIn(KEY);
+  check(
+    "people's plan: without an address it is just Contact us",
+    noMail.$("plan").textContent.endsWith("Need more sites? Contact us.") && noMail.$("plan").querySelector("a") === null &&
+      !words(noMail.$("plan").textContent),
+    noMail.$("plan").textContent,
+  );
+
+  // A full account with a next step from the API: a people's version, no key or operator.
+  const full = boot({ people: true, contact: "x@example.com" });
+  full.account.replies.push({ status: 200, body: { kind: "standard", sites: { used: 1, limit: 10 }, next_step: "Ask the operator for a bigger key." } });
+  full.reply({ status: 200, body: { sites: [] } });
+  await full.signIn(KEY);
+  check(
+    "people's plan: a full account's next step becomes Need more? Contact us",
+    full.$("plan").textContent === "Full account · 1 of 10 sites. Need more? Contact us at x@example.com." && !words(full.$("plan").textContent),
+    full.$("plan").textContent,
+  );
+
+  // The agent dashboard keeps the API's next_step word for word, contact attribute or not.
+  const agents = boot({ contact: "x@example.com" });
+  agents.account.replies.push({ status: 200, body: kept });
+  agents.reply({ status: 200, body: { sites: [] } });
+  await agents.signIn(KEY);
+  check(
+    "people's plan: the agent dashboard still shows the API's next_step unchanged",
+    agents.$("plan").textContent === "Kept free key · 0 of 3 sites · 0 of 10 updates. " + API_NEXT_STEP,
+    agents.$("plan").textContent,
+  );
+}
+
 async function trialCountdown() {
   const page = boot();
   const plan = page.$("plan");
@@ -1200,6 +1355,9 @@ const SCENARIOS = [
   ],
   ["plan line", planLine],
   ["trial countdown", trialCountdown],
+  ["people's words", peoplesWords],
+  ["keep help after a guest site's Keep link", keepHelp],
+  ["the people's plan line", peoplesPlan],
   ["reload with a key", reloadWithAKey],
   ["agents: addresses", agentAddresses],
   ["email: session", emailSession],

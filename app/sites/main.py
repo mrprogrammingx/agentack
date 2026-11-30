@@ -203,6 +203,7 @@ class SitesApp:
         home_script: bool = False,
         *,
         sites_base_url: str = "",
+        api_base_url: str = "",
         abuse_email: str = "",
         keep_enabled: bool = True,
         analytics: bool = False,
@@ -219,6 +220,8 @@ class SitesApp:
         # /static/analytics.js exists only when analytics is configured.
         self.analytics = analytics
         self.sites_base_url = sites_base_url.rstrip("/")
+        # The trial bar's links go to the people's pages on the API host.
+        self.api_base_url = api_base_url.rstrip("/")
         self.abuse_email = abuse_email
         self.keep_enabled = keep_enabled
         # Off: standard sites get X-Robots-Tag: noindex (see STANDARD_ROBOTS).
@@ -330,7 +333,7 @@ class SitesApp:
         report = None
         if self.abuse_email:
             report = banner.report_href(self.abuse_email, f"{self.sites_base_url}/s/{slug}/")
-        body = banner.inject(page, expires_at, report=report, keep=self.keep_enabled)
+        body = banner.inject(page, expires_at, report=report, keep=self.keep_enabled, api_base_url=self.api_base_url)
         return Response(body, media_type=media_type, headers={**trial_headers, "Cache-Control": "no-store"})
 
     def kept_response(self, found: tuple[int, os.stat_result, str], scope: Scope) -> Response:
@@ -478,6 +481,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         home_page,
         trial,
         sites_base_url=settings.sites_base_url,
+        api_base_url=settings.api_base_url,
         abuse_email=settings.abuse_email,
         keep_enabled=settings.keep_enabled,
         analytics=analytics.enabled,

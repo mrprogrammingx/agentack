@@ -360,3 +360,64 @@ def test_a_reload_with_a_session_cookie_starts_on_the_sites(web, mailer):
 def test_without_email_sign_in_a_cookie_changes_nothing(api):
     api.cookies.set("agentack_session", "x" * 43)
     assert '<section id="signin" hidden' not in api.get("/dashboard").text
+
+
+# The notices people read after a sign-in link: no key, no operator, and "contact us" with
+# the contact address when one is set.
+
+CONTACT = "help@example.org"
+
+
+@pytest.fixture(params=["", CONTACT], ids=["no-contact", "contact"])
+def contact_web(request, login_settings, clock, mailer):
+    app = create_api(replace(login_settings, contact_email=request.param), clock=clock, mailer=mailer)
+    with TestClient(app, base_url=API, raise_server_exceptions=False) as client:
+        client.contact = request.param
+        yield client
+
+
+def _accounts(data_dir, *revoked: bool) -> None:
+    with closing(db.connect(data_dir / "agentpages.db")) as conn:
+        db.begin(conn)
+        for gone in revoked:
+            key_id = db.create_account_key(conn, db.hash_key(db.generate_key(db.KIND_KEPT)), ME, "2026-11-01T00:00:00Z")
+            if gone:
+                conn.execute("UPDATE keys SET revoked_at = '2026-11-02T00:00:00Z' WHERE id = ?", (key_id,))
+        db.commit(conn)
+
+
+def _notice_text(r) -> str:
+    return re.search(r"<h1>.*?</p>\n", r.text, re.S).group(0)
+
+
+def test_disabled_account_notice_says_contact_us(contact_web, mailer, data_dir):
+    _accounts(data_dir, True)
+    ask(contact_web)
+    r = contact_web.post("/auth/verify", data={"token": mailer.token()}, headers=SAME, follow_redirects=False)
+    notice = _notice_text(r)
+    assert r.status_code == 403 and "<h1>This account is disabled</h1>" in notice
+    if contact_web.contact:
+        assert f'<p>Contact us at <a href="mailto:{CONTACT}">{CONTACT}</a> if you think this is a mistake.</p>' in notice
+    else:
+        assert "<p>Contact us if you think this is a mistake.</p>" in notice
+    assert not re.search(r"\bkey\b|operator|server", notice, re.I)
+
+
+def test_ambiguous_account_notice_says_try_again_or_contact_us(contact_web, mailer, data_dir):
+    _accounts(data_dir, False, False)  # two live accounts share the address
+    ask(contact_web)
+    r = contact_web.post("/auth/verify", data={"token": mailer.token()}, headers=SAME, follow_redirects=False)
+    notice = _notice_text(r)
+    assert r.status_code == 409 and "<h1>Sign-in couldn't be finished</h1>" in notice
+    if contact_web.contact:
+        assert f'<p>Please try again, or contact us at <a href="mailto:{CONTACT}">{CONTACT}</a>.</p>' in notice
+    else:
+        assert "<p>Please try again, or contact us.</p>" in notice
+    assert not re.search(r"\bkey\b|operator|server", notice, re.I)
+
+
+def test_sign_in_off_notice_has_no_server_words(settings):
+    with TestClient(create_api(settings), base_url=API, raise_server_exceptions=False) as client:
+        for r in (client.get("/auth/verify?token=x"), client.post("/auth/verify", data={"token": "x"}, headers=SAME)):
+            assert r.status_code == 404 and "<p>Email sign-in isn't available here yet.</p>" in r.text
+            assert not re.search(r"\bkey\b|operator|server", _notice_text(r), re.I)

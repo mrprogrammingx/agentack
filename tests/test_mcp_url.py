@@ -26,7 +26,8 @@ def test_home_shows_the_url_and_the_claude_code_command(mcp_api):
     assert f"<code>{MCP}</code>" in text
     assert "claude mcp add --transport http agentack" in text
     assert "&quot;Authorization: Bearer ap_…&quot;" in text  # HTML-escaped in the page
-    assert '/agents/docs#mcp-title' in text
+    # Other MCP apps: the people's steps on /connect, not the API reference.
+    assert '<a href="/connect#other-clients">how to connect them</a>' in text
 
 
 def test_docs_has_an_mcp_section(mcp_api):

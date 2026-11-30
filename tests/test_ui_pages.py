@@ -214,10 +214,11 @@ def test_api_home_has_the_agentack_header_and_the_works_today_hero(api):
     assert '<body class="ag-home"' in text
     assert '<img src="/agentack-logo.svg" alt="AgenTack"' in text
     assert '<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">' in text
-    assert '<a href="/agents/docs">Docs</a>' in text
+    assert "Docs</a>" not in text.split("</header>")[0]  # no agent page in the header
+    assert '<a href="/connect">' not in text  # no MCP URL in tests: no /connect, so no Connect
     assert ">GitHub</a>" not in text  # no repository configured in tests
     assert '<a class="ag-pill ag-pill-outline" href="/dashboard" data-track="open_dashboard_click">Dashboard</a>' in text
-    assert '<a class="ag-pill ag-pill-navy" href="/login">Get a key</a>' in text
+    assert '<a class="ag-pill ag-pill-navy" href="/login">Start free</a>' in text
     assert '<h1 id="ag-title">Ask your agent for a site. Get a live link back.</h1>' in text
     # The unfinished builder is no longer on the first screen: no disabled controls anywhere.
     assert "<textarea" not in text and "disabled" not in text and "ag-box" not in text

@@ -164,10 +164,15 @@ _STEPS = (
 )
 
 
-def _steps() -> str:
+# The people's home page says what the agent does, not how it authenticates.
+_PEOPLE_FIRST_STEP = "Your agent sends the site’s files to AgenTack."
+
+
+def _steps(people: bool = False) -> str:
     items = "\n".join(
-        f'<li class="step"><span class="tile-icon">{icon}</span>\n<h3>{title}</h3>\n<p>{text}</p></li>'
-        for icon, title, text in _STEPS
+        f'<li class="step"><span class="tile-icon">{icon}</span>\n<h3>{title}</h3>\n'
+        f"<p>{_PEOPLE_FIRST_STEP if people and n == 0 else text}</p></li>"
+        for n, (icon, title, text) in enumerate(_STEPS)
     )
     return (
         '<section class="how" aria-labelledby="how-title">\n'
@@ -564,13 +569,24 @@ def _guest_start(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_
     """The "Try as a guest" part of the sign-in card. The bot check runs on the sites
     server's light /guest page (only that origin loads Turnstile); it makes the free key and
     hands it back here in the URL fragment, so this origin never loads a third-party script."""
-    keep = " Before it ends, you can keep your sites with your email." if keep_enabled else ""
+    keep = " Add your email to keep them, still free." if keep_enabled else ""
     return (
         "<p>Publish your first site in a minute. No sign-up.</p>\n"
         f'<a class="button guest-button" id="guest" href="{escape(guest_url)}">Try as a guest</a>\n'
-        f'<p class="hint">A free key that works for {duration_words(trial_minutes)[0]}, for up to '
-        f"{trial_max_sites} sites.{keep}</p>\n"
+        f'<p class="hint">Guest sites stay online for {duration_words(trial_minutes)[0]}, up to '
+        f"{_plural(trial_max_sites, 'site')}.{keep}</p>\n"
     )
+
+
+# Where the "Keep this site" link on a guest site's bar lands (/dashboard#keep-help). A
+# guest's key lives only in the tab it was made in, and sites open in a new tab, so a new
+# tab arrives signed out: this says where the Keep button is.
+_KEEP_HELP = (
+    '<p class="hint keep-help" id="keep-help">Made a site as a guest? To keep it, go back to the tab '
+    "where you made it and choose <strong>Keep my sites</strong> before your guest time ends."
+    '<span data-audience="developers"> Made it with an API key? Sign in under <strong>For developers</strong> '
+    "below, then choose <strong>Keep my sites</strong>.</span></p>\n"
+)
 
 
 _KEY_FORM_FIELDS = (
@@ -646,7 +662,12 @@ _EMAIL_SOON = (
 
 
 def _human_signin(
-    guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool, email_login: bool = False
+    guest_url: str,
+    trial_minutes: int,
+    trial_max_sites: int,
+    keep_enabled: bool,
+    email_login: bool = False,
+    contact_email: str = "",
 ) -> str:
     """The sign-in for people (/login): "Try as a guest" first (with free keys on), then
     "Continue with email" (live with email_login, else shown as coming soon), and the API
@@ -655,15 +676,19 @@ def _human_signin(
     guest = _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled) if guest_url else ""
     return (
         f'<section id="signin" aria-labelledby="signin-title" data-login-path="{LOGIN_PATH}" '
-        f'data-dashboard-path="{DASHBOARD_PATH}"'
+        f'data-dashboard-path="{DASHBOARD_PATH}" data-words="people"'
         + (' data-session-login="on"' if email_login else "")
+        # Whom the plan line's "Need more sites? Contact us" names (dashboard.js).
+        + (f' data-contact="{escape(contact_email, quote=True)}"' if contact_email else "")
         + ">\n"
         '<div class="card signin-card">\n'
         '<h2 id="signin-title">Welcome to AgenTack</h2>\n'
         + guest
         + (_EMAIL_SIGNIN if email_login else _EMAIL_SOON)
-        + ('<details id="key-signin">\n' if guest_url else '<details id="key-signin" open>\n')
-        + "<summary>Have an API key? Sign in with it</summary>\n"
+        + (_KEEP_HELP if guest_url and keep_enabled else "")
+        # API-key sign-in is for developers (and agents' trial keys): marked and labelled so.
+        + (f'<details id="key-signin" {DEVELOPERS}>\n' if guest_url else f'<details id="key-signin" {DEVELOPERS} open>\n')
+        + "<summary>For developers: sign in with an API key</summary>\n"
         '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
         "<p>Paste your API key. It starts with <code>ap_</code>.</p>\n"
         + _KEY_FORM_FIELDS
@@ -704,6 +729,7 @@ def dashboard_page(
     trial_max_sites: int = 3,
     header_html: str | None = None,
     email_login: bool = False,
+    contact_email: str = "",
 ) -> bytes:
     """The dashboard shell. All behaviour is in /dashboard.js; nothing inline. agents=True is
     the agent dashboard (/agents/login and /agents/dashboard): API key sign-in only. Otherwise
@@ -713,7 +739,7 @@ def dashboard_page(
     signin = (
         _agents_signin()
         if agents
-        else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled, email_login)
+        else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled, email_login, contact_email)
     )
     hero = (
         '<section class="hero hero-compact">\n'
@@ -749,8 +775,9 @@ def dashboard_page(
         # Shown only for a free trial key: "Keep my sites" opens the popup below, which emails
         # a link to confirm the address (POST /auth/keep).
         + (
-            '<p id="keep-row" data-clarity-mask="True" class="status" hidden>Keep these sites after the free key expires. '
-            '<button type="button" id="keep-sites">Keep my sites</button></p>\n'
+            '<p id="keep-row" data-clarity-mask="True" class="status" hidden>'
+            + ("Keep these sites after the free key expires. " if agents else "Keep these sites after your guest time ends. ")
+            + '<button type="button" id="keep-sites">Keep my sites</button></p>\n'
             + _KEEP_DIALOG
             if keep_enabled
             else ""
@@ -768,9 +795,14 @@ def dashboard_page(
         '<p id="publish-result" data-clarity-mask="True" class="status"></p>\n'
         "</div>\n"
         f'<p id="empty" class="empty" hidden>{_SEEDLING}<strong>No sites yet.</strong> '
-        "<span>Publish a folder above, or send <code>POST /v1/sites</code>; the "
-        '<a href="/">API home page</a> shows how.</span></p>\n'
-        '<ul id="site-list" data-clarity-mask="True" class="site-list" aria-labelledby="sites-title"></ul>\n'
+        + (
+            "<span>Publish a folder above, or send <code>POST /v1/sites</code>; the "
+            '<a href="/">API home page</a> shows how.</span></p>\n'
+            if agents
+            else "<span>Publish a folder above, or ask your agent for a site; the "
+            '<a href="/">home page</a> shows how.</span></p>\n'
+        )
+        + '<ul id="site-list" data-clarity-mask="True" class="site-list" aria-labelledby="sites-title"></ul>\n'
         "</section>"
     )
     if agents:
@@ -855,75 +887,77 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
     trial = facts.trial
     if trial is not None:
         lasting = duration_words(trial.ttl_minutes)[0]
+        sites = _plural(trial.limits.max_sites, "site")
         cost = (
-            f"Trying it is free: get a trial key on {facts.sites}/ with no sign-up. It works for {lasting}."
-            + (" Before it expires you can add your email to keep your sites online for free." if trial.keep_enabled else "")
-            + " Keys without the trial limits are created by the operator of the service"
-            + (f"; ask at {trial.contact_email}." if trial.contact_email else ".")
+            f"Trying it is free with no sign-up: guest sites stay online for {lasting}, up to {sites}."
+            + (" Add your email to keep them, still free." if trial.keep_enabled else "")
+            + f" Free accounts hold up to {sites}; need more? Contact us"
+            + (f" at {trial.contact_email}." if trial.contact_email else ".")
         )
     else:
-        cost = "There is no sign-up and no checkout: the operator of the service creates API keys with one command."
+        cost = "There is no sign-up and no checkout yet: to get an account, contact us."
+    # People read these on the home page (and search engines in its FAQ JSON-LD), so they
+    # say account, guest and upload, never key, PUT, Bearer or endpoint; the API reference
+    # (For developers) has the technical version.
     limits = (
-        f"A full key can publish up to {facts.max_sites_per_key} sites with up to {facts.max_files} files "
-        f"each. One request body can be {_mib(facts.max_body_bytes)} and one file {_mib(facts.max_file_bytes)} "
-        "after base64 decoding."
+        f"Full accounts hold up to {facts.max_sites_per_key} sites of up to {facts.max_files} files each. "
+        f"One upload can be {_mib(facts.max_body_bytes)}, and one file {_mib(facts.max_file_bytes)}."
     )
     if trial is not None:
         t = trial.limits
         limits += (
-            f" A free trial key allows {_plural(t.max_sites, 'site')}, {_plural(t.max_files, 'file')} and "
+            f" Guests and free accounts get {_plural(t.max_sites, 'site')}, {_plural(t.max_files, 'file')} and "
             f"{trial_rules.size_words(t.max_site_bytes)} per site ({trial_rules.size_words(t.max_file_bytes)} per file)."
         )
-    lifetime = "Sites published with a full key stay online until you delete them; an update with PUT replaces the whole site."
+    lifetime = "Sites in an account stay online until you delete them; publishing an update replaces the whole site."
     if trial is not None:
         lifetime += (
-            f" Trial sites are removed {duration_words(trial.ttl_minutes)[0]} after the key was made"
+            f" Guest sites are removed {duration_words(trial.ttl_minutes)[0]} after you start as a guest"
             + (" unless you keep them" if trial.keep_enabled else "")
-            + ", and their address then answers 410 Gone."
+            + ", and their address then stops working."
         )
     security = (
-        "API keys are stored only as hashes and sent in an Authorization: Bearer header. Every site is "
-        "served with a sandboxing Content-Security-Policy, so uploaded pages run in an isolated origin "
-        "and can't read AgenTack or other sites."
+        "AgenTack keeps no passwords, and sign-in links are stored only as hashes. Every site runs in its "
+        "own sandbox, so a page you publish can't read AgenTack or anyone else's site."
     )
     if trial is not None:
         not_allowed = ", ".join(trial_rules.NOT_ALLOWED[:-1]) + " and " + trial_rules.NOT_ALLOWED[-1]
-        security += f" Trial sites also block {not_allowed}."
+        security += f" Guest sites and free accounts also block {not_allowed}."
     if facts.index_user_sites:
         search = (
-            "Sites published with a full key can be indexed by search engines. Trial and kept sites are "
-            "always sent with X-Robots-Tag: noindex, nofollow."
+            "Sites in full accounts can show up in search engines. Guest sites and free accounts' sites never "
+            "do: they are always marked noindex."
         )
     else:
         search = (
-            "No. Every user site is sent with an X-Robots-Tag: noindex header, so search engines don't list "
-            "people's sites under AgenTack. The HTML you upload is never changed for this."
+            "No. Every site is marked noindex for search engines, so they don't list people's sites under "
+            "AgenTack. The HTML you upload is never changed for this."
         )
     return [
         ("How much does AgenTack cost?", cost),
         ("What are the upload limits?", limits),
         (
             "Which AI agents can publish websites with AgenTack?",
-            "Any agent that can send an HTTPS request with a JSON body: Claude Code, Cursor and other coding "
-            "agents, Claude or ChatGPT through a tool or a custom GPT Action that calls the API, MCP clients "
-            + (
-                f"through the AgenTack MCP server at {facts.mcp_url} or an HTTP or fetch tool"
+            (
+                f"Claude and other apps that can add an MCP server or connector, through the AgenTack MCP server at {facts.mcp_url}; "
                 if facts.mcp_url
-                else "through an HTTP or fetch tool"
+                else "Apps that can add an MCP server or connector; "
             )
-            + ", and plain scripts or curl.",
+            + "coding agents such as Claude Code and Cursor; ChatGPT through a custom GPT; and any script that "
+            "can send a web request.",
         ),
         (
             "Can I use a custom domain?",
-            f"Not yet. Every site is served at its own path, {facts.sites}/s/<slug>/, where <slug> is a "
-            "short random name chosen when you publish.",
+            f"Not yet. Every site gets its own address on {facts.sites}, ending in a short random name "
+            "chosen when you publish.",
         ),
         ("Is it secure?", security),
         ("How long do published sites stay online?", lifetime),
         (
             "What files can I publish?",
-            "Static files only, with these extensions: " + ", ".join(facts.extensions) + ". There is no "
-            "server-side code; HTML, CSS, images and (with a full key) JavaScript run in the visitor's browser.",
+            "Web pages and their files only, with these extensions: " + ", ".join(facts.extensions) + ". "
+            "Nothing runs on the server; HTML, CSS, images and (in full accounts) JavaScript run in the "
+            "visitor's browser.",
         ),
         ("Do published sites show up in search engines?", search),
     ]
@@ -952,11 +986,14 @@ def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
     if facts.trial is not None:
         app_ld["offers"] = {
             "@type": "Offer",
-            "name": "Free trial key",
+            "name": "Free to try",
             "price": "0",
             "priceCurrency": "USD",
-            "description": f"A free API key that works for {duration_words(facts.trial.ttl_minutes)[0]}, no sign-up.",
-            "url": f"{facts.sites}/#try",
+            "description": (
+                f"Free to try with no sign-up: guest sites stay online for {duration_words(facts.trial.ttl_minutes)[0]}, "
+                f"up to {_plural(facts.trial.limits.max_sites, 'site')}."
+            ),
+            "url": f"{api}/",
         }
     return (
         {
@@ -1010,24 +1047,32 @@ AGENTACK_FAVICON_LINKS = ('<link rel="icon" href="/agentack-favicon.svg" type="i
 
 
 def ag_header(facts: ProductFacts) -> str:
+    """The header on the people's pages. Only people's pages here: Connect (when there is an
+    MCP URL, so /connect exists), Dashboard and Start free; the agent pages are reached
+    from the sections marked "For developers"."""
+    connect = f'<a href="{CONNECT_PATH}">Connect</a>\n' if facts.mcp_url else ""
     github = (
         f'<a href="{escape(facts.github_url)}" rel="noopener">GitHub</a>\n' if facts.github_url else ""
     )
+    nav = f'<nav class="ag-nav" aria-label="Main">\n{connect}{github}</nav>\n' if connect or github else ""
     return (
         '<header class="ag-header">\n'
         '<a class="ag-logo" href="/"><img src="/agentack-logo.svg" alt="AgenTack" width="124" height="36"></a>\n'
-        '<nav class="ag-nav" aria-label="Main">\n'
-        f'<a href="{DOCS_PATH}">Docs</a>\n{github}'
-        "</nav>\n"
-        '<div class="ag-cta">\n'
-        '<a class="ag-pill ag-pill-outline" href="/dashboard" data-track="open_dashboard_click">Dashboard</a>\n'
-        f'<a class="ag-pill ag-pill-navy" href="{LOGIN_PATH}">Get a key</a>\n'
+        + nav
+        + '<div class="ag-cta">\n'
+        f'<a class="ag-pill ag-pill-outline" href="{DASHBOARD_PATH}" data-track="open_dashboard_click">Dashboard</a>\n'
+        f'<a class="ag-pill ag-pill-navy" href="{LOGIN_PATH}">Start free</a>\n'
         "</div>\n"
         "</header>\n"
     )
 
 
 CONNECT_PATH = "/connect"
+# Marks the parts of a people's page written for developers: the only places a people's page
+# may link to the agent pages (/agents/...). tests/test_people_links.py checks this.
+DEVELOPERS = 'data-audience="developers"'
+# Steps for MCP apps without their own section on /connect yet.
+OTHER_CLIENTS = f"{CONNECT_PATH}#other-clients"
 # The example site in the home page demo: the README's example slug, never a real site.
 DEMO_SLUG = "k3vq7m2xw4tpa5re"
 # The requests the home page demo plays, in this order, one per 7 s round, then again:
@@ -1051,7 +1096,7 @@ def _client_buttons(logos: dict[str, str]) -> str:
     return (
         '<div class="clients">\n'
         f'<a class="client-btn" href="{CONNECT_PATH}#claude">{img}Add to Claude</a>\n'
-        f'<a class="client-more" href="{DOCS_PATH}#mcp">Other MCP clients <span aria-hidden="true">→</span></a>\n'
+        f'<a class="client-more" href="{OTHER_CLIENTS}">Other MCP clients <span aria-hidden="true">→</span></a>\n'
         "</div>\n"
     )
 
@@ -1160,7 +1205,7 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
             "Try it in your browser</button>\n"
         )
     else:
-        buttons += f'<a class="ag-pill {second} hero-btn" href="{LOGIN_PATH}">Get a key</a>\n'
+        buttons += f'<a class="ag-pill {second} hero-btn" href="{LOGIN_PATH}">Start free</a>\n'
     fact = (
         f'<p class="demo-fact">{escape(_guest_fact(trial))}</p>\n'
         # Browsers without popover get a plain link instead of the popup.
@@ -1169,7 +1214,7 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
         else ""
     )
     more = (
-        f'<p class="hero-more"><a class="client-more" href="{DOCS_PATH}#mcp">Other MCP clients '
+        f'<p class="hero-more"><a class="client-more" href="{OTHER_CLIENTS}">Other MCP clients '
         '<span aria-hidden="true">→</span></a></p>\n'
         if mcp
         else ""
@@ -1201,7 +1246,7 @@ def _coming_soon(facts: ProductFacts) -> str:
     link = (
         f'<a class="soon-link" href="{CONNECT_PATH}#claude">Add to Claude <span aria-hidden="true">→</span></a>'
         if facts.mcp_url
-        else f'<a class="soon-link" href="{LOGIN_PATH}">Get a key <span aria-hidden="true">→</span></a>'
+        else f'<a class="soon-link" href="{LOGIN_PATH}">Start free <span aria-hidden="true">→</span></a>'
     )
     return (
         '<section class="section soon-band" aria-labelledby="soon-title">\n'
@@ -1225,18 +1270,21 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     only what works today; the builder that needs no agent is "Coming soon" above the FAQ."""
     api, sites = escape(facts.api), escape(facts.sites)
     docs = DOCS_PATH
+    # For developers only: the people start in the hero, so no "Try it free" here.
     actions = (
         f'<a class="button" href="{docs}" data-track="read_api_click">Read the API docs</a>\n'
-        '<a class="button ghost" href="/dashboard" data-track="open_dashboard_click">Open the dashboard</a>'
+        f'<a class="button ghost" href="{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">Agent dashboard</a>'
     )
-    if facts.trial is not None:
-        actions = f'<a class="button" href="{sites}/#try">Try it free</a>\n' + actions.replace('"button"', '"button ghost"', 1)
     exts = ", ".join(f"<code>{escape(e)}</code>" for e in facts.extensions)
     body = (
         _ag_hero(facts)
-        + _steps()
-        + '<section class="section ag-example" aria-labelledby="api-title">\n'
+        + _steps(people=True)
+        # Everything from here to the hosting section is for developers, and the only part of
+        # the people's home page that links to the agent pages (/agents/...).
+        + f'<div class="dev-zone" {DEVELOPERS}>\n'
+        '<section class="section ag-example" aria-labelledby="api-title">\n'
         '<div class="ag-example-copy">\n'
+        '<p class="eyebrow">For developers</p>\n'
         '<h2 id="api-title">Let AI agents publish websites via API</h2>\n'
         '<p class="hero-lead">AgenTack is a static site hosting API for AI agents: your agent sends HTML, CSS and images '
         "as JSON in one HTTP request and gets a live URL back. No build step, no Git, no clicks.</p>\n"
@@ -1264,7 +1312,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
             "with your API key as a Bearer header. The model gets one tool, <code>create_website</code>, and "
             "nothing to install. In Claude Code:</p>\n"
             f"<pre><code>{escape(mcp_add_command(facts.mcp_url))}</code></pre>\n"
-            f'<p>Other clients: see the <a href="{docs}#mcp-title">API reference</a>. MCP clients can also '
+            f'<p>Other MCP apps: see <a href="{OTHER_CLIENTS}">how to connect them</a>. MCP clients can also '
             "publish through the HTTP or fetch tool they already have.</p>\n"
             if facts.mcp_url
             else "<p>MCP clients publish through the HTTP or fetch tool they already have: it is the same "
@@ -1276,6 +1324,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         f"<p>AgenTack serves static files only ({exts}). Every site runs in a sandbox, keys are stored as "
         f"hashes, and a full key holds up to {facts.max_sites_per_key} sites of up to {facts.max_files} files.</p>\n"
         "</section>\n"
+        "</div>\n"
         + _coming_soon(facts)
         + _faq_html(facts)
     )
@@ -1328,8 +1377,21 @@ def connect_page(
         "</ol>\n"
         f'<p class="hint">Free accounts hold up to {_plural(account_max_sites, "site")}.{contact}</p>\n'
         "</section>\n"
-        '<p class="connect-dev">Using Claude Code or another developer tool? Those connect with an API key '
-        f'instead: see <a href="{DOCS_PATH}#mcp">MCP setup in the API docs</a>.</p>\n'
+        '<section id="other-clients" class="card connect-card" aria-labelledby="other-clients-title">\n'
+        '<h2 id="other-clients-title">Other MCP apps</h2>\n'
+        "<p>Any app that can add a custom MCP server or connector can use AgenTack. This is the address:</p>\n"
+        f'<p class="connect-url"><code>{mcp}</code></p>\n'
+        '<ol class="connect-steps">\n'
+        "<li>In your app’s settings, add a custom MCP server or connector with this URL.</li>\n"
+        "<li>When it asks you to sign in, use your email: open the link we send and click "
+        "<strong>Sign in</strong>.</li>\n"
+        "<li>Ask for a site, and say to publish it with AgenTack.</li>\n"
+        "</ol>\n"
+        '<p class="hint">ChatGPT and other apps will get their own steps here once we have tested them.</p>\n'
+        f'<p class="hint" {DEVELOPERS}>For developers: <a href="{DOCS_PATH}#mcp">API docs</a></p>\n'
+        "</section>\n"
+        f'<p class="connect-dev" {DEVELOPERS}>For developers: Claude Code and other developer tools connect with an '
+        f'API key instead. See <a href="{DOCS_PATH}#mcp">MCP setup in the API docs</a>.</p>\n'
     )
     seo = Seo(
         CONNECT_TITLE,
@@ -1451,7 +1513,7 @@ def guest_page(api_base_url: str, turnstile_site_key: str) -> bytes:
         f'<main id="guest" class="is-waiting" data-api="{api}" data-sitekey="{escape(turnstile_site_key)}">\n'
         f"{_GUEST_LOGO}\n"
         '<p id="guest-status" class="status" role="status" aria-live="polite">Setting up your guest account…</p>\n'
-        '<p class="hint">No sign-up: a free key for an hour, then you can keep your sites.</p>\n'
+        '<p class="hint">No sign-up: your guest sites stay online for an hour, then you can keep them.</p>\n'
         '<p id="guest-error" class="error" role="alert" hidden></p>\n'
         '<button type="button" id="guest-retry" hidden>Try again</button>\n'
         '<div id="guest-widget"></div>\n'

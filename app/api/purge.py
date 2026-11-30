@@ -1,5 +1,6 @@
 """Scheduled cleanup: delete every site of every expired trial key, then mark the key purged.
-It also clears the hashed IP of trial keys older than TRIAL_IP_HASH_DAYS.
+It also clears the hashed IP of trial keys older than TRIAL_IP_HASH_DAYS, and of every
+other kind of key (only the trial daily limit reads one).
 
 Run by `agentack purge-expired` (once, `--dry-run`, or `--loop` in the purger service).
 Which keys qualify is decided from each key's current state (kind trial, expires_at passed,
@@ -93,10 +94,10 @@ def purge_expired(service: SiteService, *, dry_run: bool = False) -> PurgeReport
         report.failures += 1
         logger.exception("purge: could not prune old expired-site markers")
     try:
-        report.ip_hashes_cleared = service.clear_old_trial_ip_hashes(TRIAL_IP_HASH_DAYS)
+        report.ip_hashes_cleared = service.clear_old_ip_hashes(TRIAL_IP_HASH_DAYS)
     except Exception:
         report.failures += 1
-        logger.exception("purge: could not clear old trial IP hashes")
+        logger.exception("purge: could not clear old IP hashes")
     counts = (report.keys_purged, report.sites_deleted, report.failures, report.markers_pruned, report.ip_hashes_cleared)
     if any(counts):
         logger.info(

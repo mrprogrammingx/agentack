@@ -317,12 +317,11 @@ def move_trial_sites(conn: sqlite3.Connection, trial_id: int, account_id: int, a
     return slugs
 
 
-def keep_trial_key(
-    conn: sqlite3.Connection, trial_id: int, key_hash: str, email: str, ip_hash: str, now: str
-) -> tuple[int, list[str]]:
+def keep_trial_key(conn: sqlite3.Connection, trial_id: int, key_hash: str, email: str, now: str) -> tuple[int, list[str]]:
     """Inside the caller's write lock: a new kept key with the email, the trial key's sites
-    moved to it, the trial key revoked. Returns (new key id, moved slugs)."""
-    new_id = create_key(conn, "kept", key_hash, now, kind=KIND_KEPT, created_ip_hash=ip_hash)
+    moved to it, the trial key revoked. Returns (new key id, moved slugs). The kept key gets
+    no IP hash: only the trial daily limit reads one."""
+    new_id = create_key(conn, "kept", key_hash, now, kind=KIND_KEPT)
     conn.execute("UPDATE keys SET email = ?, kept_at = ? WHERE id = ?", (email, now, new_id))
     slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at", (trial_id,))]
     conn.execute("UPDATE sites SET key_id = ?, key_kind = 'kept' WHERE key_id = ?", (new_id, trial_id))
@@ -365,7 +364,9 @@ def rotate_account_key(conn: sqlite3.Connection, old_id: int, key_hash: str, now
         " terms_version, terms_accepted_at FROM keys WHERE id = ?",
         (old_id,),
     ).fetchone()
-    new_id = create_key(conn, old["name"], key_hash, now, kind=old["kind"], created_ip_hash=old["created_ip_hash"])
+    # Only the trial daily limit reads an IP hash, so only a trial key passes one on.
+    ip_hash = old["created_ip_hash"] if old["kind"] == KIND_TRIAL else None
+    new_id = create_key(conn, old["name"], key_hash, now, kind=old["kind"], created_ip_hash=ip_hash)
     conn.execute(
         "UPDATE keys SET email = ?, kept_at = ?, email_verified_at = ?, publish_count = ?, update_count = ?,"
         " terms_version = ?, terms_accepted_at = ? WHERE id = ?",
@@ -450,15 +451,16 @@ def mark_key_purged(conn: sqlite3.Connection, key_id: int, now: str) -> None:
     )
 
 
-def clear_trial_ip_hashes(conn: sqlite3.Connection, before: str) -> int:
-    """Forget the hashed IP of every trial key made before `before`. Only the per-IP daily
-    limit reads it, so once a key is older than that window it has no use. Counts, kind and
-    purge state stay (trial-stats keeps counting the key); other kinds are never touched.
-    Returns how many rows changed."""
+def clear_ip_hashes(conn: sqlite3.Connection, trial_before: str) -> int:
+    """Forget hashed IPs nothing reads any more. Only the per-IP daily limit reads one, and
+    only on trial keys: a trial key's goes once it was made before `trial_before`; any other
+    kind's goes at once (kept keys made by the old keep flow, and account keys rotated before
+    rotation stopped copying it, may still hold one). Counts, kind and purge state stay
+    (trial-stats keeps counting the key). Returns how many rows changed."""
     cur = conn.execute(
         "UPDATE keys SET created_ip_hash = NULL"
-        " WHERE kind = 'trial' AND created_ip_hash IS NOT NULL AND created_at < ?",
-        (before,),
+        " WHERE created_ip_hash IS NOT NULL AND (kind <> 'trial' OR created_at < ?)",
+        (trial_before,),
     )
     return cur.rowcount
 

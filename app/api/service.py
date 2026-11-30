@@ -660,13 +660,14 @@ class SiteService:
         except OSError:
             logger.exception("could not remove the trial marker of a deleted site")
 
-    def clear_old_trial_ip_hashes(self, max_age_days: int) -> int:
-        """Forget the hashed IP of trial keys made more than max_age_days ago. Returns how many."""
-        before = db.iso(self.clock() - timedelta(days=max_age_days))
+    def clear_old_ip_hashes(self, trial_max_age_days: int) -> int:
+        """Forget the hashed IP of trial keys made more than trial_max_age_days ago, and of
+        every other kind of key at once (only the trial daily limit reads one). Returns how many."""
+        before = db.iso(self.clock() - timedelta(days=trial_max_age_days))
         with self._connect() as conn:
             db.begin(conn)
             try:
-                cleared = db.clear_trial_ip_hashes(conn, before)
+                cleared = db.clear_ip_hashes(conn, before)
                 db.commit(conn)
             except BaseException:
                 db.rollback(conn)

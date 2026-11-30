@@ -294,15 +294,39 @@ def test_the_daily_limit_still_holds_after_a_purge(trial_api, service, clock):
     assert get_trial_key(trial_api).status_code == 429
 
 
-def test_ip_hashes_of_other_kinds_are_never_cleared(trial_api, service, clock, make_key, data_dir):
+def test_ip_hashes_of_other_kinds_are_cleared_at_once(trial_api, service, clock, make_key, data_dir):
+    # Kept keys made by the old keep flow, and account keys rotated before rotation stopped
+    # copying it, may hold an IP hash; only the trial daily limit reads one, so they go on the
+    # next purge, however new. A fresh trial key keeps its own.
     make_key("standard")
     trial_key(trial_api)
+    fresh = key_id(data_dir, trial_key(trial_api, ip="198.51.100.9"))
     with closing(db.connect(data_dir / "agentpages.db")) as conn:
-        conn.execute("UPDATE keys SET created_ip_hash = 'h', created_at = '2001-01-01T00:00:00Z'")
-        conn.execute("UPDATE keys SET kind = 'kept', expires_at = NULL WHERE kind = 'trial'")
-    clock.advance(days=3650)
+        conn.execute("UPDATE keys SET created_ip_hash = 'h' WHERE id <> ?", (fresh,))
+        conn.execute("UPDATE keys SET kind = 'kept', expires_at = NULL WHERE kind = 'trial' AND id <> ?", (fresh,))
+    assert purge_expired(service).ip_hashes_cleared == 2
+    hashes = ip_hashes(data_dir)
+    assert hashes[fresh] is not None
+    assert [h for kid, h in hashes.items() if kid != fresh] == [None, None]
     assert purge_expired(service).ip_hashes_cleared == 0
-    assert set(ip_hashes(data_dir).values()) == {"h"}
+
+
+def test_a_rotated_account_key_gets_no_ip_hash(trial_api, data_dir):
+    with closing(db.connect(data_dir / "agentpages.db")) as conn:
+        old = db.create_key(conn, "account", db.hash_key(db.generate_key(db.KIND_KEPT)), "2026-12-01T00:00:00Z",
+                            kind=db.KIND_KEPT, created_ip_hash="h")
+        new_id, kind, _ = db.rotate_account_key(conn, old, db.hash_key(db.generate_key(db.KIND_KEPT)), "2026-12-01T00:00:01Z")
+    assert kind == db.KIND_KEPT
+    assert ip_hashes(data_dir)[new_id] is None
+
+
+def test_a_kept_key_gets_no_ip_hash(trial_api, data_dir):
+    with closing(db.connect(data_dir / "agentpages.db")) as conn:
+        trial = db.create_key(conn, "t", db.hash_key(db.generate_key(db.KIND_TRIAL)), "2026-12-01T00:00:00Z",
+                              kind=db.KIND_TRIAL, created_ip_hash="h")
+        kept, _ = db.keep_trial_key(conn, trial, db.hash_key(db.generate_key(db.KIND_KEPT)), "a@example.com",
+                                    "2026-12-01T00:00:01Z")
+    assert ip_hashes(data_dir)[kept] is None
 
 
 def test_dry_run_keeps_ip_hashes(trial_api, service, clock, data_dir):

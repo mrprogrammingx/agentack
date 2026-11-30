@@ -148,19 +148,22 @@ def test_the_popup_opens_and_closes_without_script():
     assert '<h3 id="start-choice-title">How do you want to start?</h3>' in section
     assert "Both are free to try. Pick the one that fits." in section
     assert "<h4>I have my website files</h4>" in section and "<h4>I want my agent to build it</h4>" in section
-    assert "No sign-up: free for 1 hour, up to 3 sites." in section
+    assert "Pick a folder with an <code>index.html</code>. No sign-up needed: guest sites stay online for 1 hour, up to 3 sites. Add your email to keep them, still free.</p>" in section
+    # Never "free for 1 hour": the hour is the guest sites', and keeping them is free too.
+    assert "free for" not in section
     assert '<a class="button" href="/login">Upload my files</a>' in section
     # The fallback link for browsers without popover, and the facts under the button.
     assert '<p class="demo-fallback"><a href="/login">Upload your files</a></p>' in section
-    assert ('<p class="demo-fact">Free guest key, no sign-up: works for 1 hour and holds up to 3 sites. '
-            "Keep them with your email.</p>") in section
+    assert ('<p class="demo-fact">No sign-up needed: guest sites stay online for 1 hour, up to 3 sites. '
+            "Add your email to keep them, still free.</p>") in section
     # Card 2 repeats the connect buttons: two "Add to Claude" in the section.
     assert section.count('href="/connect#claude"') == 2
 
 
 def test_without_keep_the_fact_line_stops_at_the_limits():
     section = _section(_home(keep=False))
-    assert '<p class="demo-fact">Free guest key, no sign-up: works for 1 hour and holds up to 3 sites.</p>' in section
+    assert '<p class="demo-fact">No sign-up needed: guest sites stay online for 1 hour, up to 3 sites.</p>' in section
+    assert "keep them" not in section
 
 
 def test_without_an_mcp_url_there_are_no_connect_buttons_and_no_card_two():
@@ -173,7 +176,7 @@ def test_without_an_mcp_url_there_are_no_connect_buttons_and_no_card_two():
 def test_without_free_keys_it_is_get_a_key_and_no_popup():
     section = _section(_home(trial=False))
     assert '<a class="ag-pill ag-pill-outline" href="/login">Get a key</a>' in section
-    assert "popover" not in section and "Free guest key" not in section and "I have my website files" not in section
+    assert "popover" not in section and "guest sites" not in section and "I have my website files" not in section
     assert "Try it in your browser" not in section
     assert 'href="/connect#claude"' in section  # the connect buttons stay
 

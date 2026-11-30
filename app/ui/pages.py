@@ -1095,9 +1095,11 @@ def _client_buttons(logos: dict[str, str]) -> str:
 
 
 def _guest_fact(trial: TrialInfo) -> str:
+    # The hour is the guest trial's, not AgenTack's: say what lasts an hour (the guest sites)
+    # and that keeping them is free too, so it never reads as "free for only an hour".
     return (
-        f"Free guest key, no sign-up: works for {duration_words(trial.ttl_minutes)[0]} and holds up to "
-        f"{_plural(trial.limits.max_sites, 'site')}." + (" Keep them with your email." if trial.keep_enabled else "")
+        f"No sign-up needed: guest sites stay online for {duration_words(trial.ttl_minutes)[0]}, up to "
+        f"{_plural(trial.limits.max_sites, 'site')}." + (" Add your email to keep them, still free." if trial.keep_enabled else "")
     )
 
 
@@ -1132,8 +1134,7 @@ def _start_choice(facts: ProductFacts, logos: dict[str, str]) -> str:
         '<div class="start-cards">\n'
         '<div class="start-card">\n'
         "<h4>I have my website files</h4>\n"
-        f"<p>Pick a folder with an <code>index.html</code>. No sign-up: free for "
-        f"{duration_words(trial.ttl_minutes)[0]}, up to {_plural(trial.limits.max_sites, 'site')}.</p>\n"
+        f"<p>Pick a folder with an <code>index.html</code>. {escape(_guest_fact(trial))}</p>\n"
         f'<a class="button" href="{LOGIN_PATH}">Upload my files</a>\n'
         "</div>\n"
         + agent_card

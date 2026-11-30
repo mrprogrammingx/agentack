@@ -29,7 +29,7 @@ from app.storage import mime
 from app.storage.layout import Layout
 from app.ui import Analytics
 from app.ui import seo
-from app.ui.pages import ProductFacts, TrialInfo, api_home, api_landing, dashboard_page
+from app.ui.pages import ProductFacts, TrialInfo, ag_header, api_home, api_landing, dashboard_page
 
 
 def create_app(
@@ -122,6 +122,7 @@ def create_app(
         guest_url=settings.sites_base_url.rstrip("/") + "/#guest" if free_keys else "",
         trial_minutes=settings.trial_key_ttl_minutes,
         trial_max_sites=settings.trial_max_sites,
+        header_html=ag_header(facts),
     )
     app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled, analytics, agents=True)
     install_error_handlers(app)

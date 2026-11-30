@@ -171,10 +171,17 @@ def test_home_page_masks_every_key_and_email_element(sites_on):
 # 3: the dashboard: GA4 only, everything with a key masked
 
 
-def test_dashboard_is_ga_only_and_masks_keys(api_on):
-    r = api_on.get("/dashboard")
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/dashboard", '<body class="ag-home ag-app" data-analytics="ga-only">'),
+        ("/agents/dashboard", '<body data-analytics="ga-only">'),
+    ],
+)
+def test_dashboard_is_ga_only_and_masks_keys(api_on, path, body):
+    r = api_on.get(path)
     page = r.text
-    assert '<body data-analytics="ga-only">' in page
+    assert body in page
     assert f'<script src="/static/analytics.js" data-ga-id="{GA}" defer></script>' in page
     assert "data-clarity-id" not in page and CLARITY not in page
     assert {"signin-form", "api-key", "status", "error", "sites", "site-list", "publish-result", "keep-row"} <= mask_ids(page)

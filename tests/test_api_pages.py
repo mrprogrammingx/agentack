@@ -24,6 +24,7 @@ ROUTES = {
     "/": "text/html; charset=utf-8",
     "/agents/docs": "text/html; charset=utf-8",
     "/ui.css": "text/css; charset=utf-8",
+    "/login": "text/html; charset=utf-8",
     "/dashboard": "text/html; charset=utf-8",
     "/agents/login": "text/html; charset=utf-8",
     "/agents/dashboard": "text/html; charset=utf-8",
@@ -155,8 +156,25 @@ def test_agent_login_and_dashboard_are_one_page(api):
     assert 'id="guest"' not in login and "<details" not in login
     assert '<h2 id="signin-title">Sign in</h2>' in login
     assert "Welcome! Paste your API key. It starts with <code>ap_</code>." in login
-    # The human dashboard keeps its own address.
-    assert "data-login-path" not in api.get("/dashboard").text
+    # The people's pages are a different page with their own two addresses.
+    assert "data-login-path" not in api.get("/dashboard").text.replace('data-login-path="/login"', "")
+
+
+def test_login_and_dashboard_for_people_are_one_light_page(api):
+    login, dashboard = api.get("/login").text, api.get("/dashboard").text
+    assert login == dashboard
+    assert 'data-login-path="/login" data-dashboard-path="/dashboard"' in login
+    # The light AgenTack look and header, like the home page.
+    assert '<body class="ag-home ag-app"' in login
+    assert '<img src="/agentack-logo.svg" alt="AgenTack"' in login
+    assert '<a class="ag-pill ag-pill-navy" href="/login">Get a key</a>' in login
+    assert '<h2 id="signin-title">Welcome to AgenTack</h2>' in login
+    # Email sign-in is shown but not live yet.
+    assert '<button type="button" class="secondary email-button" disabled aria-disabled="true">' in login
+    assert '<span class="soon-pill">Coming soon</span>' in login
+    # The agent page keeps its dark look.
+    agents = api.get("/agents/login").text
+    assert "ag-app" not in agents and '<section class="hero hero-compact">' in agents
 
 
 def test_docs_page_content(api):

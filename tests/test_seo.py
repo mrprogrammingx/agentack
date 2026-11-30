@@ -128,14 +128,14 @@ def test_sites_home_points_its_canonical_at_the_product_home(sites):
 
 
 def test_dashboard_and_error_pages_stay_noindex(api):
-    for path in ("/dashboard", "/agents/login", "/agents/dashboard"):
+    for path in ("/login", "/dashboard", "/agents/login", "/agents/dashboard"):
         meta = head_meta(api.get(path).text)
         assert meta["robots"] == "noindex" and "canonical" not in meta, path
     assert 'content="noindex"' in SITES_EXPIRED.decode()
 
 
 def test_one_h1_per_page(api, sites):
-    pages = ("/", "/agents/docs", "/dashboard", "/agents/dashboard")
+    pages = ("/", "/agents/docs", "/login", "/dashboard", "/agents/dashboard")
     for text in [api.get(p).text for p in pages] + [asgi_get(sites.app, "/").body.decode()]:
         assert text.count("<h1") == 1
         assert '<html lang="en">' in text

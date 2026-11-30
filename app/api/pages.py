@@ -23,7 +23,7 @@ from app.ui import (
     Analytics,
     analytics_sources,
 )
-from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, DOCS_PATH
+from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, DASHBOARD_PATH, DOCS_PATH, LOGIN_PATH
 
 PAGE_CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -123,7 +123,9 @@ async def stylesheet(request: Request) -> Response:
     return static_response(request, UI_CSS_BYTES, CSS)
 
 
-@router.api_route("/dashboard", methods=["GET", "HEAD"], include_in_schema=False)
+# The pages for people: one page at two addresses, like the agent ones below.
+@router.api_route(LOGIN_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+@router.api_route(DASHBOARD_PATH, methods=["GET", "HEAD"], include_in_schema=False)
 async def dashboard(request: Request) -> Response:
     return static_response(request, request.app.state.dashboard_page, HTML, request.app.state.dashboard_csp)
 

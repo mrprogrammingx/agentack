@@ -202,8 +202,10 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
 - **Expiry by time:** the sites server shows "This demo site has expired" as soon as the
   key's expiry passes; the purger still deletes the files.
 - **Upload rules** (422 `trial_limit`, checked on publish and update; each message ends
-  "Permanent keys don't have this limit."): at most `TRIAL_MAX_SITES` (3) sites per key,
-  `TRIAL_MAX_FILES` (20) files and `TRIAL_MAX_SITE_BYTES` (2 MB) per site,
+  "Permanent keys don't have this limit.", or for a kept key says the operator can lift
+  the rules and tells the agent to send the request again once the user says they did):
+  at most `TRIAL_MAX_SITES` (3) sites per key, `TRIAL_MAX_FILES` (20) files and
+  `TRIAL_MAX_SITE_BYTES` (2 MB) per site,
   `TRIAL_MAX_FILE_BYTES` (512 KB) per file, `TRIAL_MAX_UPDATES` (10) updates per key; only
   `.html .css .png .jpg .jpeg .webp .ico .txt .json`; and no `<script>`, `<form>`,
   password, card-number or one-time-code inputs, `<iframe>`/`<object>`/`<embed>`, or

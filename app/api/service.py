@@ -121,7 +121,11 @@ Clock = Callable[[], datetime]
 # with the pages that explain them.
 NOT_FOR_PERMANENT = "Permanent keys don't have this limit."
 # A kept key is the visitor's "permanent" key, but it keeps the demo rules.
-KEPT_SUFFIX = "Kept keys keep the demo-site rules; ask the operator to lift them."
+KEPT_SUFFIX = (
+    "Kept keys keep the demo-site rules until the operator lifts them. This is checked "
+    "on every request: if the user says the rules were lifted, send the request again "
+    "instead of repeating this error."
+)
 # UTF-32 first: its little-endian BOM starts with the UTF-16 one.
 _FOREIGN_BOMS = (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff", b"\xff\xfe", b"\xfe\xff")
 

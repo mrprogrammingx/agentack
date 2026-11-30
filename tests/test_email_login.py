@@ -187,7 +187,7 @@ def test_signing_in_starts_a_30_day_session_and_uses_the_link_up(web, mailer, da
     assert r.headers["location"] == "/dashboard"
     cookie = r.headers["set-cookie"]
     assert cookie.startswith("agentack_session=")
-    for part in ("HttpOnly", "Path=/", "SameSite=strict", "Max-Age=2592000"):
+    for part in ("HttpOnly", "Path=/", "SameSite=lax", "Max-Age=2592000"):
         assert part.lower() in cookie.lower(), part
     (link,) = db_rows(data_dir, "SELECT email, used_at FROM login_links")
     assert link["email"] == "" and link["used_at"] is not None

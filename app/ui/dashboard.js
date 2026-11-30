@@ -28,6 +28,7 @@
   // place of a key, so there is no key in this page at all.
   let sessionMode = false;
   let lastLoadUnauthorized = false;
+  let lastAuthMessage = "";
   let pendingPublish = null;
   let expiryTimer = null;
   let expiryTick = null;
@@ -248,10 +249,16 @@
     const quiet = Boolean(fromStorage && SESSION_LOGIN);
     const loaded = await loadSites(quiet);
     if (!loaded && quiet && lastLoadUnauthorized) {
-      // e.g. a guest key whose sites were just kept by email: the session takes over.
+      // e.g. a guest key whose sites were just kept by email: the session takes over. With
+      // no session either, an expired guest key still says so ("invalid" would only confuse
+      // someone whose key was just kept).
+      const keyMessage = lastAuthMessage;
       apiKey = null;
       forgetKey();
       await useSession();
+      if (!signedIn() && keyMessage && keyMessage !== INVALID_KEY) {
+        fail(keyMessage);
+      }
       return;
     }
     if (loaded) {
@@ -289,19 +296,30 @@
   // Listing
 
   // quiet401: on a 401, return false without signing out (the caller has another way in).
-  async function loadSites(quiet401) {
+  // silent: the background session check on a signed-out page; it shows nothing at all
+  // unless it finds a session.
+  async function loadSites(quiet401, silent) {
     lastLoadUnauthorized = false;
     if (!signedIn()) {
       return false;
     }
-    clearMessages();
-    say("Loading your sites…");
+    if (!silent) {
+      clearMessages();
+      say("Loading your sites…");
+    }
     els.list.setAttribute("aria-busy", "true");
     const result = await settle(fetch("/v1/sites", requestOptions("GET")));
     els.list.removeAttribute("aria-busy");
     if (result.status === 401 && quiet401) {
       lastLoadUnauthorized = true;
-      say("");
+      lastAuthMessage = authFailure(result);
+      if (!silent) {
+        say("");
+      }
+      return false;
+    }
+    if (silent && result.status !== 200) {
+      // No session (or no answer): the visitor stays on the sign-in, untouched.
       return false;
     }
     if (result.status === 401) {
@@ -969,8 +987,16 @@
   // Email sign-in. The session lives in an HttpOnly cookie this page can't read, so the only
   // way to know is to ask: one list call with the cookie. 401 means signed out, quietly.
   async function useSession() {
+    // The page shows the sign-in (no session cookie came with it): check quietly. The page
+    // shows the sites view (a session cookie came, or a kept key just failed): check aloud.
+    const silent = !els.signin.hidden;
     sessionMode = true;
-    const loaded = await loadSites();
+    const loaded = await loadSites(silent, silent);
+    if (!loaded && silent) {
+      sessionMode = false;
+      showPath(LOGIN_PATH);
+      return;
+    }
     if (!loaded) {
       if (sessionMode) {
         // Network or server error: stay on the sign-in, with the message loadSites showed.

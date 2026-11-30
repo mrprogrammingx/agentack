@@ -216,7 +216,8 @@ def test_api_home_has_the_agentack_header_and_a_disabled_prompt_box(api):
     assert '<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">' in text
     assert '<a href="/agents/docs">Docs</a>' in text
     assert ">GitHub</a>" not in text  # no repository configured in tests
-    assert ">Dashboard</a>" in text and ">Get a key</a>" in text
+    assert '<a class="ag-pill ag-pill-outline" href="/dashboard" data-track="open_dashboard_click">Dashboard</a>' in text
+    assert '<a class="ag-pill ag-pill-navy" href="/login">Get a key</a>' in text
     assert '<h1 id="ag-title">Build something with your agent</h1>' in text
     assert "Describe it, and AgenTack builds and publishes it live." in text
     assert '<div class="ag-box" aria-disabled="true">' in text
@@ -227,7 +228,7 @@ def test_api_home_has_the_agentack_header_and_a_disabled_prompt_box(api):
     assert all("disabled" in b and b.get("aria-disabled") == "true" for b in buttons)
     assert '<span class="ag-soon">Coming soon</span>' in text
     assert "The AgenTack builder is coming soon. Today, connect your own agent:" in text
-    assert '<a href="/agents/docs#mcp">Set up MCP</a>' in text and ">Get a free key</a>" in text
+    assert '<a href="/agents/docs#mcp">Set up MCP</a>' in text and '<a href="/login">Get a free key</a>' in text
     assert "<script>" not in text and " style=" not in text
     for path in ("/agentack-logo.svg", "/agentack-favicon.svg"):
         r = api.get(path)

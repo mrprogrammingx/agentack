@@ -159,7 +159,7 @@ function boot(options = {}) {
   const opened = [];
   context.window = { open: (url, target, features) => opened.push({ url, target, features }) };
   const address = { pathname: options.pathname || "/dashboard", search: "", hash: options.hash || "" };
-  // options.signinPaths: the agent page's data-login-path / data-dashboard-path on #signin.
+  // options.signinPaths: the page's data-login-path / data-dashboard-path on #signin.
   if (options.signinPaths) {
     env.$("signin").setAttribute("data-login-path", options.signinPaths[0]);
     env.$("signin").setAttribute("data-dashboard-path", options.signinPaths[1]);
@@ -771,13 +771,21 @@ async function agentAddresses() {
   await settle();
   check("agents: a kept key at /agents/login signs in and moves to /agents/dashboard", signedIn(back) && back.address.pathname === "/agents/dashboard");
 
-  // The human dashboard names no addresses: it never rewrites the address bar.
-  const human = boot();
+  // A page that names no addresses never rewrites the address bar.
+  const plain = boot();
+  plain.reply({ status: 200, body: { sites: [] } });
+  await plain.signIn(KEY);
+  await plain.$("sign-out").fire("click");
+  await settle();
+  check("agents: a page that names no addresses never changes it", plain.historyCalls.length === 0 && plain.address.pathname === "/dashboard");
+
+  // The people's pages work the same way with /login and /dashboard.
+  const human = boot({ pathname: "/dashboard", signinPaths: ["/login", "/dashboard"] });
+  await settle();
+  check("people: signed out at /dashboard, the address becomes /login", human.address.pathname === "/login");
   human.reply({ status: 200, body: { sites: [] } });
   await human.signIn(KEY);
-  await human.$("sign-out").fire("click");
-  await settle();
-  check("agents: the human dashboard never changes its address", human.historyCalls.length === 0 && human.address.pathname === "/dashboard");
+  check("people: after sign-in the address is /dashboard", signedIn(human) && human.address.pathname === "/dashboard");
 }
 
 async function trialCountdown() {

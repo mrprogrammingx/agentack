@@ -357,14 +357,15 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 | `http://localhost:8001/` | Sites home (for agents and developers): what AgenTack is, a curl example for publishing, "Try it free" (or, with trial keys off, how an operator makes a key), and a link to the agent dashboard. |
 | `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
 | `http://localhost:8000/` | Product home (the one canonical home for search): what AgenTack is, the curl example, and a FAQ. |
-| `http://localhost:8000/dashboard` | The dashboard for people: try it as a guest (with free keys on) or sign in with a key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
+| `http://localhost:8000/login` | For people, in the light AgenTack look of the home page: try it as a guest (with free keys on), or sign in with a key (folded away). "Continue with email" shows as coming soon. The same page as `/dashboard`; the address follows the state. |
+| `http://localhost:8000/dashboard` | The dashboard for people: list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. Signed out, it shows the sign-in and the address becomes `/login`. |
 | `http://localhost:8000/agents/docs` | For agents and developers: the API reference (base URL, auth header, endpoints and limits, with a last-updated date). `/docs` redirects here (301). |
 | `http://localhost:8000/agents/login` | For agents and developers: sign in with an API key. The same page as `/agents/dashboard`; the address follows the state (`/agents/login` signed out, `/agents/dashboard` signed in) without a reload. |
 | `http://localhost:8000/agents/dashboard` | For agents and developers: the same dashboard as `/dashboard`, signed in with an API key. Both share the sign-in kept in the tab. |
 | `http://localhost:8000/admin` | Operator stats, read-only, behind `ADMIN_PASSWORD`; a 404 when it isn't set. See below. |
 
 Pages for people stay at the top (`/`, `/dashboard`); pages for agents and developers live
-under `/agents/`. The API server serves these HTML routes: `/`, `/dashboard`, `/agents/docs`,
+under `/agents/`. The API server serves these HTML routes: `/`, `/login`, `/dashboard`, `/agents/docs`,
 `/agents/login`, `/agents/dashboard`, `/ui.css`, `/dashboard.js`,
 and `/admin` when it's turned on, plus `/robots.txt`, `/sitemap.xml`, `/llms.txt`,
 `/llms-full.txt` and `/og-image.png`, and `/docs` as a 301 to `/agents/docs`. Everything else
@@ -568,7 +569,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 134 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 136 checks of
 sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:

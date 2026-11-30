@@ -1862,6 +1862,77 @@ td {
   }
 }
 
+/* The dashboard for people (/login and /dashboard): the light AgenTack look of the home
+   page (.ag-home), plus the few colours the dark dashboard sets for itself. */
+.ag-app {
+  --danger: #b42318;
+  --danger-bg: #fdeceb;
+  --danger-border: #f2b8b2;
+  --on-danger: #ffffff;
+  --success: #18703c;
+  --wash-a: rgba(31, 162, 166, 0.06);
+  --wash-b: rgba(27, 47, 78, 0.04);
+  --shadow-sm: 0 1px 2px rgba(27, 47, 78, 0.06), 0 6px 16px -8px rgba(27, 47, 78, 0.12);
+  --shadow-md: 0 2px 6px rgba(27, 47, 78, 0.06), 0 22px 44px -20px rgba(27, 47, 78, 0.25);
+  --shadow-lg: 0 12px 30px -18px rgba(27, 47, 78, 0.25), 0 40px 90px -40px rgba(27, 47, 78, 0.35);
+  --glow: 0 2px 6px rgba(27, 47, 78, 0.06), 0 24px 60px -24px rgba(27, 47, 78, 0.35);
+}
+
+.ag-app-hero {
+  padding: clamp(2rem, 6vw, 3.5rem) 0 clamp(1.5rem, 4vw, 2.5rem);
+  text-align: center;
+}
+
+.ag-app-hero h1 {
+  margin: 0 0 0.6rem;
+  color: var(--ag-navy);
+  font-size: clamp(2rem, 1.4rem + 2.6vw, 3rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.ag-app-hero .ag-sub {
+  margin: 0 auto;
+}
+
+.ag-app .signin-card {
+  border: 1px solid #e1eaec;
+  border-radius: 24px;
+  background: #ffffff;
+  box-shadow: var(--glow);
+}
+
+.ag-app .signin-card h2 {
+  margin-top: 0;
+}
+
+.ag-app .email-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.ag-app .soon-pill {
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--ag-teal-ink);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.ag-app .card,
+.ag-app .site-list > li {
+  border-color: var(--border);
+  background: #ffffff;
+}
+
+.ag-app .publish-card {
+  border-color: var(--border-strong);
+}
+
 @media (forced-colors: active) {
   .ag-glow {
     display: none;

@@ -584,8 +584,6 @@ def _guest_start(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_
         f'<a class="button guest-button" id="guest" href="{escape(guest_url)}">Try as a guest</a>\n'
         f'<p class="hint">A free key that works for {duration_words(trial_minutes)[0]}, for up to '
         f"{trial_max_sites} sites.{keep}</p>\n"
-        '<details id="key-signin">\n'
-        "<summary>Have an API key? Sign in with it</summary>\n"
     )
 
 
@@ -619,21 +617,28 @@ def _agents_signin() -> str:
     )
 
 
+# The human pages: /login while signed out, /dashboard once signed in (one page, like the
+# agent pages; dashboard.js keeps the address in step).
+LOGIN_PATH = "/login"
+DASHBOARD_PATH = "/dashboard"
+
+
 def _human_signin(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool) -> str:
-    """The sign-in on /dashboard: "Try as a guest" first (with free keys on), the API key
-    form folded away. Its light restyle and email sign-in come next."""
-    start = (
-        _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled)
-        if guest_url
-        else '<details id="key-signin" open>\n<summary>Sign in with your API key</summary>\n'
-    )
+    """The sign-in for people (/login): "Try as a guest" first (with free keys on), then
+    email (not live yet), and the API key form folded away. Without free keys the key form
+    is open."""
+    guest = _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled) if guest_url else ""
     return (
-        '<section id="signin" aria-labelledby="signin-title">\n'
+        f'<section id="signin" aria-labelledby="signin-title" data-login-path="{LOGIN_PATH}" '
+        f'data-dashboard-path="{DASHBOARD_PATH}">\n'
         '<div class="card signin-card">\n'
-        f'<span class="tile-icon">{ICON_KEY}</span>\n'
-        '<h2 id="signin-title">Get started</h2>\n'
-        + start
-        + '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
+        '<h2 id="signin-title">Welcome to AgenTack</h2>\n'
+        + guest
+        + '<button type="button" class="secondary email-button" disabled aria-disabled="true">'
+        'Continue with email <span class="soon-pill">Coming soon</span></button>\n'
+        + ('<details id="key-signin">\n' if guest_url else '<details id="key-signin" open>\n')
+        + "<summary>Have an API key? Sign in with it</summary>\n"
+        '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
         "<p>Paste your API key. It starts with <code>ap_</code>.</p>\n"
         + _KEY_FORM_FIELDS
         + "</form>\n"
@@ -652,17 +657,19 @@ def dashboard_page(
     guest_url: str = "",
     trial_minutes: int = 60,
     trial_max_sites: int = 3,
+    header_html: str | None = None,
 ) -> bytes:
     """The dashboard shell. All behaviour is in /dashboard.js; nothing inline. agents=True is
     the agent dashboard (/agents/login and /agents/dashboard): API key sign-in only. Otherwise
-    the human one (/dashboard): with a guest_url (free keys on) it leads with "Try as a guest"
-    and folds the API key form away."""
+    the human one (/login and /dashboard), in the light AgenTack style with the product
+    header (header_html): with a guest_url (free keys on) it leads with "Try as a guest" and
+    folds the API key form away."""
     signin = (
         _agents_signin()
         if agents
         else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled)
     )
-    body = (
+    hero = (
         '<section class="hero hero-compact">\n'
         '<div class="hero-copy">\n'
         '<p class="eyebrow">Your sites</p>\n'
@@ -670,7 +677,15 @@ def dashboard_page(
         '<p class="hero-lead">Publish, update, open and delete the sites your API key owns.</p>\n'
         "</div>\n"
         "</section>\n"
-        '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
+        if agents
+        else '<section class="ag-app-hero">\n'
+        "<h1>Dashboard</h1>\n"
+        '<p class="ag-sub">Publish, update and share the sites you and your agents make.</p>\n'
+        "</section>\n"
+    )
+    body = (
+        hero
+        + '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
         'directly; see the <a href="/">API home page</a>.</p></noscript>\n'
         + signin
         + '<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>\n'
@@ -711,8 +726,13 @@ def dashboard_page(
         '<ul id="site-list" data-clarity-mask="True" class="site-list" aria-labelledby="sites-title"></ul>\n'
         "</section>"
     )
+    if agents:
+        return render_page(
+            "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True
+        ).encode("utf-8")
     return render_page(
-        "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True
+        "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True,
+        header_html=header_html, favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
     ).encode("utf-8")
 
 
@@ -947,7 +967,7 @@ _ICON_SEND = (
 AGENTACK_FAVICON_LINKS = ('<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">',)
 
 
-def _ag_header(facts: ProductFacts) -> str:
+def ag_header(facts: ProductFacts) -> str:
     github = (
         f'<a href="{escape(facts.github_url)}" rel="noopener">GitHub</a>\n' if facts.github_url else ""
     )
@@ -959,7 +979,7 @@ def _ag_header(facts: ProductFacts) -> str:
         "</nav>\n"
         '<div class="ag-cta">\n'
         '<a class="ag-pill ag-pill-outline" href="/dashboard" data-track="open_dashboard_click">Dashboard</a>\n'
-        '<a class="ag-pill ag-pill-navy" href="/dashboard">Get a key</a>\n'
+        f'<a class="ag-pill ag-pill-navy" href="{LOGIN_PATH}">Get a key</a>\n'
         "</div>\n"
         "</header>\n"
     )
@@ -988,7 +1008,7 @@ def _ag_hero() -> str:
         "</div>\n"
         '<p class="ag-note">The AgenTack builder is coming soon. Today, connect your own agent: '
         f'<a href="{DOCS_PATH}#mcp">Set up MCP</a> · '
-        '<a href="/dashboard">Get a free key</a></p>\n'
+        f'<a href="{LOGIN_PATH}">Get a free key</a></p>\n'
         "</section>\n"
     )
 
@@ -1061,5 +1081,5 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     )
     return render_page(
         "Home", body, "link", analytics=analytics, footer=True, seo=seo,
-        header_html=_ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
+        header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
     ).encode("utf-8")

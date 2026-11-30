@@ -144,14 +144,39 @@ main {
   padding-bottom: 4rem;
 }
 
+/* The one footer on AgenTack's own pages (never on users' sites): the links and the
+   copyright line on one row on wide screens, wrapping onto short rows on phones. Colours
+   come from the page's tokens, so it is light on people's pages and dark on agent pages. */
 .site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  padding-top: 1.25rem;
   padding-bottom: 2rem;
+  border-top: 1px solid var(--border);
   font-size: 0.875rem;
   color: var(--muted);
 }
 
 .site-footer a {
   color: var(--muted);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+}
+
+.footer-links a {
+  display: inline-block;
+  padding: 0.2rem 0;
+}
+
+.footer-copy {
+  margin: 0;
 }
 
 .brand {
@@ -2544,4 +2569,61 @@ td {
   color: var(--ag-muted);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+/* About, Privacy Policy and Terms of Service: one readable column under the light hero. */
+.legal {
+  max-width: 46rem;
+  margin: 0 auto;
+}
+
+.legal h2 {
+  margin: 2.25rem 0 0.6rem;
+  color: var(--ag-navy, var(--text));
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+
+.legal ul {
+  padding-left: 1.25rem;
+}
+
+.legal li + li {
+  margin-top: 0.5rem;
+}
+
+.legal-note {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--info-border);
+  border-radius: 12px;
+  background: var(--info-bg);
+}
+
+.legal-updated {
+  margin-top: 0.75rem;
+}
+
+.legal-links {
+  margin-top: 2.5rem;
+}
+
+/* The "I agree" box on the forms that make an account, and its own message line. */
+.terms-row {
+  margin-top: 0.75rem;
+}
+
+.terms-row label {
+  font-weight: 400;
+}
+
+.terms-error:not(:empty) {
+  margin: 0.25rem 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+/* One line under "Try as a guest" and on the agent pages about the Terms. */
+.guest-terms,
+.agree-line {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
 }

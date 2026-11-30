@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
-from app.api import admin, email_login, pages, trial
+from app.api import admin, email_login, pages, purge, trial
 from app import trial_rules
 from app.applog import show_app_logs
 from app.api.errors import install_error_handlers
@@ -26,11 +26,43 @@ from app.api.service import (
 from app.api.trial import TrialKeys
 from app.api.turnstile import TurnstileVerifier, Verifier
 from app.config import Settings, get_settings
+from app.legal import Legal
 from app.storage import mime
 from app.storage.layout import Layout
 from app.ui import Analytics
 from app.ui import seo
-from app.ui.pages import AGENTACK_FAVICON_LINKS, ProductFacts, TrialInfo, ag_header, api_home, api_landing, connect_page, dashboard_page, signed_in_start
+from app.ui.pages import (
+    AGENTACK_FAVICON_LINKS,
+    DataFacts,
+    ProductFacts,
+    TrialInfo,
+    about_page,
+    ag_header,
+    api_home,
+    api_landing,
+    connect_page,
+    dashboard_page,
+    privacy_page,
+    signed_in_start,
+    site_footer,
+    terms_page,
+)
+
+
+def data_facts(settings: Settings, analytics: Analytics) -> DataFacts:
+    """The Privacy Policy's numbers, from the constants and settings that enforce them."""
+    return DataFacts(
+        link_minutes=int(email_login.LINK_TTL.total_seconds() // 60),
+        link_records_hours=int(email_login.LINK_RECORDS_KEPT.total_seconds() // 3600),
+        browser_cookie=email_login.BROWSER_COOKIE,
+        browser_cookie_minutes=int(email_login.HOUR.total_seconds() // 60),
+        session_cookie=email_login.SESSION_COOKIE,
+        session_days=email_login.SESSION_TTL.days,
+        expired_notice_days=purge.MARKER_DAYS,
+        purge_minutes=max(1, round(settings.purge_interval_seconds / 60)),
+        ga=analytics.enabled,
+        clarity=analytics.enabled and bool(analytics.clarity_id),
+    )
 
 
 def create_app(
@@ -88,6 +120,7 @@ def create_app(
     )
     analytics = Analytics.from_settings(settings)
     app.state.analytics = analytics
+    legal = Legal.from_settings(settings)
     app.state.home_csp = pages.page_csp(analytics)
     app.state.dashboard_csp = pages.page_csp(analytics, ga_only=True)
     # HTML pages are built once here, from settings and the real limits.
@@ -103,6 +136,7 @@ def create_app(
         trial_info=TrialInfo.from_settings(settings) if trial_keys else None,
         analytics=analytics,
         mcp_url=settings.mcp_url,
+        legal=legal,
     )
     facts = ProductFacts(
         settings.api_base_url,
@@ -116,8 +150,13 @@ def create_app(
         index_user_sites=settings.index_user_sites,
         mcp_url=settings.mcp_url,
         github_url=settings.github_url,
+        legal=legal,
     )
     app.state.home_page = api_home(facts, analytics)
+    # About, Privacy and Terms: no script, no analytics; the Privacy numbers come from the code.
+    app.state.about_page = about_page(facts)
+    app.state.privacy_page = privacy_page(facts, data_facts(settings, analytics))
+    app.state.terms_page = terms_page(facts)
     # /connect (steps to add AgenTack to a chat app) exists only with a hosted MCP server.
     app.state.connect_page = (
         connect_page(facts, settings.trial_max_sites, settings.contact_email, analytics) if settings.mcp_url else None
@@ -141,13 +180,15 @@ def create_app(
         header_html=ag_header(facts),
         email_login=app.state.email_login is not None,
         contact_email=settings.contact_email,
+        legal=legal,
     )
     # The email sign-in pages (/auth/verify) use the same light header.
     app.state.ag_header_html = ag_header(facts)
     app.state.agentack_favicon_links = AGENTACK_FAVICON_LINKS
+    app.state.people_footer = site_footer(legal)
     # A browser that sends a session cookie starts on "Loading your sites…" (no sign-in flash).
     app.state.dashboard_page_session = signed_in_start(app.state.dashboard_page)
-    app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, keep_on, analytics, agents=True)
+    app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, keep_on, analytics, agents=True, legal=legal)
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from xml.sax.saxutils import escape as xml_escape
 
+from app.legal import ABOUT_PATH, LEGAL_VERSION, PRIVACY_PATH, TERMS_PATH
 from app.ui.pages import CONNECT_PATH, DOCS_PATH, DOCS_UPDATED, HOME_DESCRIPTION, ProductFacts, _mib, duration_words, faq_items
 
 # AI crawlers named explicitly, so a later "User-agent: *" tightening can't shut them out
@@ -39,12 +40,14 @@ SITES_ROBOTS_TXT = "# Users' sites: indexing is decided per response by X-Robots
 
 def sitemap_xml(api_base_url: str, connect: bool = False) -> str:
     """Public product pages only: never the dashboard, the API or users' sites. connect adds
-    /connect, which exists only with an MCP URL."""
+    /connect, which exists only with an MCP URL. Privacy and Terms carry their own date
+    (LEGAL_VERSION); the rest the docs' date."""
     api = api_base_url.rstrip("/")
-    paths = ("/", DOCS_PATH) + ((CONNECT_PATH,) if connect else ())
+    paths = [(p, DOCS_UPDATED) for p in ("/", DOCS_PATH) + ((CONNECT_PATH,) if connect else ())]
+    paths += [(ABOUT_PATH, DOCS_UPDATED), (PRIVACY_PATH, LEGAL_VERSION), (TERMS_PATH, LEGAL_VERSION)]
     urls = "".join(
-        f"<url><loc>{xml_escape(api + path)}</loc><lastmod>{DOCS_UPDATED}</lastmod></url>\n"
-        for path in paths
+        f"<url><loc>{xml_escape(api + path)}</loc><lastmod>{lastmod}</lastmod></url>\n"
+        for path, lastmod in paths
     )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

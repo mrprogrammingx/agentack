@@ -1,7 +1,10 @@
 """Email sign-in for people: the light /login and /dashboard.
 
-1. POST /auth/email {"email"} (from /login): always 202 "sent", whether or not the address
-   has an account. It stores a link token (32 random bytes, kept only as a SHA-256 hash,
+1. POST /auth/email {"email", "accepted_terms"} (from /login): always 202 "sent", whether or
+   not the address has an account. Without the agreement to the Terms of Service and Privacy
+   Policy (accepted_terms: true, or the current LEGAL_VERSION) it is 400 terms_not_accepted;
+   POST /auth/keep asks the same. The agreed version and its time ride on the link, and go
+   onto the account when the link is confirmed (step 3). It stores a link token (32 random bytes, kept only as a SHA-256 hash,
    single use, LINK_TTL) and emails API_BASE_URL/auth/verify?token=... At most
    LINKS_PER_EMAIL_PER_HOUR links per address and LINKS_PER_IP_PER_HOUR per visitor IP,
    both counted by salted hash (IP_HASH_SALT).
@@ -50,6 +53,7 @@ from app.api.schemas import describe
 from app.api.service import SiteService
 from app.api.trial import MIN_SALT_LENGTH, client_ip, normalize_email, origin_of
 from app.config import Settings
+from app.legal import LEGAL_VERSION, accepted
 from app.storage import db
 from app.storage.layout import KEPT_MARKER
 from app.ui import render_page
@@ -57,6 +61,8 @@ from app.ui import render_page
 logger = logging.getLogger("agentack.api")
 
 LINK_TTL = timedelta(minutes=15)
+# Link records (with their salted email and IP hashes) are deleted once this old.
+LINK_RECORDS_KEPT = timedelta(days=1)
 SESSION_TTL = timedelta(days=30)
 RENEW_EVERY = timedelta(days=1)
 LINKS_PER_EMAIL_PER_HOUR = 3
@@ -92,6 +98,8 @@ class EmailIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     email: str = Field(max_length=1000)
+    # The "I agree to the Terms of Service and Privacy Policy" box: true, or LEGAL_VERSION.
+    accepted_terms: bool | str | None = Field(default=None, union_mode="left_to_right")
 
 
 def token_hash(token: str) -> str:
@@ -167,11 +175,14 @@ class EmailLogin:
 
     # 1. The link
 
-    def request_link(self, email: str, ip_hash: str, browser: str, trial_key_id: int | None = None) -> str | None:
+    def request_link(
+        self, email: str, ip_hash: str, browser: str, trial_key_id: int | None = None, terms_version: str = LEGAL_VERSION
+    ) -> str | None:
         """Store a new link and return its token, or None when a limit is reached (the
         caller answers 429). The email is already normalized. A trial_key_id makes it a
         "Keep my sites" link: confirming it also moves that trial key's sites. Sign-in and
-        keep links share the limits."""
+        keep links share the limits. terms_version is the Terms and Privacy version the
+        person agreed to with this request; it is stored with the link, timed now."""
         now_dt = self.service.clock()
         now, hour_ago = db.iso(now_dt), db.iso(now_dt - HOUR)
         email_hash = self._mac("email", email)
@@ -180,7 +191,7 @@ class EmailLogin:
             db.begin(conn)
             try:
                 # Old rows go first: nothing is kept longer than the limits need.
-                conn.execute("DELETE FROM login_links WHERE created_at < ?", (db.iso(now_dt - timedelta(days=1)),))
+                conn.execute("DELETE FROM login_links WHERE created_at < ?", (db.iso(now_dt - LINK_RECORDS_KEPT),))
                 by_ip = conn.execute(
                     "SELECT COUNT(*) AS n FROM login_links WHERE ip_hash = ? AND created_at > ?", (ip_hash, hour_ago)
                 ).fetchone()["n"]
@@ -192,11 +203,12 @@ class EmailLogin:
                     return None
                 conn.execute(
                     "INSERT INTO login_links"
-                    " (token_hash, email, email_hash, ip_hash, browser_hash, created_at, expires_at, trial_key_id)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    " (token_hash, email, email_hash, ip_hash, browser_hash, created_at, expires_at, trial_key_id,"
+                    " terms_version, terms_accepted_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         token_hash(token), email, email_hash, ip_hash, token_hash(browser), now,
-                        db.iso(now_dt + LINK_TTL), trial_key_id,
+                        db.iso(now_dt + LINK_TTL), trial_key_id, terms_version, now,
                     ),
                 )
                 db.commit(conn)
@@ -241,7 +253,7 @@ class EmailLogin:
             db.begin(conn)
             try:
                 row = conn.execute(
-                    "SELECT email, browser_hash, trial_key_id FROM login_links"
+                    "SELECT email, browser_hash, trial_key_id, terms_version, terms_accepted_at FROM login_links"
                     " WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
                     (token_hash(token), now),
                 ).fetchone()
@@ -255,6 +267,10 @@ class EmailLogin:
                     "UPDATE login_links SET used_at = ?, email = '' WHERE token_hash = ?", (now, token_hash(token))
                 )
                 account_id = self._account_key(conn, email, now)
+                # The agreement given when the link was asked for (links made before the
+                # agreement existed carry none).
+                if row["terms_version"]:
+                    db.record_terms(conn, account_id, row["terms_version"], row["terms_accepted_at"] or now)
                 if row["trial_key_id"] is not None:
                     account_kind, moved = self._keep(conn, int(row["trial_key_id"]), account_id, now)
                 conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
@@ -366,9 +382,15 @@ def _login(request: Request) -> EmailLogin | None:
 
 DISABLED = ApiError(503, "email_sign_in_disabled", "Email sign-in is not enabled on this server.")
 CROSS_SITE = ApiError(403, "forbidden", "cross-origin request")
+TERMS_NOT_ACCEPTED = ApiError(
+    400, "terms_not_accepted",
+    "Please agree to the Terms of Service and Privacy Policy to continue (accepted_terms: true).",
+)
 
 
 async def _email(request: Request) -> str:
+    """The normalized email of a sign-in or keep request that agrees to the current Terms
+    and Privacy Policy. Making an account (or signing in to one) needs that agreement."""
     raw = await read_json_body(request, MAX_EMAIL_BODY_BYTES)
     try:
         body = EmailIn.model_validate_json(raw)
@@ -377,6 +399,8 @@ async def _email(request: Request) -> str:
     email = normalize_email(body.email)
     if email is None:
         raise ApiError(422, "invalid_email", "That doesn't look like an email address.")
+    if not accepted(body.accepted_terms):
+        raise TERMS_NOT_ACCEPTED
     return email
 
 
@@ -447,7 +471,7 @@ def _page(request: Request, title: str, body: str, status: int = 200) -> Respons
     document = render_page(
         title, f'<section class="card signin-card verify-card">\n{body}</section>', "link",
         noindex=True, header_html=state.ag_header_html, favicon_links=state.agentack_favicon_links,
-        body_class="ag-home ag-app",
+        body_class="ag-home ag-app", footer=state.people_footer,
     ).encode("utf-8")
     return Response(
         b"" if request.method == "HEAD" else document, status_code=status, media_type="text/html; charset=utf-8",

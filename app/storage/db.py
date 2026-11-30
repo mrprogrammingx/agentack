@@ -43,7 +43,9 @@ KEYS_DDL = """CREATE TABLE IF NOT EXISTS {name} (
     update_count     INTEGER NOT NULL DEFAULT 0,
     email            TEXT,
     kept_at          TEXT,
-    email_verified_at TEXT
+    email_verified_at TEXT,
+    terms_version    TEXT,
+    terms_accepted_at TEXT
 )"""
 SITES_DDL = """CREATE TABLE IF NOT EXISTS {name} (
     id          TEXT PRIMARY KEY,
@@ -57,6 +59,7 @@ SITES_DDL = """CREATE TABLE IF NOT EXISTS {name} (
 KEYS_COLUMNS = (
     "id", "name", "key_hash", "created_at", "revoked_at", "kind", "expires_at", "created_ip_hash",
     "publish_count", "purged_at", "update_count", "email", "kept_at", "email_verified_at",
+    "terms_version", "terms_accepted_at",
 )
 SITES_COLUMNS = ("id", "slug", "key_id", "version", "created_at", "updated_at", "key_kind")
 
@@ -79,7 +82,9 @@ CREATE TABLE IF NOT EXISTS login_links (
     created_at    TEXT NOT NULL,
     expires_at    TEXT NOT NULL,
     used_at       TEXT,
-    trial_key_id  INTEGER
+    trial_key_id  INTEGER,
+    terms_version TEXT,
+    terms_accepted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS login_links_email ON login_links(email_hash, created_at);
 CREATE INDEX IF NOT EXISTS login_links_ip ON login_links(ip_hash, created_at);
@@ -110,6 +115,12 @@ _ADDED_COLUMNS = (
     ("sites", "key_kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial', 'kept'))"),
     # A "Keep my sites" link (email_login.py) carries the trial key whose sites it moves.
     ("login_links", "trial_key_id", "INTEGER"),
+    # The Terms and Privacy version a person agreed to, and when: asked with the sign-in or
+    # keep link (login_links), stored on the account once the link is confirmed (keys).
+    ("keys", "terms_version", "TEXT"),
+    ("keys", "terms_accepted_at", "TEXT"),
+    ("login_links", "terms_version", "TEXT"),
+    ("login_links", "terms_accepted_at", "TEXT"),
 )
 # Indexes on added columns, created once the columns surely exist.
 _INDEXES = """
@@ -333,20 +344,35 @@ def create_account_key(conn: sqlite3.Connection, key_hash: str, email: str, now:
     return key_id
 
 
+def record_terms(conn: sqlite3.Connection, key_id: int, version: str, accepted_at: str) -> None:
+    """Inside the caller's write lock: the account agreed to the Terms and Privacy Policy of
+    `version` at `accepted_at`. A newer or equal version replaces what is stored (with its
+    time); an older one never does. Versions are ISO dates, so they compare as strings."""
+    conn.execute(
+        "UPDATE keys SET terms_version = ?, terms_accepted_at = ?"
+        " WHERE id = ? AND (terms_version IS NULL OR terms_version <= ?)",
+        (version, accepted_at, key_id, version),
+    )
+
+
 def rotate_account_key(conn: sqlite3.Connection, old_id: int, key_hash: str, now: str) -> tuple[int, str, list[str]]:
     """Inside the caller's write lock: a new key of the same kind replaces old_id. It takes
     over the name, the email, the keep record and the counters (so the trial update limit
     can't be reset by signing in again), and every site; the old key is revoked and loses
     its email. Returns (new key id, kind, slugs)."""
     old = conn.execute(
-        "SELECT name, kind, created_ip_hash, publish_count, update_count, email, kept_at FROM keys WHERE id = ?",
+        "SELECT name, kind, created_ip_hash, publish_count, update_count, email, kept_at,"
+        " terms_version, terms_accepted_at FROM keys WHERE id = ?",
         (old_id,),
     ).fetchone()
     new_id = create_key(conn, old["name"], key_hash, now, kind=old["kind"], created_ip_hash=old["created_ip_hash"])
     conn.execute(
-        "UPDATE keys SET email = ?, kept_at = ?, email_verified_at = ?, publish_count = ?, update_count = ?"
-        " WHERE id = ?",
-        (old["email"], old["kept_at"], now, old["publish_count"], old["update_count"], new_id),
+        "UPDATE keys SET email = ?, kept_at = ?, email_verified_at = ?, publish_count = ?, update_count = ?,"
+        " terms_version = ?, terms_accepted_at = ? WHERE id = ?",
+        (
+            old["email"], old["kept_at"], now, old["publish_count"], old["update_count"],
+            old["terms_version"], old["terms_accepted_at"], new_id,
+        ),
     )
     slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at, id", (old_id,))]
     conn.execute("UPDATE sites SET key_id = ? WHERE key_id = ?", (new_id, old_id))

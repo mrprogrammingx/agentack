@@ -170,6 +170,8 @@ const PAGE = [
   ["email-form", "form", {}, { hidden: true }],
   ["email", "input", { type: "email" }],
   ["email-submit", "button"],
+  ["email-terms", "input", { type: "checkbox" }, { checked: false }],
+  ["email-terms-error", "p"],
   ["signin-form", "form"],
   ["api-key", "input", { type: "password" }],
   ["remember", "input", { type: "checkbox" }, { checked: true }],
@@ -209,6 +211,8 @@ const PAGE = [
   ["keep-cancel", "button"],
   ["keep-dialog-status", "p"],
   ["keep-dialog-error", "p"],
+  ["keep-terms", "input", { type: "checkbox" }, { checked: false }],
+  ["keep-terms-error", "p"],
 ];
 
 export function createEnvironment() {

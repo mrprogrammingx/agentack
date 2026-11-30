@@ -58,7 +58,8 @@ class Settings:
     # GA id: no analytics anywhere. Empty Clarity id: GA4 only. Users' sites never get it.
     ga_id: str = ""
     clarity_id: str = ""
-    # The footer "Privacy" link on the two home pages. Empty: no link.
+    # The footer's "Privacy" link. Empty (default): AgenTack's own /privacy page. Set it
+    # only to point at a policy hosted elsewhere.
     privacy_url: str = ""
     # Let search engines index sites published with standard (full) keys. Off (default):
     # every user site is sent with X-Robots-Tag: noindex, so people's sites never rank
@@ -82,6 +83,11 @@ class Settings:
     # only in .env, only the API.
     resend_api_key: str = ""
     mail_from: str = ""
+    # Who runs AgenTack, named on /about, /privacy, /terms and in the footer. All optional:
+    # an empty value leaves its line out. The country is also the Terms' governing law.
+    operator_name: str = ""
+    operator_country: str = ""
+    operator_address: str = ""
 
 
 def _env(name: str, default: str) -> str:
@@ -166,6 +172,9 @@ def load_settings() -> Settings:
         internal_port=_env_int("AGENTACK_INTERNAL_PORT", 8002),
         resend_api_key=_env("AGENTACK_RESEND_API_KEY", "").strip(),
         mail_from=_env("AGENTACK_MAIL_FROM", "").strip(),
+        operator_name=_env("AGENTACK_OPERATOR_NAME", "").strip(),
+        operator_country=_env("AGENTACK_OPERATOR_COUNTRY", "").strip(),
+        operator_address=_env("AGENTACK_OPERATOR_ADDRESS", "").strip(),
     )
 
 

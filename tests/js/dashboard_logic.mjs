@@ -309,6 +309,18 @@ async function keepButton() {
   await settle();
   check("keep: a bad address is refused without a request", page.calls.length === 1 && page.$("keep-dialog-error").textContent === "That doesn't look like an email address.");
   page.$("keep-email").value = " me@example.org ";
+  // The "I agree" box is required: unticked, nothing is sent and the message shows by it.
+  await page.$("keep-form").fire("submit");
+  await settle();
+  check(
+    "keep: unticked, the I agree box blocks sending and says why, by the box",
+    page.calls.length === 1 &&
+      page.$("keep-terms-error").textContent === "Please tick the box to agree to the Terms of Service and Privacy Policy." &&
+      page.$("keep-dialog-error").textContent === "",
+  );
+  page.$("keep-terms").checked = true;
+  await page.$("keep-terms").fire("change");
+  check("keep: ticking the box clears its message", page.$("keep-terms-error").textContent === "");
   page.reply({ status: 202, body: { status: "sent" } });
   await page.$("keep-form").fire("submit");
   await settle();
@@ -318,6 +330,7 @@ async function keepButton() {
     sent.url === "/auth/keep" && sent.options.method === "POST" && sent.options.credentials === "same-origin" &&
       sent.options.headers.Authorization === "Bearer " + TRIAL_KEY && JSON.parse(sent.options.body).email === "me@example.org",
   );
+  check("keep: ticked, the request says accepted_terms: true", JSON.parse(sent.options.body).accepted_terms === true);
   check(
     "keep: then it says to confirm in this browser, before the guest time runs out",
     page.$("keep-dialog-status").textContent.startsWith("Check your email. Open the link in this browser to confirm") &&
@@ -853,10 +866,26 @@ async function emailLink() {
   await settle();
   check("email: a bad address is refused without a request", page.calls.length === 1 && page.$("error").textContent === "That doesn't look like an email address.");
   page.$("email").value = " Me@Example.org ";
+  // Signing in by email makes the account the first time: the "I agree" box is required.
+  await page.$("email-form").fire("submit");
+  await settle();
+  check(
+    "email: unticked, the I agree box blocks sending and says why, by the box",
+    page.calls.length === 1 &&
+      page.$("email-terms-error").textContent === "Please tick the box to agree to the Terms of Service and Privacy Policy." &&
+      page.$("error").textContent === "" && page.$("email-submit").disabled === false,
+  );
+  page.$("email-terms").checked = true;
+  await page.$("email-terms").fire("change");
+  check("email: ticking the box clears its message", page.$("email-terms-error").textContent === "");
   page.reply({ status: 202, body: { status: "sent" } });
   await page.$("email-form").fire("submit");
   await settle();
   const sent = page.calls[page.calls.length - 1];
+  check(
+    "email: ticked, the request says accepted_terms: true, and nothing else is added",
+    JSON.parse(sent.options.body).accepted_terms === true && Object.keys(JSON.parse(sent.options.body)).sort().join() === "accepted_terms,email",
+  );
   check(
     "email: the address goes to POST /auth/email as JSON, with the browser's cookie",
     sent.url === "/auth/email" && sent.options.method === "POST" && sent.options.credentials === "same-origin" &&

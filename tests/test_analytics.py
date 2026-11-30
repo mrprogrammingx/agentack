@@ -84,7 +84,8 @@ def mask_ids(page: str) -> set[str]:
 def test_both_home_pages_load_analytics_and_link_privacy(api_on, sites_on):
     for page in (api_on.get("/").text, asgi_get(sites_on, "/").body.decode()):
         assert f'<script src="/static/analytics.js" data-ga-id="{GA}" data-clarity-id="{CLARITY}" defer></script>' in page
-        assert f'<footer class="site-footer"><a href="{PRIVACY}">Privacy</a></footer>' in page
+        # AGENTACK_PRIVACY_URL still wins as the footer's Privacy link (one footer, no second one).
+        assert f'<a href="{PRIVACY}">Privacy</a>' in page and page.count("<footer") == 1
         assert page.index("/static/analytics.js") > page.index("</main>")  # end of <body>
         body = re.search(r"<body[^>]*>", page).group(0)
         assert "ga-only" not in body  # Clarity allowed
@@ -102,7 +103,9 @@ def test_nothing_when_unset(api, sites):
     for page in (api.get("/").text, api.get("/dashboard").text, sites.get("/").text):
         # data-clarity-mask attributes stay (harmless); nothing loads anything.
         assert not any(m in page for m in ("googletagmanager", "clarity.ms", "data-clarity-id", "analytics.js", "gtag"))
-        assert "Privacy" not in page and "data-analytics" not in page
+        assert "data-analytics" not in page
+        # Without AGENTACK_PRIVACY_URL the footer's Privacy link is AgenTack's own page.
+        assert page.count("<footer") == 1 and re.search(r'<a href="(?:http://localhost:8000)?/privacy">Privacy</a>', page)
     assert api.get("/static/analytics.js").status_code == 404
     assert sites.get("/static/analytics.js").status_code == 404
     # Policies stay exactly as they were.

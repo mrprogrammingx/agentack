@@ -68,6 +68,7 @@ def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_tri
         "TRIAL_KEYS_PER_IP_PER_DAY",
         "AGENTACK_KEEP_ENABLED",
         "AGENTACK_CONTACT_EMAIL",
+        "AGENTACK_OPERATOR_NAME",
         "AGENTACK_GA_ID",
         "AGENTACK_CLARITY_ID",
         "AGENTACK_PRIVACY_URL",
@@ -84,7 +85,7 @@ TRIAL_ENV = {
     "TRIAL_KEY_TTL_MINUTES": ({"api", "sites"}, "60"),
     "TRIAL_KEYS_PER_IP_PER_DAY": ({"api", "sites"}, "3"),
     "AGENTACK_CLIENT_IP_HEADER": ({"api"}, ""),
-    "AGENTACK_ABUSE_EMAIL": ({"sites"}, ""),
+    "AGENTACK_ABUSE_EMAIL": ({"api", "sites"}, ""),
     "TRIAL_MAX_SITES": ({"api", "sites"}, "3"),
     "TRIAL_MAX_FILES": ({"api", "sites"}, "20"),
     "TRIAL_MAX_SITE_BYTES": ({"api", "sites"}, "2097152"),
@@ -97,6 +98,10 @@ TRIAL_ENV = {
     "AGENTACK_INTERNAL_PORT": ({"api"}, "8002"),
     "AGENTACK_RESEND_API_KEY": ({"api"}, ""),
     "AGENTACK_MAIL_FROM": ({"api"}, ""),
+    # Who runs AgenTack (the About, Privacy and Terms pages; the footer).
+    "AGENTACK_OPERATOR_NAME": ({"api", "sites"}, ""),
+    "AGENTACK_OPERATOR_COUNTRY": ({"api"}, ""),
+    "AGENTACK_OPERATOR_ADDRESS": ({"api"}, ""),
 }
 
 

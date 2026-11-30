@@ -6,11 +6,13 @@ Error pages are static: they never contain anything from the request.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import date
 from html import escape
 
 from dataclasses import dataclass
 
 from app import trial_rules
+from app.legal import ABOUT_PATH, LEGAL_VERSION, NO_LEGAL, PRIVACY_PATH, TERMS_PATH, Legal
 from app.trial_rules import TrialLimits
 from app.ui import CLIENT_LOGOS, NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
 
@@ -332,9 +334,11 @@ def sites_landing(
     abuse_email: str = "",
     trial_info: TrialInfo | None = None,
     analytics: Analytics = NO_ANALYTICS,
+    legal: Legal = NO_LEGAL,
 ) -> bytes:
     """The sites server's home page. Built once at app creation. Its only script is
-    /home.js, and only when trial keys are on (a Turnstile site key is set)."""
+    /home.js, and only when trial keys are on (a Turnstile site key is set). Its footer
+    links to the About, Terms and Privacy pages on the API host (absolute links)."""
     api = escape(api_base_url.rstrip("/"))
     sites = escape(sites_base_url.rstrip("/"))
     actions = (
@@ -370,7 +374,7 @@ def sites_landing(
     seo = Seo(SITES_HOME_TITLE, SITES_HOME_DESCRIPTION, f"{base}/", f"{base}{OG_IMAGE_PATH}")
     return render_page(
         "Static websites, published by AI agents", body, "inline", scripts=scripts, analytics=analytics,
-        footer=True, seo=seo,
+        footer=site_footer(legal, base=api_base_url), seo=seo,
     ).encode("utf-8")
 
 
@@ -436,6 +440,7 @@ def api_landing(
     trial_info: TrialInfo | None = None,
     analytics: Analytics = NO_ANALYTICS,
     mcp_url: str = "",
+    legal: Legal = NO_LEGAL,
 ) -> bytes:
     """The API server's home page. Built once at app creation; no JavaScript, no inline styles."""
     api = escape(api_base_url.rstrip("/"))
@@ -497,6 +502,7 @@ def api_landing(
             else "<p>There is no sign-up: an operator creates keys with "
             "<code>agentack create-key --name &lt;label&gt;</code>.</p>\n"
         )
+        + agree_line(legal)
         + "</section>\n"
         '<section class="section" aria-labelledby="endpoints-title">\n'
         '<h2 id="endpoints-title">Endpoints</h2>\n'
@@ -543,7 +549,7 @@ def api_landing(
         json_ld=(docs_json_ld(base),),
         og_type="article",
     )
-    return render_page("API", body, "link", analytics=analytics, footer=True, seo=seo).encode("utf-8")
+    return render_page("API", body, "link", analytics=analytics, footer=site_footer(legal), seo=seo).encode("utf-8")
 
 
 ICON_KEY = _icon('<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16.5 6.5 19 9M14 9l2 2"/>')
@@ -565,14 +571,20 @@ _SEEDLING = (
 )
 
 
-def _guest_start(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool) -> str:
+def _guest_start(
+    guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool, legal: Legal = NO_LEGAL
+) -> str:
     """The "Try as a guest" part of the sign-in card. The bot check runs on the sites
     server's light /guest page (only that origin loads Turnstile); it makes the free key and
-    hands it back here in the URL fragment, so this origin never loads a third-party script."""
+    hands it back here in the URL fragment, so this origin never loads a third-party script.
+    A guest makes no account, so there is no box to tick: one line under the button says
+    that continuing means agreeing."""
     keep = " Add your email to keep them, still free." if keep_enabled else ""
     return (
         "<p>Publish your first site in a minute. No sign-up.</p>\n"
         f'<a class="button guest-button" id="guest" href="{escape(guest_url)}">Try as a guest</a>\n'
+        f'<p class="hint guest-terms">By continuing you agree to the <a href="{TERMS_PATH}">Terms</a> and '
+        f'<a href="{escape(legal.privacy_href)}">Privacy Policy</a>.</p>\n'
         f'<p class="hint">Guest sites stay online for {duration_words(trial_minutes)[0]}, up to '
         f"{_plural(trial_max_sites, 'site')}.{keep}</p>\n"
     )
@@ -603,26 +615,44 @@ _KEY_FORM_FIELDS = (
 )
 
 
-_KEEP_DIALOG = (
-    '<dialog id="keep-dialog" class="keep-dialog" aria-labelledby="keep-dialog-title">\n'
-    '<form id="keep-form" data-clarity-mask="True" novalidate>\n'
-    '<h2 id="keep-dialog-title">Keep your sites</h2>\n'
-    "<p>Enter your email. We'll send you a link: open it in this browser to confirm, and your "
-    "sites move to your account. Confirm before your guest time runs out.</p>\n"
-    '<label for="keep-email">Your email</label>\n'
-    '<input id="keep-email" data-clarity-mask="True" type="email" autocomplete="email" maxlength="254" required>\n'
-    '<p id="keep-dialog-status" class="status" role="status" aria-live="polite"></p>\n'
-    '<p id="keep-dialog-error" class="error" role="alert"></p>\n'
-    '<div class="dialog-actions">\n'
-    '<button type="submit" id="keep-send">Send the link</button>\n'
-    '<button type="button" id="keep-cancel" class="secondary">Close</button>\n'
-    "</div>\n"
-    "</form>\n"
-    "</dialog>\n"
-)
+def terms_checkbox(prefix: str, legal: Legal = NO_LEGAL) -> str:
+    """The required "I agree" box on the forms that make an account (email sign-in, Keep my
+    sites), with its own message line. dashboard.js won't send the form unticked, and the
+    server refuses it too (accepted_terms). Both links open in a new tab, so the form keeps
+    what was typed."""
+    new_tab = 'target="_blank" rel="noopener"'
+    return (
+        '<div class="check-row terms-row">\n'
+        f'<input id="{prefix}-terms" type="checkbox" required aria-describedby="{prefix}-terms-error">\n'
+        f'<label for="{prefix}-terms">I agree to the <a href="{TERMS_PATH}" {new_tab}>Terms of Service</a> '
+        f'and <a href="{escape(legal.privacy_href)}" {new_tab}>Privacy Policy</a></label>\n'
+        "</div>\n"
+        f'<p id="{prefix}-terms-error" class="error terms-error" role="alert"></p>\n'
+    )
 
 
-def _agents_signin() -> str:
+def _keep_dialog(legal: Legal = NO_LEGAL) -> str:
+    return (
+        '<dialog id="keep-dialog" class="keep-dialog" aria-labelledby="keep-dialog-title">\n'
+        '<form id="keep-form" data-clarity-mask="True" novalidate>\n'
+        '<h2 id="keep-dialog-title">Keep your sites</h2>\n'
+        "<p>Enter your email. We'll send you a link: open it in this browser to confirm, and your "
+        "sites move to your account. Confirm before your guest time runs out.</p>\n"
+        '<label for="keep-email">Your email</label>\n'
+        '<input id="keep-email" data-clarity-mask="True" type="email" autocomplete="email" maxlength="254" required>\n'
+        + terms_checkbox("keep", legal)
+        + '<p id="keep-dialog-status" class="status" role="status" aria-live="polite"></p>\n'
+        '<p id="keep-dialog-error" class="error" role="alert"></p>\n'
+        '<div class="dialog-actions">\n'
+        '<button type="submit" id="keep-send">Send the link</button>\n'
+        '<button type="button" id="keep-cancel" class="secondary">Close</button>\n'
+        "</div>\n"
+        "</form>\n"
+        "</dialog>\n"
+    )
+
+
+def _agents_signin(legal: Legal = NO_LEGAL) -> str:
     """The agent sign-in: paste an API key, nothing else. The URL follows the state:
     /agents/login while signed out, /agents/dashboard once signed in (dashboard.js)."""
     return (
@@ -634,7 +664,8 @@ def _agents_signin() -> str:
         "<p>Welcome! Paste your API key. It starts with <code>ap_</code>.</p>\n"
         + _KEY_FORM_FIELDS
         + "</form>\n"
-        "</section>\n"
+        + agree_line(legal)
+        + "</section>\n"
     )
 
 
@@ -644,17 +675,21 @@ LOGIN_PATH = "/login"
 DASHBOARD_PATH = "/dashboard"
 
 
-_EMAIL_SIGNIN = (
-    '<button type="button" class="secondary email-button" id="email-start">Continue with email</button>\n'
-    '<form id="email-form" class="email-form" data-clarity-mask="True" hidden novalidate>\n'
-    '<label for="email">Your email</label>\n'
-    '<input id="email" data-clarity-mask="True" type="email" autocomplete="email" maxlength="254" required '
-    'aria-describedby="email-note">\n'
-    '<button type="submit" id="email-submit">Email me a sign-in link</button>\n'
-    '<p class="hint" id="email-note">No password: we email you a link that works once, for 15 minutes, '
-    "in this browser.</p>\n"
-    "</form>\n"
-)
+def _email_signin(legal: Legal = NO_LEGAL) -> str:
+    """"Continue with email": signing in by email makes the account the first time, so the
+    form has the required "I agree" box."""
+    return (
+        '<button type="button" class="secondary email-button" id="email-start">Continue with email</button>\n'
+        '<form id="email-form" class="email-form" data-clarity-mask="True" hidden novalidate>\n'
+        '<label for="email">Your email</label>\n'
+        '<input id="email" data-clarity-mask="True" type="email" autocomplete="email" maxlength="254" required '
+        'aria-describedby="email-note">\n'
+        + terms_checkbox("email", legal)
+        + '<button type="submit" id="email-submit">Email me a sign-in link</button>\n'
+        '<p class="hint" id="email-note">No password: we email you a link that works once, for 15 minutes, '
+        "in this browser.</p>\n"
+        "</form>\n"
+    )
 _EMAIL_SOON = (
     '<button type="button" class="secondary email-button" disabled aria-disabled="true">'
     'Continue with email <span class="soon-pill">Coming soon</span></button>\n'
@@ -668,12 +703,13 @@ def _human_signin(
     keep_enabled: bool,
     email_login: bool = False,
     contact_email: str = "",
+    legal: Legal = NO_LEGAL,
 ) -> str:
     """The sign-in for people (/login): "Try as a guest" first (with free keys on), then
     "Continue with email" (live with email_login, else shown as coming soon), and the API
     key form folded away. Without free keys the key form is open. data-session-login tells
     dashboard.js to look for an email sign-in session on load."""
-    guest = _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled) if guest_url else ""
+    guest = _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled, legal) if guest_url else ""
     return (
         f'<section id="signin" aria-labelledby="signin-title" data-login-path="{LOGIN_PATH}" '
         f'data-dashboard-path="{DASHBOARD_PATH}" data-words="people"'
@@ -684,7 +720,7 @@ def _human_signin(
         '<div class="card signin-card">\n'
         '<h2 id="signin-title">Welcome to AgenTack</h2>\n'
         + guest
-        + (_EMAIL_SIGNIN if email_login else _EMAIL_SOON)
+        + (_email_signin(legal) if email_login else _EMAIL_SOON)
         + (_KEEP_HELP if guest_url and keep_enabled else "")
         # API-key sign-in is for developers (and agents' trial keys): marked and labelled so.
         + (f'<details id="key-signin" {DEVELOPERS}>\n' if guest_url else f'<details id="key-signin" {DEVELOPERS} open>\n')
@@ -730,6 +766,7 @@ def dashboard_page(
     header_html: str | None = None,
     email_login: bool = False,
     contact_email: str = "",
+    legal: Legal = NO_LEGAL,
 ) -> bytes:
     """The dashboard shell. All behaviour is in /dashboard.js; nothing inline. agents=True is
     the agent dashboard (/agents/login and /agents/dashboard): API key sign-in only. Otherwise
@@ -737,9 +774,9 @@ def dashboard_page(
     header (header_html): with a guest_url (free keys on) it leads with "Try as a guest" and
     folds the API key form away."""
     signin = (
-        _agents_signin()
+        _agents_signin(legal)
         if agents
-        else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled, email_login, contact_email)
+        else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled, email_login, contact_email, legal)
     )
     hero = (
         '<section class="hero hero-compact">\n'
@@ -778,7 +815,7 @@ def dashboard_page(
             '<p id="keep-row" data-clarity-mask="True" class="status" hidden>'
             + ("Keep these sites after the free key expires. " if agents else "Keep these sites after your guest time ends. ")
             + '<button type="button" id="keep-sites">Keep my sites</button></p>\n'
-            + _KEEP_DIALOG
+            + _keep_dialog(legal)
             if keep_enabled
             else ""
         )
@@ -807,11 +844,13 @@ def dashboard_page(
     )
     if agents:
         return render_page(
-            "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True
+            "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True,
+            footer=site_footer(legal),
         ).encode("utf-8")
     return render_page(
         "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True,
         header_html=header_html, favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
+        footer=site_footer(legal),
     ).encode("utf-8")
 
 
@@ -871,6 +910,8 @@ class ProductFacts:
     index_user_sites: bool = False
     mcp_url: str = ""
     github_url: str = ""
+    # Who runs AgenTack (the About, Privacy and Terms pages, the footer).
+    legal: Legal = NO_LEGAL
 
     @property
     def api(self) -> str:
@@ -1002,6 +1043,8 @@ def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
                 {"@type": "WebSite", "@id": f"{api}/#website", "name": "AgenTack", "url": f"{api}/",
                  "publisher": {"@id": org["@id"]}},
                 org,
+                {"@type": "AboutPage", "@id": f"{api}{ABOUT_PATH}#webpage", "url": f"{api}{ABOUT_PATH}",
+                 "name": ABOUT_TITLE, "about": {"@id": org["@id"]}, "isPartOf": {"@id": f"{api}/#website"}},
             ],
         },
         app_ld,
@@ -1336,7 +1379,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         json_ld=home_json_ld(facts),
     )
     return render_page(
-        "Home", body, "link", analytics=analytics, footer=True, seo=seo,
+        "Home", body, "link", analytics=analytics, footer=site_footer(facts.legal), seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
     ).encode("utf-8")
 
@@ -1400,9 +1443,433 @@ def connect_page(
         f"{facts.api}{OG_IMAGE_PATH}",
     )
     return render_page(
-        "Connect", body, "link", analytics=analytics, footer=True, seo=seo,
+        "Connect", body, "link", analytics=analytics, footer=site_footer(facts.legal), seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
     ).encode("utf-8")
+
+
+# --- About, Privacy, Terms and the footer -------------------------------------------------
+
+ABOUT_TITLE = "About AgenTack"
+ABOUT_DESCRIPTION = (
+    "What AgenTack is, why it exists and who runs it: your agent writes the page, AgenTack "
+    "puts it online, and you get the link."
+)
+PRIVACY_TITLE = "Privacy Policy · AgenTack"
+PRIVACY_DESCRIPTION = (
+    "What AgenTack collects, why, who processes it for us, how long it is kept, and how to "
+    "ask for a copy or for deletion."
+)
+TERMS_TITLE = "Terms of Service · AgenTack"
+TERMS_DESCRIPTION = (
+    "The rules for using AgenTack: who may use it, your content, acceptable use, the free "
+    "plan's limits, and what we can and can't promise."
+)
+
+
+def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None) -> str:
+    """The one footer on AgenTack's own pages (never on users' sites): About, Terms,
+    Privacy, Contact (with an email) and For developers, then the copyright line. base makes
+    the links absolute (the sites home page links to the API host). Privacy goes to
+    AGENTACK_PRIVACY_URL when it is set, else to /privacy."""
+    b = escape(base.rstrip("/"))
+    items = [
+        f'<a href="{b}{ABOUT_PATH}">About</a>',
+        f'<a href="{b}{TERMS_PATH}">Terms</a>',
+        f'<a href="{escape(legal.privacy_url) if legal.privacy_url else b + PRIVACY_PATH}">Privacy</a>',
+    ]
+    if legal.contact_email:
+        items.append(f'<a href="mailto:{escape(legal.contact_email)}">Contact</a>')
+    items.append(f'<a href="{b}{DOCS_PATH}" {DEVELOPERS}>For developers</a>')
+    owner = f" · {escape(legal.operator_name)}" if legal.operator_name else ""
+    return (
+        '<footer class="site-footer">\n'
+        '<nav class="footer-links" aria-label="Footer">\n' + "\n".join(items) + "\n</nav>\n"
+        f'<p class="footer-copy">© {year or date.today().year} AgenTack{owner}</p>\n'
+        "</footer>\n"
+    )
+
+
+def agree_line(legal: Legal = NO_LEGAL) -> str:
+    """The agent pages' one line about the Terms (API keys and MCP have no box to tick)."""
+    return (
+        f'<p class="hint agree-line">Using AgenTack means you agree to the <a href="{TERMS_PATH}">Terms</a> and '
+        f'<a href="{escape(legal.privacy_href)}">Privacy Policy</a>.</p>\n'
+    )
+
+
+@dataclass(frozen=True)
+class DataFacts:
+    """The numbers the Privacy Policy quotes, taken from the code that enforces them
+    (app.api.email_login, app.api.purge, docker-compose logging) by app.api.main."""
+
+    link_minutes: int = 15
+    link_records_hours: int = 24
+    browser_cookie: str = "agentack_signin"
+    browser_cookie_minutes: int = 60
+    session_cookie: str = "agentack_session"
+    session_days: int = 30
+    expired_notice_days: int = 30
+    purge_minutes: int = 5
+    ga: bool = False
+    clarity: bool = False
+
+
+def _legal_page(facts: ProductFacts, title: str, seo: Seo, body: str) -> bytes:
+    """A people's page with no script at all: the light header, the text, the footer."""
+    return render_page(
+        title, body, "link", seo=seo, footer=site_footer(facts.legal),
+        header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
+    ).encode("utf-8")
+
+
+def _seo(facts: ProductFacts, title: str, description: str, path: str) -> Seo:
+    return Seo(title, description, f"{facts.api}{path}", f"{facts.api}{OG_IMAGE_PATH}", og_type="article")
+
+
+def _mailto(email: str) -> str:
+    mail = escape(email)
+    return f'<a href="mailto:{mail}">{mail}</a>'
+
+
+def _runner(legal: Legal) -> str:
+    """"AgenTack is run by X, based in Y" (escaped), or "AgenTack is run by its operator"."""
+    who = escape(legal.operator_name) if legal.operator_name else "its operator"
+    where = f", based in {escape(legal.operator_country)}" if legal.operator_country else ""
+    return f"AgenTack is run by {who}{where}"
+
+
+def _contact_sentence(legal: Legal, lead: str = "Contact") -> str:
+    if legal.contact_email:
+        return f"{lead}: {_mailto(legal.contact_email)}."
+    return f"{lead}: use the address on the AgenTack home page."
+
+
+def _updated() -> str:
+    return f'<p class="hint legal-updated">Last updated <time datetime="{LEGAL_VERSION}">{_long_date(LEGAL_VERSION)}</time></p>\n'
+
+
+def _unclear_note(legal: Legal) -> str:
+    contact = (
+        f'<a href="mailto:{escape(legal.contact_email)}">contact us</a>' if legal.contact_email else "contact us"
+    )
+    return f'<p class="legal-note">This page describes how AgenTack works today. If anything here is unclear, {contact}.</p>\n'
+
+
+def _hero_block(heading: str, sub: str) -> str:
+    return f'<section class="ag-app-hero">\n<h1>{heading}</h1>\n<p class="ag-sub">{sub}</p>\n</section>\n'
+
+
+def _section(anchor: str, heading: str, inner: str) -> str:
+    return f'<section id="{anchor}" aria-labelledby="{anchor}-title">\n<h2 id="{anchor}-title">{heading}</h2>\n{inner}</section>\n'
+
+
+def _ul(items: Iterable[str]) -> str:
+    return "<ul>\n" + "".join(f"<li>{item}</li>\n" for item in items) + "</ul>\n"
+
+
+def about_page(facts: ProductFacts) -> bytes:
+    """/about: what AgenTack is, why, who runs it and how it works. Facts only: no numbers,
+    customers or quotes that the code can't back. No script."""
+    legal = facts.legal
+    who = f"<p>{_runner(legal)}.</p>\n"
+    if legal.contact_email:
+        who += f"<p>Questions, ideas or problems? Email {_mailto(legal.contact_email)}.</p>\n"
+    body = (
+        _hero_block("About AgenTack", "Your agent writes the page, AgenTack puts it online, and you get the link.")
+        + '<article class="legal">\n'
+        + _section(
+            "what",
+            "What AgenTack is",
+            "<p>AgenTack puts the websites your AI agent makes online. Ask Claude or another agent for a "
+            "site, and it sends the pages to AgenTack. Your site is live at once, at its own address, and "
+            "you get the link to share. You can also upload a folder of web pages yourself.</p>\n",
+        )
+        + _section(
+            "why",
+            "Why it exists",
+            "<p>Agents can write a good web page in seconds, but putting it online still means accounts, "
+            "build steps and settings. AgenTack makes that last step as simple as asking, so anyone with an "
+            "agent can share what it made.</p>\n",
+        )
+        + _section("who", "Who runs it", who)
+        + _section(
+            "how",
+            "How AgenTack works",
+            _ul(
+                (
+                    "Every site runs in its own sandbox, so a page can’t read AgenTack or anyone else’s site.",
+                    "Sign-in links and keys are stored only as hashes, never as they are.",
+                    "There are no ads, and visitor data isn’t sold.",
+                    "Analytics run only on AgenTack’s own pages, never on the sites people publish.",
+                )
+            ),
+        )
+        + _section("status", "Status", "<p>AgenTack is new and in active development.</p>\n")
+        + f'<p class="legal-links">Read the <a href="{escape(legal.privacy_href)}">Privacy Policy</a> and the '
+        f'<a href="{TERMS_PATH}">Terms of Service</a>.</p>\n'
+        + "</article>\n"
+    )
+    return _legal_page(facts, "About", _seo(facts, ABOUT_TITLE, ABOUT_DESCRIPTION, ABOUT_PATH), body)
+
+
+def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
+    """/privacy: every statement follows the code (and the settings) as it is today."""
+    legal, trial = facts.legal, facts.trial
+    guest_time = duration_words(trial.ttl_minutes)[0] if trial else None
+    responsible = f"<p>{_runner(legal)}, who is responsible for the personal data described here.</p>\n"
+    if legal.operator_address:
+        responsible += f"<p>Postal address: {escape(legal.operator_address)}</p>\n"
+    responsible += f"<p>{_contact_sentence(legal, 'Contact for privacy questions')}</p>\n"
+
+    analytics_pages = "the home page, Connect, the API docs and the sites home page"
+    if data.ga:
+        analytics = [
+            f"<strong>Analytics, on AgenTack’s own pages only</strong> ({analytics_pages}). Google Analytics 4 "
+            "counts page views and a few fixed events, such as a click on “Open the dashboard”. It sets "
+            "cookies. We never send it keys, email addresses or site addresses.",
+        ]
+        if data.clarity:
+            analytics.append(
+                "On the same pages, Microsoft Clarity records how the pages are used: clicks, scrolling and "
+                "session recordings. It sets cookies. Form fields, keys, email addresses and site lists are "
+                "masked, so they are not recorded."
+            )
+        analytics.append(
+            "The dashboards get Google Analytics page views only"
+            + (", never Clarity." if data.clarity else ".")
+            + " This page, the Terms and About, and the sign-in confirmation pages have no analytics."
+        )
+        analytics.append("The sites people publish never get analytics from AgenTack.")
+    else:
+        analytics = ["<strong>No analytics.</strong> AgenTack’s pages run no analytics, and neither do the sites people publish."]
+
+    collected = [
+        "<strong>Your email address</strong>, when you sign in with email or keep your guest sites. We use it "
+        f"to send you sign-in links (each works once, for {data.link_minutes} minutes) and to contact you about "
+        "your sites. No newsletters, no marketing.",
+        "<strong>IP addresses, salted and hashed.</strong> We never store your IP address as it is. To limit "
+        "sign-in emails and free guest accounts per visitor, and to protect AgenTack from abuse, we store a "
+        "one-way hash of it made with a secret only our server knows.",
+        f"<strong>The session cookie</strong> <code>{escape(data.session_cookie)}</code>: it keeps you signed in "
+        f"after you sign in with email. It lasts {_plural(data.session_days, 'day')} and is renewed while you use "
+        "AgenTack; signing out ends it.",
+        f"<strong>The sign-in cookie</strong> <code>{escape(data.browser_cookie)}</code>: set when you ask for a "
+        "sign-in link, so the link works only in the browser that asked for it. It lasts "
+        f"{duration_words(data.browser_cookie_minutes)[0]} and is sent only to the sign-in pages.",
+        "<strong>Your sites</strong>: the files you or your agent upload, each site’s address (a short random "
+        "name), when it was published and updated, and how many times.",
+        "<strong>Guest and API keys</strong>: random codes stored only as hashes, with their kind, expiry and "
+        "counts of publishes and updates. A guest or API key you use in the browser stays only in that tab and "
+        "is gone when you close it."
+        + (
+            " If you connect an AI app through AgenTack’s MCP server, that server keeps your account’s key so the "
+            "app can publish for you."
+            if facts.mcp_url
+            else ""
+        ),
+        "<strong>Your agreement</strong> to the Terms and this policy: which version you agreed to, and when.",
+        *analytics,
+    ]
+
+    processors = [
+        "<strong>Cloudflare</strong>: delivers all traffic to AgenTack, and runs the Turnstile bot check behind "
+        "“Try as a guest” (it sees your IP address and browser details for that check).",
+        "<strong>Resend</strong>: sends the sign-in and keep emails (it receives your email address and the link).",
+    ]
+    if data.ga:
+        processors.append("<strong>Google</strong>: Google Analytics, as described above.")
+    if data.clarity:
+        processors.append("<strong>Microsoft</strong>: Microsoft Clarity, as described above.")
+    processors.append("<strong>Our hosting provider</strong>: the servers that store and serve AgenTack and your sites.")
+
+    keep_words = " unless you keep them" if trial is None or trial.keep_enabled else ""
+    retention = [
+        (
+            f"<strong>Guest sites</strong>: removed {guest_time} after the guest account is made{keep_words}. "
+            if guest_time
+            else f"<strong>Guest sites</strong>: removed when the guest time ends{keep_words}. "
+        )
+        + f"The cleanup runs about every {_plural(data.purge_minutes, 'minute')}. For "
+        f"{_plural(data.expired_notice_days, 'day')} the address then says the site has expired, without "
+        "any of its content.",
+        f"<strong>Sign-in links</strong>: they work for {data.link_minutes} minutes, once. When a link is used its "
+        "email address is removed from the link record, and link records (with their hashed IP address) are "
+        f"deleted after about {_plural(data.link_records_hours // 24, 'day') if data.link_records_hours % 24 == 0 else _plural(data.link_records_hours, 'hour')}.",
+        f"<strong>Sessions</strong>: {_plural(data.session_days, 'day')} from their last use, or until you sign out.",
+        "<strong>Guest accounts</strong>: the record of a guest account (its hashed key, the hashed IP "
+        "address that made it, and its counts) stays after its sites are removed; it is used to limit how many "
+        "guest accounts one visitor can make. These records are not yet deleted automatically.",
+        "<strong>Accounts and their sites</strong>: until you delete your sites, or ask us to delete your account. "
+        "Deleting a site in the dashboard removes its files at once.",
+        "<strong>Server logs</strong>: short technical logs of requests (the time, the address requested, the "
+        "response and the connecting network address) for security and troubleshooting, overwritten "
+        "automatically once they reach a fixed size. They never contain email addresses.",
+    ]
+    if data.ga:
+        retention.append("<strong>Analytics</strong>: kept by Google" + (" and Microsoft" if data.clarity else "")
+                         + " according to their own retention settings.")
+
+    index = (
+        "Sites in full accounts can show up in search engines; guest and free sites are always marked noindex."
+        if facts.index_user_sites
+        else "Every site is marked noindex, so search engines don’t list it."
+    )
+    ask = f"email {_mailto(legal.contact_email)}" if legal.contact_email else "contact us"
+    body = (
+        _hero_block("Privacy Policy", "What AgenTack collects, why, and what you can ask for.")
+        + '<article class="legal">\n'
+        + _unclear_note(legal)
+        + _updated()
+        + _section("responsible", "Who is responsible", responsible)
+        + _section("collected", "What we collect and why", _ul(collected))
+        + _section("processors", "Who processes data for us", _ul(processors)
+                   + "<p>We share data with them only to run AgenTack. We don’t sell personal data.</p>\n")
+        + _section("retention", "How long we keep it", _ul(retention))
+        + _section(
+            "rights",
+            "Your rights",
+            "<p>You can ask for a copy of your data (also in a format you can take elsewhere), ask us to correct "
+            "or delete it, and object to how we use it. You can also complain to a data protection authority.</p>\n"
+            f"<p>To ask, {ask} from the address on your account. There is no self-service account deletion "
+            "yet: you can delete your sites in the dashboard, and we delete your account and its email on "
+            "request.</p>\n",
+        )
+        + _section(
+            "public",
+            "Published sites are public",
+            f"<p>Anyone with a site’s link can see it. {index} Don’t publish anything you want to keep "
+            "private.</p>\n",
+        )
+        + _section("children", "Children", "<p>AgenTack is not for children under 16.</p>\n")
+        + _section(
+            "changes",
+            "Changes",
+            "<p>When this policy changes, its “Last updated” date changes too. We announce important "
+            "changes on the site.</p>\n",
+        )
+        + f'<p class="legal-links">See also the <a href="{TERMS_PATH}">Terms of Service</a>.</p>\n'
+        + "</article>\n"
+    )
+    return _legal_page(facts, "Privacy Policy", _seo(facts, PRIVACY_TITLE, PRIVACY_DESCRIPTION, PRIVACY_PATH), body)
+
+
+def terms_page(facts: ProductFacts) -> bytes:
+    """/terms: plain-words Terms of Service, with the free plan's limits from settings."""
+    legal, trial = facts.legal, facts.trial
+    abuse = (
+        f"Report a site that breaks these rules to {_mailto(legal.abuse_email)}, with its address."
+        if legal.abuse_email
+        else "Report a site that breaks these rules to us, with its address."
+    )
+    not_allowed = ", ".join(trial_rules.NOT_ALLOWED[:-1]) + " or " + trial_rules.NOT_ALLOWED[-1]
+    if trial is not None:
+        t = trial.limits
+        plan = (
+            "<p>Guests and free accounts can have up to "
+            f"{_plural(t.max_sites, 'site')}, {_plural(t.max_files, 'file')} and "
+            f"{trial_rules.size_words(t.max_site_bytes)} per site ({trial_rules.size_words(t.max_file_bytes)} per "
+            f"file), and {_plural(t.max_updates, 'site update')} in all. Guest sites are removed after "
+            f"{duration_words(trial.ttl_minutes)[0]}"
+            + (" unless you keep them with your email" if trial.keep_enabled else "")
+            + ".</p>\n"
+            f"<p>Guest and free sites can’t use {escape(not_allowed)}, and show a small “Demo site” bar.</p>\n"
+        )
+    else:
+        plan = ""
+    plan += (
+        f"<p>Full accounts can have up to {facts.max_sites_per_key} sites of up to {facts.max_files} files. "
+        "These limits may change; we say so on the site when they do.</p>\n"
+    )
+    law = (
+        f"<p>These Terms are governed by the laws of {escape(legal.operator_country)}. If the law where you "
+        "live gives you rights that can’t be waived, you keep them.</p>\n"
+        if legal.operator_country
+        else "<p>These Terms are governed by the laws of the country where AgenTack’s operator is based. If the "
+        "law where you live gives you rights that can’t be waived, you keep them.</p>\n"
+    )
+    body = (
+        _hero_block("Terms of Service", "The rules for using AgenTack, in plain words.")
+        + '<article class="legal">\n'
+        + _unclear_note(legal)
+        + _updated()
+        + f"<p>{_runner(legal)}. These Terms are an agreement between you and AgenTack’s operator. Using "
+        f'AgenTack means you agree to them and to the <a href="{escape(legal.privacy_href)}">Privacy Policy</a>.</p>\n'
+        + _section(
+            "who",
+            "Who may use AgenTack",
+            "<p>You must be at least 16. If you use AgenTack for a company or another organization, you must be "
+            "allowed to accept these Terms for it.</p>\n",
+        )
+        + _section(
+            "accounts",
+            "Accounts, guests and keys",
+            "<p>You sign in with a link sent to your email, try AgenTack as a guest, or use an API key. Keep "
+            "your email account and your keys safe: anyone who has them can change your sites. If a key "
+            "leaks, tell us and we will turn it off.</p>\n",
+        )
+        + _section(
+            "content",
+            "Your content",
+            "<p>What you publish stays yours. You give AgenTack the permission it needs to store, copy and "
+            "show your sites to anyone with the link, only to run the service. That permission ends when you "
+            "delete the site.</p>\n"
+            "<p>You are responsible for what you publish, and you must have the right to publish it.</p>\n",
+        )
+        + _section(
+            "acceptable-use",
+            "Acceptable use",
+            "<p>Don’t use AgenTack for:</p>\n"
+            + _ul(
+                (
+                    "phishing, or pages that ask for passwords or payment details under false pretences",
+                    "malware, or anything that harms visitors’ devices",
+                    "scams and fraud",
+                    "illegal content",
+                    "content that infringes copyright or other people’s rights",
+                    "attacking AgenTack or others, or getting around its limits",
+                )
+            ),
+        )
+        + _section(
+            "enforcement",
+            "When the rules are broken",
+            "<p>AgenTack may remove sites or suspend accounts that break these Terms, at once when visitors are "
+            f"at risk. {abuse}</p>\n",
+        )
+        + _section("free-plan", "The free plan", plan)
+        + _section(
+            "availability",
+            "Availability",
+            "<p>AgenTack is provided “as is”, without any warranty. We don’t guarantee that it is always "
+            "available or free of errors, or that your sites are never lost. Keep your own copy of your "
+            "files.</p>\n",
+        )
+        + _section(
+            "liability",
+            "Limitation of liability",
+            "<p>As far as the law allows, AgenTack and its operator are not liable for indirect losses, lost "
+            "profits or lost data from using AgenTack or from not being able to use it. Nothing here limits "
+            "liability that the law doesn’t allow to be limited.</p>\n",
+        )
+        + _section(
+            "ending",
+            "Ending",
+            "<p>You can stop using AgenTack at any time, delete your sites, and ask us to delete your account. "
+            "AgenTack may end the service; where possible we will tell you in advance, so you can save your "
+            "files.</p>\n",
+        )
+        + _section("law", "Governing law", law)
+        + _section(
+            "changes",
+            "Changes",
+            "<p>When these Terms change, their “Last updated” date changes too. We announce important changes "
+            "on the site. Using AgenTack after that notice means you accept the new Terms.</p>\n",
+        )
+        + _section("contact", "Contact", f"<p>{_contact_sentence(legal)}</p>\n")
+        + "</article>\n"
+    )
+    return _legal_page(facts, "Terms of Service", _seo(facts, TERMS_TITLE, TERMS_DESCRIPTION, TERMS_PATH), body)
 
 
 # --- The guest hop: sites.agentack.site/guest ---------------------------------------------

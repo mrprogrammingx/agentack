@@ -25,15 +25,15 @@ ANALYTICS_SCRIPT = "/static/analytics.js"
 @dataclass(frozen=True)
 class Analytics:
     """What a page tells /static/analytics.js. Empty ga_id: no analytics at all.
-    ga_only (the dashboard): GA4 page views only, never Clarity."""
+    ga_only (the dashboard): GA4 page views only, never Clarity. The footer (with its
+    Privacy link, AGENTACK_PRIVACY_URL or /privacy) is pages.site_footer()."""
 
     ga_id: str = ""
     clarity_id: str = ""
-    privacy_url: str = ""
 
     @classmethod
     def from_settings(cls, settings) -> Analytics:
-        return cls(settings.ga_id, settings.clarity_id, settings.privacy_url)
+        return cls(settings.ga_id, settings.clarity_id)
 
     @property
     def enabled(self) -> bool:
@@ -46,11 +46,6 @@ class Analytics:
         if self.clarity_id and not ga_only:
             attrs += f' data-clarity-id="{html.escape(self.clarity_id)}"'
         return f'<script src="{ANALYTICS_SCRIPT}"{attrs} defer></script>\n'
-
-    def footer(self) -> str:
-        if not self.privacy_url:
-            return ""
-        return f'<footer class="site-footer"><a href="{html.escape(self.privacy_url)}">Privacy</a></footer>\n'
 
 
 NO_ANALYTICS = Analytics()
@@ -191,7 +186,7 @@ def render_page(
     home_href: str = "/",
     analytics: Analytics = NO_ANALYTICS,
     ga_only: bool = False,
-    footer: bool = False,
+    footer: str = "",
     seo: Seo | None = None,
     header_html: str | None = None,
     favicon_links: tuple[str, ...] = FAVICON_LINKS,
@@ -203,7 +198,8 @@ def render_page(
     css_mode "inline" embeds the stylesheet in <style> (sites server); "link" points at
     /ui.css (API server, whose CSP forbids inline styles). scripts are same-origin paths,
     loaded with <script src defer>. analytics adds /static/analytics.js at the end of
-    <body> (ga_only: GA4 without Clarity); footer adds the Privacy link when one is set.
+    <body> (ga_only: GA4 without Clarity); footer is the page's <footer> markup (trusted,
+    from pages.site_footer); users' sites never get one.
     seo adds description, canonical, Open Graph, Twitter and JSON-LD tags, and its title
     replaces "<title> · AgenTack".
     """
@@ -244,7 +240,7 @@ def render_page(
             "</header>\n"
         )
         + f"<main>\n{body_html}\n</main>\n"
-        + (analytics.footer() if footer else "")
+        + footer
         + analytics.script_tag(ga_only)
         + "</body>\n"
         "</html>\n"

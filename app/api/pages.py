@@ -130,8 +130,8 @@ async def stylesheet(request: Request) -> Response:
 async def dashboard(request: Request) -> Response:
     state = request.app.state
     # With email sign-in, a session cookie (checked by dashboard.js, not here) means the page
-    # starts on the sites instead of flashing the sign-in. The cookie is SameSite=Strict, so
-    # it comes only with navigations from this site, such as a reload.
+    # starts on the sites instead of flashing the sign-in. The cookie is SameSite=Lax, so it
+    # comes with a reload and with a link from an email or another site alike.
     session = state.email_login is not None and bool(request.cookies.get(SESSION_COOKIE))
     page = state.dashboard_page_session if session else state.dashboard_page
     response = static_response(request, page, HTML, state.dashboard_csp)

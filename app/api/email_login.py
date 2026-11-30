@@ -15,11 +15,13 @@
    email with no key gets a new kept key; its plaintext is thrown away, because a browser
    never needs it. Nothing here ever rotates a key, so the key agentack-mcp stores for
    the same email keeps working.
-5. The session: SESSION_COOKIE, an HttpOnly, SameSite=Strict cookie holding 32 random
+5. The session: SESSION_COOKIE, an HttpOnly, SameSite=Lax cookie holding 32 random
    bytes, stored only as a hash. It belongs to the email, not to a key, so it follows the
    account when agentack-mcp rotates its key. It lasts SESSION_TTL and is renewed (at most
    once a RENEW_EVERY) whenever it is used. The /v1 routes accept it in place of an API key
-   (auth.py); for anything but GET and HEAD the request must come from this origin.
+   (auth.py); for anything but GET and HEAD the request must come from this origin. Lax,
+   not Strict: a link from an email or another site then arrives signed in (the dashboard
+   doesn't flash the sign-in), while other sites' background requests still never carry it.
 6. POST /auth/logout ends the session on the server and clears the cookie.
 
 No email address or link is ever logged.
@@ -155,11 +157,11 @@ class EmailLogin:
     def set_session_cookie(self, response: Response, value: str) -> None:
         response.set_cookie(
             SESSION_COOKIE, value, max_age=int(SESSION_TTL.total_seconds()), path="/",
-            httponly=True, samesite="strict", secure=self.secure,
+            httponly=True, samesite="lax", secure=self.secure,
         )
 
     def clear_session_cookie(self, response: Response) -> None:
-        response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="strict", secure=self.secure)
+        response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=self.secure)
 
     # 1. The link
 

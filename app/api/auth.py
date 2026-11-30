@@ -2,9 +2,9 @@
 before the request body is read.
 
 A Bearer header always wins. Without one, the session cookie (app/api/email_login.py)
-stands in for the email's key. The cookie is SameSite=Strict, and for anything but GET
-and HEAD the request must also come from this origin, so another site can never act
-with it. A missing or dead session is the same 401 as a missing key."""
+stands in for the email's key. The cookie is SameSite=Lax (other sites' background
+requests never carry it), and for anything but GET and HEAD the request must also come
+from this origin, so another site can never act with it. A missing or dead session is the same 401 as a missing key."""
 
 from __future__ import annotations
 

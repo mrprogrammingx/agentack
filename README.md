@@ -304,11 +304,13 @@ the log for local testing. It also needs `IP_HASH_SALT`.
 - The account is the email's one key. A new email gets a kept key whose plaintext is
   thrown away: a browser never needs it. **A sign-in never rotates a key**, so the key
   agentack-mcp holds for the same email keeps working, and both see the same sites.
-- The session is an HttpOnly, `SameSite=Strict` cookie of 32 random bytes, stored only as
+- The session is an HttpOnly, `SameSite=Lax` cookie of 32 random bytes, stored only as
   a hash, for 30 days, renewed (at most daily) whenever it is used. It belongs to the
   email, so it follows the account when agentack-mcp rotates the key. The `/v1` routes
   accept it in place of an API key (a Bearer key always wins); anything but GET and HEAD
   must also come from this origin (`Sec-Fetch-Site` or `Origin`). `POST /auth/logout` ends it.
+  Lax, not Strict, so a link from an email or another site arrives signed in; other sites'
+  background requests never carry it.
 - A request for `/login` or `/dashboard` that carries the session cookie gets a page that
   starts on "Loading your sites…" instead of the sign-in card (`Vary: Cookie`), so a reload
   doesn't flash the sign-in. dashboard.js still checks the session and shows the sign-in on a 401.
@@ -611,7 +613,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 161 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 165 checks of
 sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:

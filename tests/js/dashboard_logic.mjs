@@ -951,6 +951,37 @@ async function reloadWithAKey() {
     off.$("signin").hidden === false && off.$("sites").hidden === true && off.$("error").textContent === UNREACHABLE,
   );
 
+  // A signed-out visitor on the people's page: the session check says nothing while it waits.
+  const visitor = boot({ ...PEOPLE, replies: [NO_SESSION] });
+  check(
+    "reload: a signed-out visitor sees no Loading text while the session is checked",
+    visitor.$("signin").hidden === false && visitor.$("status").textContent === "" && visitor.calls.length === 1,
+  );
+  await settle();
+  check("reload: and still nothing after the check", visitor.$("status").textContent === "" && visitor.$("error").textContent === "");
+
+  // An expired guest key in the tab, no session: the sign-in says the key expired.
+  const expiredTab = boot();
+  expiredTab.sessionStorage.setItem("agentack.dashboard.key", TRIAL_KEY);
+  const EXPIRED = "Trial key expired. Create a new one or keep your site before it expires.";
+  const expired = boot({
+    ...PEOPLE,
+    sessionStorage: expiredTab.sessionStorage,
+    replies: [{ status: 401, body: { error: { code: "key_expired", message: EXPIRED } } }, NO_SESSION],
+  });
+  await settle();
+  check(
+    "reload: an expired guest key with no session shows the sign-in with the expiry message",
+    !signedIn(expired) && expired.$("signin").hidden === false && expired.$("error").textContent === EXPIRED &&
+      expired.sessionStorage.items.size === 0,
+  );
+  // A revoked guest key (its sites were kept) with no session: no confusing "invalid key".
+  const revokedTab = boot();
+  revokedTab.sessionStorage.setItem("agentack.dashboard.key", TRIAL_KEY);
+  const revoked = boot({ ...PEOPLE, sessionStorage: revokedTab.sessionStorage, replies: [UNAUTHORIZED, NO_SESSION] });
+  await settle();
+  check("reload: a revoked guest key with no session shows the sign-in quietly", revoked.$("signin").hidden === false && revoked.$("error").textContent === "");
+
   // Nothing in the tab and no email sign-in: the sign-in shows, with nothing sent.
   const empty = boot();
   await settle();

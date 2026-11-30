@@ -5,12 +5,13 @@ Every test gets its own AGENTACK_DATA_DIR under tmp_path; nothing touches ./data
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from pathlib import Path
 
 import pytest
-from helpers import run_cli
+from helpers import UNPREFIXED_SETTINGS, run_cli
 from starlette.testclient import TestClient
 
 from app import config
@@ -19,25 +20,18 @@ from app.sites.main import create_app as create_sites
 from app.storage import db
 
 
+@pytest.fixture(autouse=True)
+def _no_settings_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test starts from the defaults. `make test` exports the developer's .env, and a
+    shell may hold settings too; a test that needs a setting sets it itself."""
+    for name in list(os.environ):
+        if name.startswith(("AGENTACK_", "AGENTPAGES_")) or name in UNPREFIXED_SETTINGS:
+            monkeypatch.delenv(name)
+    config.get_settings.cache_clear()
+
+
 @pytest.fixture
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[config.Settings]:
-    for name in (
-        "AGENTACK_API_BASE_URL",
-        "AGENTACK_SITES_BASE_URL",
-        "AGENTACK_CLIENT_IP_HEADER",
-        "TURNSTILE_SITE_KEY",
-        "TURNSTILE_SECRET_KEY",
-        "TRIAL_KEY_TTL_MINUTES",
-        "TRIAL_KEYS_PER_IP_PER_DAY",
-        "IP_HASH_SALT",
-        "ADMIN_PASSWORD",
-        "AGENTACK_GA_ID",
-        "AGENTACK_CLARITY_ID",
-        "AGENTACK_PRIVACY_URL",
-        "AGENTACK_INDEX_USER_SITES",
-        "AGENTACK_MCP_URL",
-    ):
-        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENTACK_DATA_DIR", str(tmp_path / "data"))
     config.get_settings.cache_clear()
     yield config.get_settings()

@@ -433,7 +433,8 @@ this app's label, never another app's images or the image in use. Builds from be
 the label was added have no label: remove those once by hand with
 `docker image ls --filter dangling=true` and `docker image rm <id>`, after checking each
 is an old `agentack:local` build.
-Then the `curl` checks of step h. If `git pull --ff-only` refuses, a tracked file was
+Then the `curl` checks of step h, or all of them at once from the Mac:
+`make smoke AGENTACK_API_BASE_URL=$AP_API AGENTACK_SITES_BASE_URL=$AP_SITES`. If `git pull --ff-only` refuses, a tracked file was
 edited on the server: show it with `git status --short` and `git diff`, and don't
 discard it before you know what it is. To retry a failed `up`, run only
 `docker compose up -d --build --wait`.

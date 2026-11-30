@@ -13,6 +13,24 @@ from urllib.parse import unquote
 
 from app import cli
 
+# Settings the app reads from the environment without the AGENTACK_ prefix.
+UNPREFIXED_SETTINGS = (
+    "ADMIN_PASSWORD",
+    "IP_HASH_SALT",
+    "KEEPS_PER_IP_PER_DAY",
+    "KEPT_KEYS_PER_EMAIL",
+    "PURGE_INTERVAL_SECONDS",
+    "TRIAL_KEYS_PER_IP_PER_DAY",
+    "TRIAL_KEY_TTL_MINUTES",
+    "TRIAL_MAX_FILES",
+    "TRIAL_MAX_FILE_BYTES",
+    "TRIAL_MAX_SITES",
+    "TRIAL_MAX_SITE_BYTES",
+    "TRIAL_MAX_UPDATES",
+    "TURNSTILE_SECRET_KEY",
+    "TURNSTILE_SITE_KEY",
+)
+
 SECURITY_HEADERS = {
     "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox",
     "x-content-type-options": "nosniff",

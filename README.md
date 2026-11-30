@@ -545,7 +545,9 @@ ownership 35, trial rules on the pages 31, dashboard assets 22, compose file 21,
 banner 18, CLI 17, purge 15, production compose and deploy files 14, boundaries 12,
 recovery 11, sample site and publish script 9, leaks 7, flow 5, concurrency 5, dashboard
 logic 1. Every
-test gets its own temporary data dir; nothing binds a port, uses the network, or sleeps
+test gets its own temporary data dir and starts from the default settings: `make test`
+exports `.env`, but the tests clear every setting first, so your `.env` never changes the
+result. Nothing binds a port, uses the network, or sleeps
 (the trial-key and purge tests use a fake clock and a fake Turnstile). One test reads a local,
 gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clone,
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
@@ -556,6 +558,20 @@ sign-in, listing, copy, delete, publish, update, the opt-in key memory and trial
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:
 `node tests/js/dashboard_logic.mjs app/ui/dashboard.js`.
+
+### Smoke check
+
+```bash
+make smoke
+```
+
+A read-only check of a running AgenTack at the URLs in `.env`: both health endpoints, the
+home and docs pages, that the server's own API URL setting matches the URL checked, and,
+when `AGENTACK_MCP_URL` is set, that the home page shows it and the MCP endpoint answers.
+It sends only GET requests, needs no key and prints PASS or FAIL per check
+(`deploy/smoke.sh`). To check another deployment, name its URLs:
+`make smoke AGENTACK_API_BASE_URL=https://api.example.com AGENTACK_SITES_BASE_URL=https://sites.example.com`.
+`examples/demo.sh` is the full end-to-end check that publishes and deletes a site.
 
 ## Design trade-offs and known limits
 

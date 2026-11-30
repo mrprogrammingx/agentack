@@ -2115,6 +2115,7 @@ td {
 
 .client-btn img {
   display: block;
+  flex: none;
   width: 20px;
   height: 20px;
 }
@@ -2454,6 +2455,19 @@ td {
 
 .connect-card h2 {
   margin-top: 0;
+}
+
+.connect-app {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.connect-app img {
+  display: block;
+  flex: none;
+  width: 28px;
+  height: 28px;
 }
 
 .connect-steps {

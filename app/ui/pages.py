@@ -1257,13 +1257,19 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
 
 
 def connect_page(
-    facts: ProductFacts, account_max_sites: int, contact_email: str = "", analytics: Analytics = NO_ANALYTICS
+    facts: ProductFacts,
+    account_max_sites: int,
+    contact_email: str = "",
+    analytics: Analytics = NO_ANALYTICS,
+    logos: dict[str, str] | None = None,
 ) -> bytes:
     """/connect: how people add AgenTack to their AI app, one section per app (#claude). Only
     built when an MCP URL is set. Chat apps sign in with an email link (OAuth on the hosted
     MCP server), which gives the email a free account with the trial limits, so the sites
     count is TRIAL_MAX_SITES. No script, no inline style."""
     mcp = escape(facts.mcp_url)
+    logos = CLIENT_LOGOS if logos is None else logos
+    claude_img = f'<img src="{escape(logos["claude"])}" alt="" width="28" height="28">' if "claude" in logos else ""
     contact = f' <a href="mailto:{escape(contact_email)}">Need more? Contact us.</a>' if contact_email else ""
     example = "Make a one-page site for my running club and publish it with AgenTack."
     body = (
@@ -1273,7 +1279,7 @@ def connect_page(
         "publishes it, and you get the link.</p>\n"
         "</section>\n"
         '<section id="claude" class="card connect-card" aria-labelledby="claude-title">\n'
-        '<h2 id="claude-title">Claude</h2>\n'
+        f'<h2 id="claude-title" class="connect-app">{claude_img}Claude</h2>\n'
         '<p class="hint">These are the steps in the Claude app; menu names can differ slightly on the web '
         "or in other versions.</p>\n"
         '<ol class="connect-steps">\n'

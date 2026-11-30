@@ -299,13 +299,46 @@ async function keepButton() {
   await page.signIn(TRIAL_KEY);
   check("keep: a trial key shows the Keep my sites row", page.$("keep-row").hidden === false);
   await page.$("keep-sites").fire("click");
-  const call = page.opened[0];
+  check("keep: the button opens the Keep your sites popup", page.$("keep-dialog").open === true && page.opened.length === 0);
+  page.$("keep-email").value = "nope";
+  await page.$("keep-form").fire("submit");
+  await settle();
+  check("keep: a bad address is refused without a request", page.calls.length === 1 && page.$("keep-dialog-error").textContent === "That doesn't look like an email address.");
+  page.$("keep-email").value = " me@example.org ";
+  page.reply({ status: 202, body: { status: "sent" } });
+  await page.$("keep-form").fire("submit");
+  await settle();
+  const sent = page.calls[page.calls.length - 1];
   check(
-    "keep: the button opens the sites home page's keep card with the key in the fragment",
-    call && call.url === "http://localhost:8001/#keep=" + encodeURIComponent(TRIAL_KEY) && call.target === "_blank" && /noopener/.test(call.features) && /noreferrer/.test(call.features),
-    call,
+    "keep: the email goes to POST /auth/keep with the guest key and this origin's cookie",
+    sent.url === "/auth/keep" && sent.options.method === "POST" && sent.options.credentials === "same-origin" &&
+      sent.options.headers.Authorization === "Bearer " + TRIAL_KEY && JSON.parse(sent.options.body).email === "me@example.org",
   );
+  check(
+    "keep: then it says to confirm in this browser, before the guest time runs out",
+    page.$("keep-dialog-status").textContent.startsWith("Check your email. Open the link in this browser to confirm") &&
+      page.$("keep-send").disabled === true,
+  );
+  await page.$("keep-cancel").fire("click");
+  check("keep: Close closes the popup", page.$("keep-dialog").open === false);
   check("keep: [b] the key is still nowhere in the page", keyLeaks(page, TRIAL_KEY, { sessionStorageAllowed: true }).length === 0, keyLeaks(page, TRIAL_KEY, { sessionStorageAllowed: true }));
+
+  // After the link is confirmed, the tab's guest key is revoked: on the people's page a
+  // reload quietly moves to the new email session instead of saying "invalid key".
+  const stored = boot();
+  stored.sessionStorage.setItem("agentack.dashboard.key", TRIAL_KEY);
+  const after = boot({
+    ...PEOPLE,
+    sessionStorage: stored.sessionStorage,
+    replies: [UNAUTHORIZED, { status: 200, body: { sites: [SITES[0]] } }],
+  });
+  await settle();
+  check(
+    "keep: a revoked guest key in the tab gives way to the email session, quietly",
+    signedIn(after) && after.calls.length === 2 && carriesKey(after.calls[0], TRIAL_KEY) &&
+      !("Authorization" in after.calls[1].options.headers) && after.$("error").textContent === "" &&
+      after.sessionStorage.items.size === 0 && after.address.pathname === "/dashboard",
+  );
 
   const standard = boot();
   standard.reply({ status: 200, body: { sites: [] } });
@@ -1121,7 +1154,8 @@ const offending = allCalls.filter(
   (call) =>
     !call.options ||
     Object.entries(REQUIRED).some(([k, v]) => call.options[k] !== v) ||
-    call.options.credentials !== (call.options.headers && call.options.headers.Authorization ? "omit" : "same-origin"),
+    call.options.credentials !==
+      (call.url === "/auth/keep" || !(call.options.headers && call.options.headers.Authorization) ? "same-origin" : "omit"),
 );
 check(
   "[c] every request uses cache no-store, redirect error, referrerPolicy no-referrer, and credentials omit with a key or same-origin without",
@@ -1129,8 +1163,8 @@ check(
   offending.slice(0, 3).map((call) => ({ url: call.url, method: call.options && call.options.method, credentials: call.options && call.options.credentials, auth: Boolean(call.options && call.options.headers && call.options.headers.Authorization) })),
 );
 check(
-  "every request goes to a relative /v1/ URL, or to /auth/email or /auth/logout",
-  allCalls.every((call) => call.url.startsWith("/v1/") || call.url === "/auth/email" || call.url === "/auth/logout"),
+  "every request goes to a relative /v1/ URL, or to /auth/email, /auth/keep or /auth/logout",
+  allCalls.every((call) => call.url.startsWith("/v1/") || ["/auth/email", "/auth/keep", "/auth/logout"].includes(call.url)),
 );
 check("remember: localStorage is never read or written, on any page", localStorageTouches.length === 0, localStorageTouches.slice(0, 5));
 

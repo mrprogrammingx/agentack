@@ -8,8 +8,6 @@
 
   const TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
   const KEY_FORMAT = /^ap_(trial_)?[A-Za-z0-9_-]{43}$/;
-  const TRIAL_FORMAT = /^ap_trial_[A-Za-z0-9_-]{43}$/;
-  const KEPT_FORMAT = /^ap_kept_[A-Za-z0-9_-]{43}$/;
   const CHALLENGE_TIMEOUT_MS = 120 * 1000;
 
   const card = document.getElementById("try");
@@ -32,6 +30,9 @@
     copyCurl: document.getElementById("trial-copy-curl"),
     dashboard: document.getElementById("trial-dashboard"),
   };
+  // Keep your site: the card's button opens the agent dashboard, with the key just made when
+  // there is one; "Keep my sites" there emails a link to confirm the address.
+  const keepOpen = document.getElementById("keep-open");
 
   let loading = null;
   // Set when the dashboard's "Try as a guest" sent the visitor here (#guest): once the key is
@@ -248,8 +249,8 @@
       location.replace(els.dashboard.href);
       return;
     }
-    if (keep.trial && !keep.trial.value) {
-      keep.trial.value = issued.key;
+    if (keepOpen) {
+      keepOpen.href = api + "/agents/dashboard#key=" + encodeURIComponent(issued.key);
     }
     els.result.hidden = false;
     els.start.hidden = true;
@@ -310,167 +311,6 @@
       countdownTick();
     }
   });
-  // Keep your site: trial key + email → a permanent (kept) key. The sites move to it, and
-  // the trial key stops working.
-
-  const keep = {
-    trial: document.getElementById("keep-trial"),
-    email: document.getElementById("keep-email"),
-    widget: document.getElementById("keep-widget"),
-    button: document.getElementById("keep-button"),
-    status: document.getElementById("keep-status"),
-    error: document.getElementById("keep-error"),
-    result: document.getElementById("keep-result"),
-    key: document.getElementById("keep-key"),
-    copy: document.getElementById("keep-copy"),
-    sites: document.getElementById("keep-sites"),
-  };
-  let keeping = false;
-
-  function keepFail(text) {
-    keep.status.textContent = "";
-    keep.error.textContent = text;
-  }
-
-  async function keepSites() {
-    if (keeping) {
-      return;
-    }
-    keep.error.textContent = "";
-    track("keep_submit");
-    const trialKey = keep.trial.value.trim();
-    const email = keep.email.value.trim();
-    if (!TRIAL_FORMAT.test(trialKey)) {
-      track("keep_error", "invalid");
-      keepFail("Paste the free key you got above. It starts with ap_trial_.");
-      keep.trial.focus();
-      return;
-    }
-    if (!email || email.indexOf("@") < 1) {
-      track("keep_error", "invalid");
-      keepFail("Enter your email address.");
-      keep.email.focus();
-      return;
-    }
-    keeping = true;
-    keep.button.disabled = true;
-    keep.status.textContent = "Checking that you are not a bot…";
-    let turnstile = null;
-    try {
-      turnstile = await loadTurnstile();
-      const token = await challenge(turnstile, keep.widget, "keep");
-      keep.status.textContent = "Keeping your sites…";
-      let response;
-      try {
-        response = await fetch(api + "/v1/trial-keys/keep", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: "Bearer " + trialKey },
-          body: JSON.stringify({ email: email, turnstile_token: token }),
-          credentials: "omit",
-          cache: "no-store",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-        });
-      } catch (err) {
-        track("keep_error", "other");
-        keepFail("Could not reach the API. Check your connection and try again.");
-        return;
-      }
-      let body = null;
-      try {
-        body = await response.json();
-      } catch (err) {
-        body = null;
-      }
-      if (response.status !== 201 || !body || typeof body.key !== "string" || !KEPT_FORMAT.test(body.key)) {
-        track("keep_error", errorReason(response.status, body, true));
-        keepFail(friendlyError(response.status, body));
-        return;
-      }
-      track("keep_success");
-      showKept(body);
-    } catch (err) {
-      track("keep_error", "bot_check_failed");
-      keepFail("The bot check could not finish. Reload the page and try again; an ad blocker can also stop it.");
-    } finally {
-      if (turnstile) {
-        removeWidget(turnstile, keep.widget);
-      }
-      keeping = false;
-      keep.button.disabled = false;
-    }
-  }
-
-  function showKept(kept) {
-    keep.key.value = kept.key;
-    keep.sites.replaceChildren();
-    const urls = Array.isArray(kept.sites) ? kept.sites : [];
-    for (const url of urls) {
-      if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
-        continue;
-      }
-      const item = document.createElement("li");
-      const link = document.createElement("a");
-      link.textContent = url;
-      link.setAttribute("href", url);
-      link.setAttribute("target", "_blank");
-      link.setAttribute("rel", "noopener noreferrer");
-      item.append(link);
-      keep.sites.append(item);
-    }
-    if (!urls.length) {
-      const item = document.createElement("li");
-      item.textContent = "No sites yet: publish with your new key.";
-      keep.sites.append(item);
-    }
-    keep.trial.value = "";
-    keep.result.hidden = false;
-    keep.status.textContent = "Your sites are kept.";
-    // The free key in the card above no longer works.
-    clearInterval(timer);
-    els.result.hidden = true;
-    els.key.value = "";
-    els.curl.textContent = "";
-    els.start.hidden = false;
-    keep.key.focus();
-    keep.key.select();
-  }
-
-  // "#keep=ap_trial_..." from the dashboard: fill the field, then wipe the fragment.
-  function takeKeepFragment() {
-    const hash = String(location.hash || "");
-    if (hash.indexOf("#keep=") !== 0) {
-      return;
-    }
-    let candidate = "";
-    try {
-      candidate = decodeURIComponent(hash.slice("#keep=".length)).trim();
-    } catch (err) {
-      candidate = "";
-    }
-    try {
-      history.replaceState(null, "", location.pathname + location.search + "#keep");
-    } catch (err) {
-      location.hash = "keep";
-    }
-    if (TRIAL_FORMAT.test(candidate)) {
-      keep.trial.value = candidate;
-    }
-    const target = document.getElementById("keep");
-    if (target) {
-      target.scrollIntoView();
-    }
-    keep.email.focus();
-  }
-
-  if (keep.button) {
-    keep.button.addEventListener("click", keepSites);
-    keep.copy.addEventListener("click", function () {
-      copy(keep.key.value, "Key copied. Keep it somewhere safe.", keep.status);
-    });
-    takeKeepFragment();
-  }
-
   // "#guest" from the dashboard's "Try as a guest": wipe the fragment, then make the key
   // right away (the bot check is invisible for most visitors) and go back to the dashboard.
   // If anything fails, the card shows the error and its normal button, as on a manual try.

@@ -226,30 +226,41 @@ what's not allowed, how to keep a site, and the daily key limit. Both are render
 helper from the same settings and constants the API enforces (`app/trial_rules.py`), so
 the pages and the server can't disagree. The block has `id="trial-rules"`, and every
 trial 422 upload rejection carries `"docs": "<sites base URL>/#trial-rules"` in its error
-JSON. `AGENTACK_KEEP_ENABLED` (true) turns "Keep it" off everywhere: the pages then say
-"(coming soon)" and the keep endpoint answers 503 `keep_disabled`.
+JSON. `AGENTACK_KEEP_ENABLED` (true) turns "Keep my sites" off everywhere: the pages then
+say "(coming soon)" and `POST /auth/keep` answers 503 `keep_disabled`. It also needs email
+sign-in (see "Email sign-in"), because keeping confirms the address.
 `AGENTACK_CONTACT_EMAIL` (or else `AGENTACK_ABUSE_EMAIL`) adds "Need JavaScript or
 forms? Ask for a full key."
 
-**Keep it.** Before a trial key expires, its owner can keep their sites: the "Keep your
-site" card on the sites home page (linked from every demo banner as "Keep this site →",
-and from the dashboard as "Keep my sites") takes the trial key, an email address and a
-Turnstile check, and calls `POST /v1/trial-keys/keep` (Bearer: the trial key; body
-`{"email", "turnstile_token"}`). Under one write lock it makes a new `ap_kept_…` key with
-the email, moves the trial key's sites to it, and revokes the trial key; the reply is
-`{"key", "sites"}` with `Cache-Control: no-store`, shown once. No email is sent (v1).
+**Keep my sites.** Before a guest's free key expires, its owner can keep the sites, with a
+confirmed email. In either dashboard, "Keep my sites" (shown only for a free key) opens a
+popup that asks for an email and calls `POST /auth/keep` (Bearer: the free key; body
+`{"email"}`; from this origin only). The email gets a link that works once, for 15 minutes,
+in that browser, and shares the sign-in limits (3 per address, 10 per IP, per hour). Opening
+it shows a "Keep my sites" button; clicking it, before the guest time runs out:
+
+- moves the free key's sites into the email's account (a new kept key if the email is
+  new; an existing account otherwise, which is never rotated, so agentack-mcp keeps
+  working), adds the free key's counters to it, and revokes the free key;
+- signs the browser in to that account (the email sign-in session) and opens `/dashboard`.
+
+Sites moved into a full (standard) account lose every restriction; into a kept account,
+the restrictions stay, and its limits apply only to new publishes, so nothing moved is
+lost. A confirmation after the guest time ran out changes nothing. The sites home page's
+"Keep your site" card (linked from every demo banner as "Keep this site →") explains this
+and opens the agent dashboard. The old `POST /v1/trial-keys/keep`, which took an email
+without checking it, answers 410 `keep_moved`.
 
 A kept key never expires, its sites lose the banner and are never purged, but **every
-trial restriction stays**: the upload rules and limits, the trial CSP and noindex. An
-unverified email must not unlock open hosting. Only an operator lifts them, with
-`agentack upgrade-key KEY_ID` (kept → standard). Limits: `KEEPS_PER_IP_PER_DAY` (3)
-and `KEPT_KEYS_PER_EMAIL` (1). Errors: `trial_expired` (401), `email_used` (409),
-`invalid_email`, `not_a_trial_key` (422), `rate_limited` (429), `bot_check_failed` (403).
+trial restriction stays**: the upload rules and limits, the trial CSP and noindex. Only an
+operator lifts them, with `agentack upgrade-key KEY_ID` (kept → standard). Errors from
+`POST /auth/keep`: `invalid_email`, `not_a_trial_key` (422), `unauthorized` or
+`key_expired` (401), `forbidden` (403, not this origin), `rate_limited` (429).
 Emails are personal data: they live only in the DB, never in logs or stats, and only the
 operator sees them (`agentack list-kept`); `agentack delete-key KEY_ID --yes`
 deletes a key, its sites and its email. The keep card says what the email is for and
 how to have it deleted (`AGENTACK_ABUSE_EMAIL`). `trial-stats` counts keeps (all, 24 h,
-7 days), the keep rate (keeps ÷ trial keys that published) and rejected keeps by reason.
+7 days) and the keep rate (keeps ÷ trial keys that published).
 
 **Measuring demand.** `agentack trial-stats` (add `--json` for one JSON object) prints
 counts only: trial keys created (all time, last 24 hours, last 7 days), still valid,
@@ -317,7 +328,7 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 | `DELETE /v1/sites/{id}` | 204 | Delete the site; its URL 404s at once. |
 | `GET /v1/account` | 200 | Your key's kind, limits and usage, and how to get past the limits; the dashboard shows the same in one line. |
 | `POST /v1/trial-keys` | 201 | A [free trial key](#free-trial-keys), no key needed: takes a Turnstile token. |
-| `POST /v1/trial-keys/keep` | 201 | Keep a live trial key's sites: a new kept key for an email address (see "Keep it"). |
+| `POST /v1/trial-keys/keep` | 410 | Gone: keeping sites now confirms an email (see "Keep my sites"). |
 | `GET /v1/healthz` | 200 | Liveness, no key. The sites server has `GET /healthz`. |
 
 ```bash
@@ -598,7 +609,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 150 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 155 checks of
 sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:
@@ -643,8 +654,9 @@ It sends only GET requests, needs no key and prints PASS or FAIL per check
 
 ## What I'd do next
 
-- "Keep it", next step: verify the email (send a link), then let verified kept keys
-  graduate to standard without an operator.
+- Let confirmed kept accounts graduate to standard without an operator.
+- `KEEPS_PER_IP_PER_DAY` and `KEPT_KEYS_PER_EMAIL` belonged to the old unchecked keep and
+  are no longer read; remove them from `.env` and the code.
 - Rate limiting on the site routes, and per-key storage quotas.
 - Per-site subdomains on a separate registrable domain.
 - Partial updates (upload or delete single files).

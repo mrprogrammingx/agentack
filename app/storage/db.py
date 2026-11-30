@@ -78,7 +78,8 @@ CREATE TABLE IF NOT EXISTS login_links (
     browser_hash  TEXT NOT NULL,
     created_at    TEXT NOT NULL,
     expires_at    TEXT NOT NULL,
-    used_at       TEXT
+    used_at       TEXT,
+    trial_key_id  INTEGER
 );
 CREATE INDEX IF NOT EXISTS login_links_email ON login_links(email_hash, created_at);
 CREATE INDEX IF NOT EXISTS login_links_ip ON login_links(ip_hash, created_at);
@@ -107,6 +108,8 @@ _ADDED_COLUMNS = (
     ("keys", "kept_at", "TEXT"),
     ("keys", "email_verified_at", "TEXT"),
     ("sites", "key_kind", "TEXT NOT NULL DEFAULT 'standard' CHECK (key_kind IN ('standard', 'trial', 'kept'))"),
+    # A "Keep my sites" link (email_login.py) carries the trial key whose sites it moves.
+    ("login_links", "trial_key_id", "INTEGER"),
 )
 # Indexes on added columns, created once the columns surely exist.
 _INDEXES = """
@@ -294,6 +297,23 @@ def keeps_since(conn: sqlite3.Connection, ip_hash: str, since: str) -> tuple[int
 
 def count_keys_with_email(conn: sqlite3.Connection, email: str) -> int:
     return int(conn.execute("SELECT COUNT(*) AS n FROM keys WHERE email = ?", (email,)).fetchone()["n"])
+
+
+def move_trial_sites(conn: sqlite3.Connection, trial_id: int, account_id: int, account_kind: str, now: str) -> list[str]:
+    """Inside the caller's write lock: a confirmed "Keep my sites". The trial key's sites
+    move to the account's key (taking its kind), its counters are added to the account's
+    (so the trial update limit isn't reset), the account is marked kept if it wasn't, and
+    the trial key is revoked. Returns the moved slugs."""
+    slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at", (trial_id,))]
+    conn.execute("UPDATE sites SET key_id = ?, key_kind = ? WHERE key_id = ?", (account_id, account_kind, trial_id))
+    conn.execute(
+        "UPDATE keys SET publish_count = publish_count + (SELECT publish_count FROM keys WHERE id = ?),"
+        " update_count = update_count + (SELECT update_count FROM keys WHERE id = ?),"
+        " kept_at = COALESCE(kept_at, ?) WHERE id = ?",
+        (trial_id, trial_id, now, account_id),
+    )
+    revoke_key(conn, trial_id, now)
+    return slugs
 
 
 def keep_trial_key(

@@ -40,9 +40,6 @@ EVENTS = {
     "trial_key_click",
     "trial_key_created",
     "trial_key_error",
-    "keep_submit",
-    "keep_success",
-    "keep_error",
     "read_api_click",
     "open_dashboard_click",
     "dashboard_sign_in",
@@ -158,12 +155,7 @@ def test_home_page_masks_every_key_and_email_element(sites_on):
         "trial-curl",
         "trial-copy-curl",
         "trial-dashboard",
-        "keep-trial",
-        "keep-email",
-        "keep-result",
-        "keep-key",
-        "keep-copy",
-        "keep-sites",
+        "keep-open",
     } <= mask_ids(page)
     assert '<pre data-clarity-mask="True" aria-labelledby="trial-curl-title">' in page
 
@@ -296,9 +288,6 @@ def test_every_event_is_a_fixed_name_with_an_enum_reason():
         "trial_key_click",
         "trial_key_created",
         "trial_key_error",
-        "keep_submit",
-        "keep_success",
-        "keep_error",
     }
     for name, arg in names:
         assert name in EVENTS

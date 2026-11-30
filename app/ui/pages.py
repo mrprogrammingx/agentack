@@ -574,8 +574,46 @@ _SEEDLING = (
 )
 
 
-def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytics: Analytics = NO_ANALYTICS) -> bytes:
-    """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline."""
+def _duration_words(minutes: int) -> str:
+    """60 → "1 hour", 120 → "2 hours", 90 → "90 minutes"."""
+    if minutes % 60 == 0:
+        hours = minutes // 60
+        return "1 hour" if hours == 1 else f"{hours} hours"
+    return "1 minute" if minutes == 1 else f"{minutes} minutes"
+
+
+def _guest_start(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool) -> str:
+    """The "Try as a guest" part of the sign-in card. The bot check runs on the sites home
+    page (the only origin that loads Turnstile); it makes the free key and hands it back
+    here in the URL fragment, so this origin never loads a third-party script."""
+    keep = " Before it ends, you can keep your sites with your email." if keep_enabled else ""
+    return (
+        "<p>Publish your first site in a minute. No sign-up.</p>\n"
+        f'<a class="button guest-button" id="guest" href="{escape(guest_url)}">Try as a guest</a>\n'
+        f'<p class="hint">A free key that works for {_duration_words(trial_minutes)}, for up to '
+        f"{trial_max_sites} sites.{keep}</p>\n"
+        '<details id="key-signin">\n'
+        "<summary>Have an API key? Sign in with it</summary>\n"
+    )
+
+
+def dashboard_page(
+    sites_base_url: str = "",
+    keep_enabled: bool = True,
+    analytics: Analytics = NO_ANALYTICS,
+    *,
+    guest_url: str = "",
+    trial_minutes: int = 60,
+    trial_max_sites: int = 3,
+) -> bytes:
+    """The owner dashboard shell. All behaviour is in /dashboard.js; nothing inline. With a
+    guest_url (free keys on), the sign-in card leads with "Try as a guest" and folds the API
+    key form away; without it, the key form is open."""
+    start = (
+        _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled)
+        if guest_url
+        else '<details id="key-signin" open>\n<summary>Sign in with your API key</summary>\n'
+    )
     body = (
         '<section class="hero hero-compact">\n'
         '<div class="hero-copy">\n'
@@ -587,10 +625,12 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytic
         '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
         'directly; see the <a href="/">API home page</a>.</p></noscript>\n'
         '<section id="signin" aria-labelledby="signin-title">\n'
-        '<form id="signin-form" data-clarity-mask="True" class="card signin-card" novalidate>\n'
+        '<div class="card signin-card">\n'
         f'<span class="tile-icon">{ICON_KEY}</span>\n'
-        '<h2 id="signin-title">Sign in</h2>\n'
-        "<p>Welcome! Paste your API key. It starts with <code>ap_</code>.</p>\n"
+        '<h2 id="signin-title">Get started</h2>\n'
+        + start
+        + '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
+        "<p>Paste your API key. It starts with <code>ap_</code>.</p>\n"
         '<label for="api-key">API key</label>\n'
         '<input id="api-key" data-clarity-mask="True" type="password" autocomplete="off" autocapitalize="off" '
         'spellcheck="false" aria-describedby="key-note">\n'
@@ -602,6 +642,8 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytic
         "On a shared computer, untick the box: the key then lives only in this page’s memory.</p>\n"
         '<button type="submit">Sign in</button>\n'
         "</form>\n"
+        "</details>\n"
+        "</div>\n"
         "</section>\n"
         '<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>\n'
         '<p id="error" data-clarity-mask="True" class="error" role="alert"></p>\n'

@@ -47,6 +47,7 @@
     publishResult: document.getElementById("publish-result"),
     keepRow: document.getElementById("keep-row"),
     keepSites: document.getElementById("keep-sites"),
+    keyDetails: document.getElementById("key-signin"),
     plan: document.getElementById("plan"),
     expiry: document.getElementById("expiry"),
   };
@@ -168,6 +169,10 @@
     if (errorText) {
       fail(errorText);
     }
+    // A key that didn't work: show the key form, folded away behind "Try as a guest".
+    if (errorText === INVALID_KEY && els.keyDetails) {
+      els.keyDetails.open = true;
+    }
     els.input.focus();
   }
 
@@ -254,7 +259,7 @@
   // The key's plan: kind, usage against its limits, and how to get past them. Best effort:
   // any failure just leaves the line hidden; the site list is what matters.
 
-  const KIND_NAMES = { standard: "Full key", trial: "Free trial key", kept: "Kept free key" };
+  const KIND_NAMES = { standard: "Full key", trial: "Signed in as a guest", kept: "Kept free key" };
 
   function usage(part, noun) {
     if (!part || typeof part.used !== "number") {

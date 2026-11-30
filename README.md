@@ -269,6 +269,14 @@ sites origin; no other API route answers CORS. The key goes to the dashboard in 
 fragment (`/dashboard#key=…`), which browsers never send to a server; the dashboard reads
 it once and removes it from the address bar and history.
 
+**Try as a guest.** With free keys on, the dashboard's sign-in card leads with "Try as a
+guest" and folds the API key form away. The button opens the sites home page at `#guest`,
+which wipes the fragment, runs the same bot check, makes the free key and goes straight
+back to `/dashboard#key=…` (with `location.replace`, so Back doesn't make another key). The
+dashboard then shows "Signed in as a guest" with the countdown. The API origin, where keys
+live, still never loads Turnstile or any other third-party script. If the bot check
+fails, the visitor stays on the sites home page with the error and the normal button.
+
 ## API reference
 
 Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
@@ -350,7 +358,7 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 | `http://localhost:8001/<anything else>` | Error pages. Every miss gets the same static HTML 404 page, which never repeats anything from the request; 405 and 500 have pages too. |
 | `http://localhost:8000/` | Product home (the one canonical home for search): what AgenTack is, the curl example, and a FAQ. |
 | `http://localhost:8000/docs` | API reference: base URL, auth header, endpoints and limits, with a last-updated date. |
-| `http://localhost:8000/dashboard` | The owner dashboard: sign in with your key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
+| `http://localhost:8000/dashboard` | The owner dashboard: try it as a guest (with free keys on) or sign in with your key, then list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. |
 | `http://localhost:8000/admin` | Operator stats, read-only, behind `ADMIN_PASSWORD`; a 404 when it isn't set. See below. |
 
 The API server serves these HTML routes: `/`, `/docs`, `/dashboard`, `/ui.css`, `/dashboard.js`,
@@ -556,7 +564,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 125 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 127 checks of
 sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:

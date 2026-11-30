@@ -1004,9 +1004,23 @@ td {
   margin: 1rem 0 0.35rem;
 }
 
-.signin-card button {
+.signin-card button,
+.signin-card .guest-button {
   width: 100%;
   margin-top: 0.5rem;
+}
+
+.signin-card .guest-button {
+  display: block;
+  text-align: center;
+}
+
+.signin-card details {
+  margin: 1.25rem 0 0;
+}
+
+.signin-card form > p:first-child {
+  margin-top: 0.75rem;
 }
 
 .toolbar {

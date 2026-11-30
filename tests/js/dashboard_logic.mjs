@@ -911,6 +911,52 @@ async function agentAddresses() {
   check("people: after sign-in the address is /dashboard", signedIn(human) && human.address.pathname === "/dashboard");
 }
 
+// A reload with a key in the tab (a guest, or the agent dashboard) never flashes the
+// sign-in card: the sites view shows before the list request is even answered.
+async function reloadWithAKey() {
+  const tab = boot();
+  tab.sessionStorage.setItem("agentack.dashboard.key", TRIAL_KEY);
+  const page = boot({ ...PEOPLE, sessionStorage: tab.sessionStorage, replies: [{ status: 200, body: { sites: [] } }] });
+  // No settle(): this is the state before any answer arrives.
+  check(
+    "reload: with a key in the tab the sites view shows at once, not the sign-in",
+    page.$("signin").hidden === true && page.$("sites").hidden === false && page.$("status").textContent === "Loading your sites…",
+  );
+  await settle();
+  check("reload: then it is signed in", signedIn(page) && page.$("signin").hidden === true);
+
+  // The key fails on the agent page: the sign-in comes back, with the message.
+  const agentTab = boot();
+  agentTab.sessionStorage.setItem("agentack.dashboard.key", KEY);
+  const agent = boot({
+    pathname: "/agents/dashboard",
+    signinPaths: ["/agents/login", "/agents/dashboard"],
+    sessionStorage: agentTab.sessionStorage,
+    replies: [UNAUTHORIZED],
+  });
+  check("reload: the agent page shows the sites view at once too", agent.$("signin").hidden === true);
+  await settle();
+  check(
+    "reload: a key that no longer works brings the sign-in back with the message",
+    agent.$("signin").hidden === false && agent.$("sites").hidden === true && agent.$("error").textContent === INVALID_KEY,
+  );
+
+  // The API can't be reached: the sign-in comes back too, saying so.
+  const offTab = boot();
+  offTab.sessionStorage.setItem("agentack.dashboard.key", KEY);
+  const off = boot({ sessionStorage: offTab.sessionStorage, replies: ["network"] });
+  await settle();
+  check(
+    "reload: unreachable API brings the sign-in back, saying so",
+    off.$("signin").hidden === false && off.$("sites").hidden === true && off.$("error").textContent === UNREACHABLE,
+  );
+
+  // Nothing in the tab and no email sign-in: the sign-in shows, with nothing sent.
+  const empty = boot();
+  await settle();
+  check("reload: with no key the sign-in shows and nothing is sent", empty.$("signin").hidden === false && empty.calls.length === 0);
+}
+
 async function trialCountdown() {
   const page = boot();
   const plan = page.$("plan");
@@ -1123,6 +1169,7 @@ const SCENARIOS = [
   ],
   ["plan line", planLine],
   ["trial countdown", trialCountdown],
+  ["reload with a key", reloadWithAKey],
   ["agents: addresses", agentAddresses],
   ["email: session", emailSession],
   ["email: link", emailLink],

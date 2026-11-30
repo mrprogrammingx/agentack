@@ -277,8 +277,11 @@
       showPath(DASHBOARD_PATH);
       els.heading.focus();
     } else if (signedIn()) {
-      // Not verified (network or server error): don't keep it.
+      // Not verified (network or server error): don't keep it, and show the sign-in again
+      // with the message loadSites left.
       apiKey = null;
+      els.signin.hidden = false;
+      els.sites.hidden = true;
       els.input.focus();
     }
   }
@@ -924,6 +927,15 @@
   }
 
   // A key kept from earlier in this tab signs in the same way, with one list call.
+  // A key from the address or the tab means a sign-in is under way: show the sites view
+  // ("Loading your sites…") at once, instead of the sign-in card until the list arrives.
+  // useKey puts the sign-in back if the key doesn't work.
+  function showLoading() {
+    els.signin.hidden = true;
+    els.sites.hidden = false;
+    say("Loading your sites…");
+  }
+
   function restore() {
     const handed = takeKeyFromFragment();
     if (handed === "") {
@@ -931,6 +943,7 @@
       return;
     }
     if (handed !== null) {
+      showLoading();
       useKey(handed);
       return;
     }
@@ -949,6 +962,7 @@
       return;
     }
     els.remember.checked = true;
+    showLoading();
     useKey(remembered, true);
   }
 

@@ -312,6 +312,8 @@ the log for local testing. It also needs `IP_HASH_SALT`.
 - A request for `/login` or `/dashboard` that carries the session cookie gets a page that
   starts on "Loading your sites…" instead of the sign-in card (`Vary: Cookie`), so a reload
   doesn't flash the sign-in. dashboard.js still checks the session and shows the sign-in on a 401.
+- A reload with a key kept in the tab (a guest, or the agent dashboard) shows "Loading your
+  sites…" at once, before the list request is answered; the sign-in comes back only if the key fails.
 - No email address or link is ever logged. `/agents/login` has no email sign-in: API keys only.
 
 ## API reference
@@ -609,7 +611,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 155 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 161 checks of
 sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:

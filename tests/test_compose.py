@@ -90,8 +90,6 @@ TRIAL_ENV = {
     "TRIAL_MAX_SITE_BYTES": ({"api", "sites"}, "2097152"),
     "TRIAL_MAX_FILE_BYTES": ({"api", "sites"}, "524288"),
     "TRIAL_MAX_UPDATES": ({"api"}, "10"),
-    "KEEPS_PER_IP_PER_DAY": ({"api"}, "3"),
-    "KEPT_KEYS_PER_EMAIL": ({"api"}, "1"),
     "AGENTACK_KEEP_ENABLED": ({"api", "sites"}, "true"),
     "AGENTACK_CONTACT_EMAIL": ({"api", "sites"}, ""),
     "ADMIN_PASSWORD": ({"api"}, ""),

@@ -655,8 +655,6 @@ It sends only GET requests, needs no key and prints PASS or FAIL per check
 ## What I'd do next
 
 - Let confirmed kept accounts graduate to standard without an operator.
-- `KEEPS_PER_IP_PER_DAY` and `KEPT_KEYS_PER_EMAIL` belonged to the old unchecked keep and
-  are no longer read; remove them from `.env` and the code.
 - Rate limiting on the site routes, and per-key storage quotas.
 - Per-site subdomains on a separate registrable domain.
 - Partial updates (upload or delete single files).

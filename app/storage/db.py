@@ -116,7 +116,6 @@ _INDEXES = """
 CREATE INDEX IF NOT EXISTS keys_trial_ip ON keys(created_ip_hash, created_at) WHERE kind = 'trial';
 CREATE INDEX IF NOT EXISTS sites_key_kind ON sites(key_kind);
 CREATE INDEX IF NOT EXISTS keys_email ON keys(email) WHERE email IS NOT NULL;
-CREATE INDEX IF NOT EXISTS keys_kept_ip ON keys(created_ip_hash, kept_at) WHERE kept_at IS NOT NULL;
 """
 
 
@@ -284,15 +283,6 @@ def get_unrevoked_key(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | No
     return conn.execute(
         "SELECT id, kind, expires_at, update_count FROM keys WHERE id = ? AND revoked_at IS NULL", (key_id,)
     ).fetchone()
-
-
-def keeps_since(conn: sqlite3.Connection, ip_hash: str, since: str) -> tuple[int, str | None]:
-    row = conn.execute(
-        "SELECT COUNT(*) AS n, MIN(kept_at) AS oldest FROM keys"
-        " WHERE kept_at IS NOT NULL AND created_ip_hash = ? AND kept_at > ?",
-        (ip_hash, since),
-    ).fetchone()
-    return int(row["n"]), row["oldest"]
 
 
 def count_keys_with_email(conn: sqlite3.Connection, email: str) -> int:

@@ -205,8 +205,6 @@ def test_prod_env_example_has_placeholders_only():
         "TRIAL_MAX_SITE_BYTES",
         "TRIAL_MAX_FILE_BYTES",
         "TRIAL_MAX_UPDATES",
-        "KEEPS_PER_IP_PER_DAY",
-        "KEPT_KEYS_PER_EMAIL",
         "AGENTACK_KEEP_ENABLED",
         "AGENTACK_CONTACT_EMAIL",
         "AGENTACK_CLIENT_IP_HEADER",

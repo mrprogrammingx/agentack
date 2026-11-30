@@ -49,8 +49,6 @@ class Settings:
     keep_enabled: bool = True
     # "Need JavaScript or forms? Ask for a full key." links here (else the abuse address).
     contact_email: str = ""
-    keeps_per_ip_per_day: int = 3
-    kept_keys_per_email: int = 1
     # How often the purger service deletes expired trial sites (agentack purge-expired --loop).
     purge_interval_seconds: int = 300
     # The read-only /admin stats page. Empty: /admin doesn't exist (404). Must be at least
@@ -157,8 +155,6 @@ def load_settings() -> Settings:
         trial_max_updates=_env_positive_int("TRIAL_MAX_UPDATES", 10),
         keep_enabled=_env_bool("AGENTACK_KEEP_ENABLED", True),
         contact_email=_env("AGENTACK_CONTACT_EMAIL", "").strip(),
-        keeps_per_ip_per_day=_env_positive_int("KEEPS_PER_IP_PER_DAY", 3),
-        kept_keys_per_email=_env_positive_int("KEPT_KEYS_PER_EMAIL", 1),
         admin_password=_env("ADMIN_PASSWORD", "").strip(),
         ga_id=_env_match("AGENTACK_GA_ID", _GA_ID_RE, "a GA4 measurement id like G-ABC123"),
         clarity_id=_env_match("AGENTACK_CLARITY_ID", _CLARITY_ID_RE, "a Clarity project id (lowercase letters and digits)"),

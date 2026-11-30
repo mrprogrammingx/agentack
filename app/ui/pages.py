@@ -613,9 +613,11 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytic
         "</div>\n"
         # The key's kind, usage against its limits and how to lift them (from /v1/account).
         '<p id="plan" data-clarity-mask="True" class="status" hidden></p>\n'
+        # A free trial key's live countdown, like the one on the sites home page.
+        '<p id="expiry" class="trial-timer" role="timer" hidden></p>\n'
         # Shown only for a free trial key; opens the sites home page's "Keep your site" card.
         + (
-            '<p id="keep-row" data-clarity-mask="True" class="status" hidden>This is a free key: it and its sites expire soon. '
+            '<p id="keep-row" data-clarity-mask="True" class="status" hidden>Keep these sites after the free key expires. '
             f'<button type="button" id="keep-sites" data-sites="{escape(sites_base_url.rstrip("/"))}">'
             "Keep my sites</button></p>\n"
             if keep_enabled

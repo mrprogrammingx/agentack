@@ -270,9 +270,16 @@ class SiteService:
         kind = key["kind"]
         restricted = kind in db.RESTRICTED_KINDS
         limits = self.trial_limits
+        expires_in = None
+        if key["expires_at"] is not None:
+            deadline = datetime.strptime(key["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+            expires_in = max(0, int((deadline - self.clock()).total_seconds()))
         result: dict[str, Any] = {
             "kind": kind,
             "expires_at": key["expires_at"],
+            # Seconds left by the server's clock, so a countdown on a device with a wrong
+            # clock still ends on time. None for keys that never expire.
+            "expires_in": expires_in,
             "sites": {"used": sites, "limit": limits.max_sites if restricted else MAX_SITES_PER_KEY},
             "updates": {"used": int(key["update_count"]), "limit": limits.max_updates if restricted else None},
         }

@@ -181,10 +181,12 @@ HTML routes in Web pages; every other path, and every error, stays JSON.
 
 **GET /v1/account:** what the key is and how much of its limits it has used. Counts only:
 never the key, its name or its email. `next_step` is one sentence for the person behind the
-agent (`null` for a full key); `contact` is `AGENTACK_CONTACT_EMAIL` or `null`.
+agent (`null` for a full key); `contact` is `AGENTACK_CONTACT_EMAIL` or `null`. A trial key
+also has `expires_in`, the seconds left by the server's clock, so a countdown on a device
+with a wrong clock still ends on time.
 
 ```json
-{"kind": "kept", "expires_at": null,
+{"kind": "kept", "expires_at": null, "expires_in": null,
  "sites": {"used": 3, "limit": 3}, "updates": {"used": 4, "limit": 10},
  "uploads": {"max_files": 20, "max_file_bytes": 524288, "max_site_bytes": 2097152,
              "file_types": ["css", "html", "ico", "jpeg", "jpg", "json", "png", "txt", "webp"],
@@ -195,7 +197,7 @@ agent (`null` for a full key); `contact` is `AGENTACK_CONTACT_EMAIL` or `null`.
 
 A full key has `"updates": {"used": n, "limit": null}`, `"uploads": {"max_files": 100,
 "max_file_bytes": 1048576}`, and `next_step` `null`. The dashboard shows the same facts in one
-line under its toolbar.
+line under its toolbar, and a trial key's live countdown ("Expires in 59:37") below it.
 
 **GET /v1/sites/{id}:**
 

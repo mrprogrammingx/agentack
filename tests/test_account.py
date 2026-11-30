@@ -38,11 +38,18 @@ def test_standard_key(api, make_key):
     assert r.status_code == 200
     body = r.json()
     assert body["kind"] == "standard"
-    assert body["expires_at"] is None
+    assert body["expires_at"] is None and body["expires_in"] is None
     assert body["sites"] == {"used": 1, "limit": 10}
     assert body["updates"] == {"used": 0, "limit": None}
     assert body["uploads"] == {"max_files": 100, "max_file_bytes": 1024 * 1024}
     assert body["next_step"] is None and body["contact"] is None
+
+
+def test_trial_key_counts_down_by_the_server_clock(trial_api, clock):
+    key = trial_key(trial_api)
+    assert trial_api.get("/v1/account", headers=auth(key)).json()["expires_in"] == 3600
+    clock.advance(minutes=59, seconds=30)
+    assert trial_api.get("/v1/account", headers=auth(key)).json()["expires_in"] == 30
 
 
 def test_trial_key_counts_sites_and_updates_and_says_how_to_keep(trial_api):

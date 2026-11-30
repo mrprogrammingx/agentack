@@ -175,6 +175,7 @@ const PAGE = [
   ["refresh", "button"],
   ["sign-out", "button"],
   ["plan", "p", {}, { hidden: true }],
+  ["expiry", "p", {}, { hidden: true }],
   ["publish-folder", "input", { type: "file" }],
   ["publish-summary", "div"],
   ["publish-button", "button", {}, { disabled: true }],

@@ -31,6 +31,7 @@ from app.ui.pages import (
     DOCS_TITLE,
     DOCS_UPDATED,
     HOME_DESCRIPTION,
+    HOME_DESCRIPTION_NO_GUEST,
     HOME_TITLE,
     SITES_EXPIRED,
     SITES_HOME_DESCRIPTION,
@@ -86,7 +87,7 @@ def test_titles_and_descriptions_fit_search_results(title, description):
 def test_titles_and_descriptions_are_unique():
     assert len({HOME_TITLE, DOCS_TITLE, SITES_HOME_TITLE}) == 3
     assert len({HOME_DESCRIPTION, DOCS_DESCRIPTION, SITES_HOME_DESCRIPTION}) == 3
-    assert HOME_TITLE == "AgenTack: Let AI Agents Publish Websites via API"
+    assert HOME_TITLE == "AgenTack: Ask Your AI Agent for a Website, Get a Live Link"
     assert DOCS_TITLE == "AgenTack API: Publish a Static Site in One Request"
 
 
@@ -95,7 +96,8 @@ def test_titles_and_descriptions_are_unique():
 
 @pytest.mark.parametrize(
     ("path", "title", "description", "canonical"),
-    [("/", HOME_TITLE, HOME_DESCRIPTION, f"{API}/"), ("/agents/docs", DOCS_TITLE, DOCS_DESCRIPTION, f"{API}/agents/docs")],
+    # The api fixture has no free keys, so the home page says how to start without a guest.
+    [("/", HOME_TITLE, HOME_DESCRIPTION_NO_GUEST, f"{API}/"), ("/agents/docs", DOCS_TITLE, DOCS_DESCRIPTION, f"{API}/agents/docs")],
 )
 def test_api_pages_have_full_head_tags(api, path, title, description, canonical):
     meta = head_meta(api.get(path).text)
@@ -118,12 +120,15 @@ def test_head_urls_follow_the_configured_base_urls(settings):
     assert meta["canonical"] == "https://api.example.test/agents/docs"
     assert meta["og:image"] == "https://api.example.test/og-image.png"
     sites_meta = head_meta(asgi_get(create_sites(custom), "/").body.decode())
-    assert sites_meta["canonical"] == "https://api.example.test/"
+    assert sites_meta["canonical"] == "https://pages.example.test/"
+    assert sites_meta["og:image"] == "https://api.example.test/og-image.png"
 
 
-def test_sites_home_points_its_canonical_at_the_product_home(sites):
+def test_sites_home_stays_out_of_search(sites):
+    # The sites host also serves users' sites, so its home page is noindex (links still
+    # followed) with its own canonical, never a canonical to a different page.
     meta = head_meta(asgi_get(sites.app, "/").body.decode())
-    assert meta["canonical"] == f"{API}/"
+    assert meta["robots"] == "noindex" and meta["canonical"] == f"{SITES}/"
     assert meta["title"] == SITES_HOME_TITLE and meta["description"] == SITES_HOME_DESCRIPTION
     assert meta["og:image"] == f"{API}/og-image.png"
 
@@ -149,7 +154,7 @@ def test_home_h1_and_lead_use_the_primary_keywords(api):
     lead = re.search(r'<p class="hero-lead">(.*?)</p>', text).group(1)
     assert "static site hosting API for AI agents" in lead
     h2s = " ".join(re.findall(r"<h2[^>]*>(.*?)</h2>", text))
-    for phrase in ("Let AI agents publish websites via API", "Publish a website via API", "Deploy HTML from ChatGPT, Claude", "MCP website publishing",
+    for phrase in ("Let AI agents publish websites via API", "Publish a website via API", "Deploy HTML from Claude, coding agents", "MCP website publishing",
                    "Static site hosting API"):
         assert phrase in h2s
 
@@ -189,13 +194,13 @@ def test_faq_schema_matches_the_visible_faq(trial_api):
     text = trial_api.get("/").text
     faq = next(b for b in json_ld(text) if b.get("@type") == "FAQPage")
     questions = faq["mainEntity"]
-    assert 6 <= len(questions) <= 8
+    assert 11 <= len(questions) <= 12
     shown = visible_text(text)
     for q in questions:
         assert q["name"] in shown
         assert html.escape(q["acceptedAnswer"]["text"]) in text
     names = " ".join(q["name"] for q in questions).lower()
-    for topic in ("cost", "limits", "custom domain", "agents", "secure", "how long"):
+    for topic in ("what is agentack", "cost", "html", "change my site", "limits", "custom domain", "agents", "secure", "how long"):
         assert topic in names, topic
 
 
@@ -244,10 +249,13 @@ def test_sitemap_lists_only_public_product_pages(api):
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     root = ET.fromstring(r.content)
     locs = [u.find("s:loc", ns).text for u in root.findall("s:url", ns)]
-    assert locs == [f"{API}/", f"{API}/agents/docs", f"{API}/about", f"{API}/privacy", f"{API}/terms"]
+    assert locs == [
+        f"{API}/", f"{API}/agents/docs", f"{API}/personal-website", f"{API}/cv-portfolio",
+        f"{API}/publish-ai-website", f"{API}/about", f"{API}/privacy", f"{API}/terms",
+    ]
     lastmods = {u.find("s:loc", ns).text: u.find("s:lastmod", ns).text for u in root.findall("s:url", ns)}
     assert lastmods[f"{API}/privacy"] == lastmods[f"{API}/terms"] == LEGAL_VERSION
-    assert all(lastmods[loc] == DOCS_UPDATED for loc in locs[:3])
+    assert lastmods[f"{API}/agents/docs"] == DOCS_UPDATED
     for loc in locs:
         assert api.get(loc.removeprefix(API)).status_code == 200
 
@@ -284,7 +292,14 @@ def test_og_image_is_a_1200_by_630_png(api):
 def test_sites_robots_txt_allows_crawling_so_x_robots_tag_is_seen(sites):
     r = asgi_get(sites.app, "/robots.txt")
     assert r.status == 200 and r.headers["content-type"].startswith("text/plain")
-    assert "Allow: /" in r.body.decode() and "Disallow" not in r.body.decode()
+    text = r.body.decode()
+    groups = text.split("\n\n")
+    # Everyone may fetch everything, so search engines read each site's X-Robots-Tag ...
+    assert groups[0].endswith("User-agent: *\nAllow: /") and "Disallow" not in groups[0]
+    # ... but AI training crawlers, which ignore noindex, stay out of users' sites.
+    for bot in ("GPTBot", "ClaudeBot", "CCBot", "Google-Extended", "Applebot-Extended"):
+        assert f"User-agent: {bot}\n" in groups[1]
+    assert groups[1].rstrip().endswith("Disallow: /s/") and "Disallow: /\n" not in text
 
 
 # noindex for users' sites, 404 and 410

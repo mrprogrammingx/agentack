@@ -371,11 +371,12 @@ def sites_landing(
     )
     scripts = (HOME_SCRIPT,) if turnstile_site_key else ()
     base = api_base_url.rstrip("/")
-    # The product's one canonical home is the API host's "/"; this page points there.
-    seo = Seo(SITES_HOME_TITLE, SITES_HOME_DESCRIPTION, f"{base}/", f"{base}{OG_IMAGE_PATH}")
+    # The sites host also serves users' sites, so it stays out of search altogether: this page
+    # is noindex (links still followed), with its own canonical and the social tags for sharing.
+    seo = Seo(SITES_HOME_TITLE, SITES_HOME_DESCRIPTION, f"{sites_base_url.rstrip('/')}/", f"{base}{OG_IMAGE_PATH}")
     return render_page(
         "Static websites, published by AI agents", body, "inline", scripts=scripts, analytics=analytics,
-        footer=site_footer(legal, base=api_base_url), seo=seo,
+        footer=site_footer(legal, base=api_base_url), seo=seo, noindex=True,
     ).encode("utf-8")
 
 
@@ -414,7 +415,8 @@ def _mcp_docs_section(mcp_url: str) -> str:
         "model one tool, <code>create_website</code>, which publishes with the same limits and errors as "
         "<code>POST /v1/sites</code>. Send your own API key in the <code>Authorization</code> header; "
         "the server keeps no key of its own.</p>\n"
-        f'<p>Using the Claude app? Follow the <a href="{CONNECT_PATH}#claude">steps to connect Claude</a>.</p>\n'
+        f'<p>Using the Claude app? Follow the <a href="{CONNECT_PATH}#claude">steps to connect Claude</a>. '
+        f'The <a href="{MCP_PAGE_PATH}">MCP server guide</a> describes the server and its tool.</p>\n'
         "<p>Claude Code:</p>\n"
         f"<pre><code>{escape(mcp_add_command(mcp_url))}</code></pre>\n"
         "<p>Cursor (<code>~/.cursor/mcp.json</code>):</p>\n"
@@ -857,28 +859,62 @@ def dashboard_page(
 
 # --- Search and AI visibility: titles, the product home page, the FAQ and JSON-LD ---------
 
-# The date the docs last changed in substance; shown on /docs and used as the sitemap's
-# lastmod. Bump it when the API reference or the FAQ changes.
-DOCS_UPDATED = "2026-11-28"
+# The date the docs last changed in substance; shown on /docs, in llms-full.txt and as the
+# docs' sitemap lastmod. Bump it when the API reference or the FAQ changes.
+DOCS_UPDATED = "2026-12-01"
 DOCS_PATH = "/agents/docs"
 # The agent dashboard (dark, API key sign-in). The human dashboard stays at /dashboard.
 AGENTS_LOGIN_PATH = "/agents/login"
 AGENTS_DASHBOARD_PATH = "/agents/dashboard"
 
-HOME_TITLE = "AgenTack: Let AI Agents Publish Websites via API"
-HOME_DESCRIPTION = (
-    "Static site hosting API for AI agents. Publish HTML from Claude, ChatGPT or any MCP "
-    "client in one HTTP request and get a live URL back."
+# The one answer to "What is AgenTack?", word for word on the home page, /about, llms.txt,
+# the JSON-LD and the README: the first sentence for people, the second for developers.
+DEFINITION = (
+    "AgenTack is a web host for AI agents: you ask your agent for a website, AgenTack "
+    "publishes it, and you get a live link."
 )
+DEFINITION_DEVELOPERS = (
+    "Developers and agents publish a static site with one HTTP request or the create_website MCP tool."
+)
+
+
+def definition(facts: "ProductFacts") -> str:
+    """The two-sentence definition; the MCP tool is named only when there is an MCP URL."""
+    developers = (
+        DEFINITION_DEVELOPERS
+        if facts.mcp_url
+        else "Developers and agents publish a static site with one HTTP request."
+    )
+    return f"{DEFINITION} {developers}"
+
+
+# Titles about 50-60 characters, descriptions about 140-160 (tests/test_seo_geo.py). Each
+# indexable page targets one search cluster (deploy/local/seo-plan.md), so no two compete.
+HOME_TITLE = "AgenTack: Ask Your AI Agent for a Website, Get a Live Link"
+HOME_DESCRIPTION = (
+    "Ask Claude or another AI agent for a website and AgenTack puts it online with a live link "
+    "to share. Free to try as a guest, no sign-up needed."
+)
+# Without free keys there is no guest to try as.
+HOME_DESCRIPTION_NO_GUEST = (
+    "Ask Claude or another AI agent for a website and AgenTack puts it online with a live link "
+    "to share. Connect your agent once, then just ask for a site."
+)
+
+
+def home_description(facts: "ProductFacts") -> str:
+    return HOME_DESCRIPTION if facts.trial is not None else HOME_DESCRIPTION_NO_GUEST
+
+
 DOCS_TITLE = "AgenTack API: Publish a Static Site in One Request"
 DOCS_DESCRIPTION = (
-    "AgenTack API reference: endpoints, bearer-key auth, JSON upload format, size limits "
-    "and a copyable curl command to publish a static site."
+    "AgenTack API and MCP reference for developers and agents: publish a static site with one "
+    "JSON request or the create_website tool. Auth, limits, curl."
 )
-CONNECT_TITLE = "Connect AgenTack to Claude · AgenTack"
+CONNECT_TITLE = "Publish a Website From Claude: Add the AgenTack Connector"
 CONNECT_DESCRIPTION = (
-    "Add AgenTack to Claude as a custom connector, sign in with your email, and ask Claude to "
-    "build and publish a website."
+    "Add AgenTack to Claude as a custom connector in a few steps, sign in with your email, then "
+    "ask Claude for a website and get a live link to share."
 )
 SITES_HOME_TITLE = "Try AgenTack Free: Publish a Site From Your AI Agent"
 SITES_HOME_DESCRIPTION = (
@@ -977,8 +1013,32 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
             "No. Every site is marked noindex for search engines, so they don't list people's sites under "
             "AgenTack. The HTML you upload is never changed for this."
         )
+    claude = (
+        [
+            (
+                "How do I publish a website from Claude?",
+                "Add AgenTack to Claude once as a custom connector; the steps are on the Connect page. Sign in "
+                "with your email, then ask Claude for a site and to publish it with AgenTack. Claude replies "
+                "with the live link.",
+            )
+        ]
+        if facts.mcp_url
+        else []
+    )
     return [
+        ("What is AgenTack?", definition(facts)),
+        *claude,
         ("How much does AgenTack cost?", cost),
+        (
+            "Do I need to know HTML?",
+            "No. Your agent writes the page and AgenTack publishes it. If you already have the files, you can "
+            "upload the folder in the dashboard instead; it needs an index.html at its top level.",
+        ),
+        (
+            "Can I change my site later?",
+            "Yes. In the dashboard you can replace a site's files and it keeps its address. Asking your agent "
+            "again publishes a new site with a new link, and you can delete the old one in the dashboard.",
+        ),
         ("What are the upload limits?", limits),
         (
             "Which AI agents can publish websites with AgenTack?",
@@ -987,8 +1047,8 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
                 if facts.mcp_url
                 else "Apps that can add an MCP server or connector; "
             )
-            + "coding agents such as Claude Code and Cursor; ChatGPT through a custom GPT; and any script that "
-            "can send a web request.",
+            + "coding agents such as Claude Code and Cursor; and any app or script that can send a web request. "
+            "ChatGPT isn't tested with AgenTack yet.",
         ),
         (
             "Can I use a custom domain?",
@@ -1025,9 +1085,12 @@ def founder_json_ld(api: str, founder: Founder) -> dict:
 
 
 def _org_full(facts: ProductFacts) -> dict:
-    """The Organization with its logo, and its founder when the settings name one."""
+    """The Organization with its logo and the one definition, its GitHub repository
+    (sameAs) when set, and its founder when the settings name one."""
     api = facts.api
-    org = {**_org(api), "logo": f"{api}/apple-touch-icon.png"}
+    org = {**_org(api), "logo": f"{api}/apple-touch-icon.png", "description": DEFINITION}
+    if facts.github_url:
+        org["sameAs"] = [facts.github_url]
     if facts.founder is not None:
         org["founder"] = founder_json_ld(api, facts.founder)
     return org
@@ -1059,11 +1122,12 @@ def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Any",
         "url": f"{api}/",
-        "description": HOME_DESCRIPTION,
+        "description": definition(facts),
         "image": f"{api}{OG_IMAGE_PATH}",
         "publisher": {"@id": org["@id"]},
     }
     if facts.trial is not None:
+        app_ld["isAccessibleForFree"] = True
         app_ld["offers"] = {
             "@type": "Offer",
             "name": "Free to try",
@@ -1307,7 +1371,7 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
         '<div class="hero-main">\n'
         '<p class="eyebrow">Works today with your agent</p>\n'
         '<h1 id="ag-title">Ask your agent for a site. Get a live link back.</h1>\n'
-        '<p class="ag-sub">Your agent writes the page, AgenTack puts it online, and you get the link.</p>\n'
+        f'<p class="ag-sub">{escape(DEFINITION)}</p>\n'
         f'<div class="hero-cta">\n{buttons}</div>\n'
         + fact
         + more
@@ -1361,6 +1425,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     body = (
         _ag_hero(facts)
         + _steps(people=True)
+        + _guides_section()
         # Everything from here to the hosting section is for developers, and the only part of
         # the people's home page that links to the agent pages (/agents/...).
         + f'<div class="dev-zone" {DEVELOPERS}>\n'
@@ -1368,8 +1433,9 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         '<div class="ag-example-copy">\n'
         '<p class="eyebrow">For developers</p>\n'
         '<h2 id="api-title">Let AI agents publish websites via API</h2>\n'
-        '<p class="hero-lead">AgenTack is a static site hosting API for AI agents: your agent sends HTML, CSS and images '
-        "as JSON in one HTTP request and gets a live URL back. No build step, no Git, no clicks.</p>\n"
+        '<p class="hero-lead">Developers and agents publish a static site with one HTTP request: send HTML, CSS and '
+        "images as JSON and get a live URL back. A static site hosting API for AI agents, with no build step, no Git "
+        "and no clicks.</p>\n"
         f'<p class="hero-actions">{actions}</p>\n'
         "</div>\n"
         + _terminal(api, sites)
@@ -1382,10 +1448,10 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         f'The <a href="{docs}">API reference</a> has every endpoint and limit.</p>\n'
         "</section>\n"
         '<section class="section" aria-labelledby="agents-title">\n'
-        '<h2 id="agents-title">Deploy HTML from ChatGPT, Claude and coding agents</h2>\n'
+        '<h2 id="agents-title">Deploy HTML from Claude, coding agents and scripts</h2>\n'
         "<p>Anything that can make an HTTPS request can publish: Claude Code, Cursor and other coding agents, "
-        "Claude or ChatGPT through a tool or a custom GPT Action, and plain scripts. Give the agent the "
-        "curl command above and an API key, and it can deploy the page it just wrote.</p>\n"
+        "chat apps with an HTTP tool, and plain scripts. Give the agent the curl command above and an API key, "
+        "and it can deploy the page it just wrote.</p>\n"
         "</section>\n"
         '<section class="section" aria-labelledby="mcp-title">\n'
         '<h2 id="mcp-title">MCP website publishing</h2>\n'
@@ -1394,8 +1460,9 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
             "with your API key as a Bearer header. The model gets one tool, <code>create_website</code>, and "
             "nothing to install. In Claude Code:</p>\n"
             f"<pre><code>{escape(mcp_add_command(facts.mcp_url))}</code></pre>\n"
-            f'<p>Other MCP apps: see <a href="{OTHER_CLIENTS}">how to connect them</a>. MCP clients can also '
-            "publish through the HTTP or fetch tool they already have.</p>\n"
+            f'<p>Other MCP apps: see <a href="{OTHER_CLIENTS}">how to connect them</a>. The '
+            f'<a href="{MCP_PAGE_PATH}">MCP server guide</a> has the tool and every client\'s setup. MCP clients '
+            "can also publish through the HTTP or fetch tool they already have.</p>\n"
             if facts.mcp_url
             else "<p>MCP clients publish through the HTTP or fetch tool they already have: it is the same "
             "single request, so there is nothing extra to install.</p>\n"
@@ -1412,7 +1479,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     )
     seo = Seo(
         HOME_TITLE,
-        HOME_DESCRIPTION,
+        home_description(facts),
         f"{facts.api}/",
         f"{facts.api}{OG_IMAGE_PATH}",
         json_ld=home_json_ld(facts),
@@ -1441,9 +1508,9 @@ def connect_page(
     example = "Make a one-page site for my running club and publish it with AgenTack."
     body = (
         '<section class="ag-app-hero">\n'
-        "<h1>Connect AgenTack to your agent</h1>\n"
-        '<p class="ag-sub">Add AgenTack once, then ask for a site. Your agent writes it, AgenTack '
-        "publishes it, and you get the link.</p>\n"
+        "<h1>Publish a website from Claude or another AI app</h1>\n"
+        '<p class="ag-sub">Add AgenTack to your AI app once, then ask for a site: your agent writes it, '
+        "AgenTack publishes it, and you get a live link to share.</p>\n"
         "</section>\n"
         '<section id="claude" class="card connect-card" aria-labelledby="claude-title">\n'
         f'<h2 id="claude-title" class="connect-app">{claude_img}Claude</h2>\n'
@@ -1472,8 +1539,12 @@ def connect_page(
         '<p class="hint">ChatGPT and other apps will get their own steps here once we have tested them.</p>\n'
         f'<p class="hint" {DEVELOPERS}>For developers: <a href="{DOCS_PATH}#mcp">API docs</a></p>\n'
         "</section>\n"
+        '<section class="connect-ideas" aria-labelledby="ideas-title">\n'
+        '<h2 id="ideas-title">What to ask for</h2>\n'
+        + _guide_links()
+        + "</section>\n"
         f'<p class="connect-dev" {DEVELOPERS}>For developers: Claude Code and other developer tools connect with an '
-        f'API key instead. See <a href="{DOCS_PATH}#mcp">MCP setup in the API docs</a>.</p>\n'
+        f'API key instead. See the <a href="{MCP_PAGE_PATH}">MCP server guide</a>.</p>\n'
     )
     seo = Seo(
         CONNECT_TITLE,
@@ -1489,20 +1560,20 @@ def connect_page(
 
 # --- About, Privacy, Terms and the footer -------------------------------------------------
 
-ABOUT_TITLE = "About AgenTack"
+ABOUT_TITLE = "About AgenTack: Web Hosting for Sites Your AI Agent Makes"
 ABOUT_DESCRIPTION = (
-    "What AgenTack is, why it exists and who runs it: your agent writes the page, AgenTack "
-    "puts it online, and you get the link."
+    "AgenTack puts the websites your AI agent makes online and gives you the link. Why it "
+    "exists, who runs it, and how sandboxing and privacy work."
 )
-PRIVACY_TITLE = "Privacy Policy · AgenTack"
+PRIVACY_TITLE = "AgenTack Privacy Policy: What We Collect and Why"
 PRIVACY_DESCRIPTION = (
-    "What AgenTack collects, why, who processes it for us, how long it is kept, and how to "
-    "ask for a copy or for deletion."
+    "What AgenTack collects, why, which services process it, how long it is kept, and how to "
+    "ask for a copy, a correction or deletion of your data."
 )
-TERMS_TITLE = "Terms of Service · AgenTack"
+TERMS_TITLE = "AgenTack Terms of Service: Accounts, Content and Limits"
 TERMS_DESCRIPTION = (
-    "The rules for using AgenTack: who may use it, your content, acceptable use, the free "
-    "plan's limits, and what we can and can't promise."
+    "The rules for using AgenTack in plain words: who may use it, your content, acceptable "
+    "use, the free plan's limits, and what we can and can't promise."
 )
 
 
@@ -1655,9 +1726,10 @@ def about_page(facts: ProductFacts) -> bytes:
         + _section(
             "what",
             "What AgenTack is",
-            "<p>AgenTack puts the websites your AI agent makes online. Ask Claude or another agent for a "
-            "site, and it sends the pages to AgenTack. Your site is live at once, at its own address, and "
-            "you get the link to share. You can also upload a folder of web pages yourself.</p>\n",
+            f"<p>{escape(definition(facts))}</p>\n"
+            "<p>Ask Claude or another agent for a site, and it sends the pages to AgenTack. Your site is live at "
+            "once, at its own address, and you get the link to share. You can also upload a folder of web pages "
+            "yourself.</p>\n",
         )
         + _section(
             "why",
@@ -1956,6 +2028,314 @@ def terms_page(facts: ProductFacts) -> bytes:
         + "</article>\n"
     )
     return _legal_page(facts, "Terms of Service", _seo(facts, TERMS_TITLE, TERMS_DESCRIPTION, TERMS_PATH), body)
+
+
+# --- Guides for people, and the MCP page for developers ----------------------------------
+
+PERSONAL_PATH = "/personal-website"
+CV_PATH = "/cv-portfolio"
+WAYS_PATH = "/publish-ai-website"
+MCP_PAGE_PATH = "/agents/mcp"
+# Every indexable people's guide, in the order the home page and /connect list them.
+GUIDE_PATHS = (PERSONAL_PATH, CV_PATH, WAYS_PATH)
+
+PERSONAL_TITLE = "Make a Personal Website With AI and Get a Live Link"
+PERSONAL_DESCRIPTION = (
+    "Ask Claude or another AI agent to write your personal website from what it knows about "
+    "you, then publish it with AgenTack and share the live link."
+)
+CV_TITLE = "Turn Your CV Into a Portfolio Website With an AI Agent"
+CV_DESCRIPTION = (
+    "Give your AI agent your CV and ask for a one-page portfolio site. AgenTack publishes it "
+    "and gives you a live link to put on applications and profiles."
+)
+WAYS_TITLE = "Ways to Put an AI-Made Website Online, Compared Fairly"
+WAYS_DESCRIPTION = (
+    "You have HTML from ChatGPT, Claude or another AI. Here are the common ways to put it "
+    "online, what each one needs from you, and when AgenTack fits."
+)
+MCP_PAGE_TITLE = "MCP Server for Publishing Websites: create_website Tool"
+MCP_PAGE_DESCRIPTION = (
+    "Add the AgenTack MCP server to Claude Code, Cursor or any MCP client. One tool, "
+    "create_website, publishes HTML and CSS and returns a live site URL."
+)
+
+# The guides as the home page and /connect list them: (path, link text, one line).
+_GUIDES = (
+    (PERSONAL_PATH, "Make a personal website with AI", "A page about you, written by your agent, with a link to share."),
+    (CV_PATH, "Turn your CV into a portfolio site", "Give your agent your CV and get a one-page portfolio online."),
+    (WAYS_PATH, "Ways to put an AI-made website online", "What each way needs from you, and when AgenTack fits."),
+)
+
+
+def _guide_links(skip: str = "") -> str:
+    items = "".join(
+        f'<li><a href="{path}">{escape(text)}</a> <span class="hint">{escape(line)}</span></li>\n'
+        for path, text, line in _GUIDES
+        if path != skip
+    )
+    return f'<ul class="guide-list">\n{items}</ul>\n'
+
+
+def _guides_section() -> str:
+    """The home page's links to the people's guides, under How it works."""
+    return (
+        '<section class="section guides" aria-labelledby="guides-title">\n'
+        '<h2 id="guides-title">Ideas to start with</h2>\n'
+        + _guide_links()
+        + f'<p class="hint"><a href="{ABOUT_PATH}">About AgenTack</a>: why it exists and who runs it.</p>\n'
+        "</section>\n"
+    )
+
+
+def _how_to_publish(facts: ProductFacts) -> str:
+    """The three steps, as they are on this server: through a connected AI app when there
+    is an MCP URL, else by uploading the files the agent wrote."""
+    if facts.mcp_url:
+        steps = (
+            f'Connect AgenTack to your AI app once: see the <a href="{CONNECT_PATH}#claude">steps for Claude</a> '
+            f'or for <a href="{OTHER_CLIENTS}">other apps</a>.',
+            "Ask for the site, and say to publish it with AgenTack.",
+            "Your agent replies with the live link. Share it with anyone.",
+        )
+    else:
+        steps = (
+            "Ask your agent for the site’s files: an <code>index.html</code> and anything it uses.",
+            f'Save them in one folder and upload it in the <a href="{LOGIN_PATH}">dashboard</a>.',
+            "You get the live link. Share it with anyone.",
+        )
+    return '<ol class="guide-steps">\n' + "".join(f"<li>{step}</li>\n" for step in steps) + "</ol>\n"
+
+
+def _free_words(facts: ProductFacts) -> str:
+    trial = facts.trial
+    if trial is None:
+        return "<p>There is no sign-up or checkout yet: to get an account, contact us.</p>\n"
+    sites = _plural(trial.limits.max_sites, "site")
+    return (
+        f"<p>{escape(_guest_fact(trial))}</p>\n"
+        f"<p>Free accounts hold up to {sites}, with no time limit.</p>\n"
+    )
+
+
+def _good_to_know(facts: ProductFacts) -> str:
+    items = [
+        "Your site is public: anyone with the link can see it. Leave out anything private, like your home "
+        "address or phone number.",
+        "Free sites don’t show up in search engines: they are marked noindex, so share the link yourself."
+        if facts.index_user_sites
+        else "Sites don’t show up in search engines: every site is marked noindex, so share the link yourself.",
+    ]
+    if facts.trial is not None:
+        items.append(
+            "Free sites are plain web pages: no JavaScript or forms. Ask your agent for HTML and CSS only, and "
+            "use an email link instead of a form."
+        )
+    items.append(
+        "To change it, replace its files in the dashboard (it keeps its address), or ask your agent for a new "
+        "version and delete the old one."
+    )
+    return _ul(items)
+
+
+def _prompt(text: str) -> str:
+    return f'<p class="prompt">“{escape(text)}”</p>\n'
+
+
+def _guide_page(facts: ProductFacts, path: str, title: str, description: str, h1: str, sub: str, inner: str) -> bytes:
+    body = _hero_block(h1, sub) + '<article class="legal guide">\n' + inner + "</article>\n"
+    return _legal_page(facts, h1, _seo(facts, title, description, path), body)
+
+
+def personal_page(facts: ProductFacts) -> bytes:
+    """/personal-website: a personal page (or an event page) from your agent, with a link."""
+    inner = (
+        _section("how", "How it works", _how_to_publish(facts))
+        + _section(
+            "ask",
+            "Ask for it like this",
+            _prompt("Make a personal website from what you know about me, and publish it with AgenTack.")
+            + _prompt(
+                "Make a one-page site about me: a short intro, what I do, and how to reach me by email. "
+                "Publish it with AgenTack."
+            )
+            + _prompt(
+                "Make a page for my birthday party with the date, the place and an email link to reply, and "
+                "publish it with AgenTack."
+            )
+            + "<p>Say “publish it with AgenTack”: without it, your app may keep the page to itself.</p>\n",
+        )
+        + _section("cost", "What it costs", _free_words(facts))
+        + _section("good-to-know", "Good to know", _good_to_know(facts))
+        + _section("more", "More ideas", _guide_links(skip=PERSONAL_PATH))
+    )
+    return _guide_page(
+        facts, PERSONAL_PATH, PERSONAL_TITLE, PERSONAL_DESCRIPTION,
+        "Make a personal website with AI",
+        "Ask your AI agent to write your personal website, and AgenTack publishes it and gives you a live link "
+        "to share. You don’t need to know HTML.",
+        inner,
+    )
+
+
+def cv_page(facts: ProductFacts) -> bytes:
+    """/cv-portfolio: a one-page portfolio from your CV."""
+    inner = (
+        _section("how", "How it works", _how_to_publish(facts))
+        + _section(
+            "ask",
+            "Ask for it like this",
+            "<p>Paste your CV into the chat, or attach it, then ask:</p>\n"
+            + _prompt(
+                "Here is my CV. Turn it into a one-page portfolio site with my experience, projects and skills, "
+                "and publish it with AgenTack."
+            )
+            + _prompt("Make it short and clean, with a section for each job and a link to email me.")
+        )
+        + _section(
+            "leave-out",
+            "What to leave out",
+            "<p>A portfolio is public, so keep only what you’d put on a business card:</p>\n"
+            + _ul(
+                (
+                    "no home address, phone number or date of birth",
+                    "no ID or passport numbers",
+                    "an email address you’re happy to share",
+                )
+            ),
+        )
+        + _section("cost", "What it costs", _free_words(facts))
+        + _section("good-to-know", "Good to know", _good_to_know(facts))
+        + _section("more", "More ideas", _guide_links(skip=CV_PATH))
+    )
+    return _guide_page(
+        facts, CV_PATH, CV_TITLE, CV_DESCRIPTION,
+        "Turn your CV into a portfolio website",
+        "Give your AI agent your CV and ask for a one-page portfolio. AgenTack publishes it and gives you a live "
+        "link to put on job applications and profiles.",
+        inner,
+    )
+
+
+def ways_page(facts: ProductFacts) -> bytes:
+    """/publish-ai-website: the ways to put an AI-made page online, by approach, not by
+    brand. No claims about other services that can't be checked here."""
+    agentack = (
+        f'<p>Connect AgenTack to your AI app once (<a href="{CONNECT_PATH}">how</a>), then ask for a site and '
+        "say to publish it with AgenTack. Your agent replies with the live link.</p>\n"
+        if facts.mcp_url
+        else f'<p>Ask your agent for the files, then upload the folder in the <a href="{LOGIN_PATH}">dashboard</a>.</p>\n'
+    )
+    not_fit = [
+        "You need your own domain name: not yet, every site gets an address on AgenTack.",
+        "You need a server or a database: AgenTack serves static pages only.",
+    ]
+    if not facts.index_user_sites:
+        not_fit.append("You want the site to show up in search engines: every site is marked noindex.")
+    else:
+        not_fit.append("You want a free site to show up in search engines: free sites are marked noindex.")
+    if facts.trial is not None:
+        not_fit.append("You need scripts or forms on a free site: free sites are plain HTML and CSS.")
+    inner = (
+        _section(
+            "computer",
+            "1. Open the file on your own computer",
+            "<p>Save the page as a file ending in <code>.html</code> and open it in your browser.</p>\n"
+            + _ul(("Needs: nothing.", "Gives: a page only you can see. There is no link to share.")),
+        )
+        + _section(
+            "chat-app",
+            "2. Share it from the chat app",
+            "<p>Some chat apps can share what they made as a link of their own. Check what yours offers.</p>\n"
+            + _ul((
+                "Needs: an app that has this.",
+                "Gives: a link to that app’s own page. How it looks and how long it stays are up to the app.",
+            )),
+        )
+        + _section(
+            "web-host",
+            "3. Upload it to a web host",
+            "<p>Many hosts take a folder of web pages, by upload or from a code repository.</p>\n"
+            + _ul((
+                "Needs: an account there, and sometimes a repository or build settings.",
+                "Gives: a real website, often with your own domain name.",
+            )),
+        )
+        + _section(
+            "agentack",
+            "4. Have your agent publish it with AgenTack",
+            agentack
+            + _ul((
+                "Needs: an AI app that can add a connector or MCP server, or a browser to upload the files.",
+                "Gives: a live link at its own address, without leaving the chat.",
+            )),
+        )
+        + _section("not-fit", "When AgenTack isn’t the right fit", _ul(not_fit))
+        + _section(
+            "chatgpt",
+            "What about ChatGPT?",
+            "<p>ChatGPT isn’t tested with AgenTack yet. You can still save the HTML it writes and upload the "
+            f'folder in the <a href="{LOGIN_PATH}">dashboard</a>.</p>\n',
+        )
+        + _section("cost", "What AgenTack costs", _free_words(facts))
+        + _section("more", "More ideas", _guide_links(skip=WAYS_PATH))
+    )
+    return _guide_page(
+        facts, WAYS_PATH, WAYS_TITLE, WAYS_DESCRIPTION,
+        "Ways to put an AI-made website online",
+        "If an AI wrote a web page for you, you can open it on your computer, share it from the chat app, "
+        "upload it to a web host, or have your agent publish it with AgenTack. Here is what each way needs.",
+        inner,
+    )
+
+
+def mcp_page(facts: ProductFacts) -> bytes:
+    """/agents/mcp (developers, the dark agent look): the hosted MCP server and its one
+    tool. Only with an MCP URL. No script."""
+    mcp = escape(facts.mcp_url)
+    limits = (
+        f"<li>Full accounts: up to {facts.max_sites_per_key} sites of up to {facts.max_files} files; one upload "
+        f"{_mib(facts.max_body_bytes)}, one file {_mib(facts.max_file_bytes)}.</li>\n"
+    )
+    if facts.trial is not None:
+        t = facts.trial.limits
+        limits += (
+            f"<li>Free accounts: {_plural(t.max_sites, 'site')}, {_plural(t.max_files, 'file')} and "
+            f"{trial_rules.size_words(t.max_site_bytes)} per site, plain HTML and CSS.</li>\n"
+        )
+    body = (
+        '<section class="hero hero-compact">\n<div class="hero-copy">\n'
+        '<p class="eyebrow">For developers and agents</p>\n'
+        "<h1>MCP server for publishing websites</h1>\n"
+        '<p class="hero-lead">The AgenTack MCP server gives any MCP client one tool, <code>create_website</code>, '
+        "that publishes HTML and CSS as a static site and returns its live URL.</p>\n"
+        "</div>\n</section>\n"
+        '<section class="section" aria-labelledby="url-title">\n'
+        '<h2 id="url-title">Server address</h2>\n'
+        f"<p><code>{mcp}</code> (Streamable HTTP).</p>\n"
+        "<p>Chat apps such as Claude sign in with an email link when you add the server. Developer tools send "
+        "an API key in the <code>Authorization</code> header instead; the server keeps no key of its own.</p>\n"
+        "</section>\n"
+        '<section class="section" aria-labelledby="tool-title">\n'
+        '<h2 id="tool-title">The tool: create_website</h2>\n'
+        "<p>It takes the site’s files and publishes them with the same limits and errors as "
+        f'<code>POST /v1/sites</code> (see the <a href="{DOCS_PATH}#reference">API reference</a>). The reply '
+        "carries the site’s live URL.</p>\n"
+        "</section>\n"
+        '<section class="section" aria-labelledby="clients-title">\n'
+        '<h2 id="clients-title">Add it to your client</h2>\n'
+        f'<p>Claude app: follow the <a href="{CONNECT_PATH}#claude">steps to connect Claude</a>. Claude Code:</p>\n'
+        f"<pre><code>{escape(mcp_add_command(facts.mcp_url))}</code></pre>\n"
+        f'<p>Cursor, Gemini CLI and others: the configs are in the <a href="{DOCS_PATH}#mcp">API docs</a>.</p>\n'
+        "</section>\n"
+        '<section class="section" aria-labelledby="mcp-limits-title">\n'
+        '<h2 id="mcp-limits-title">Limits</h2>\n'
+        f"<ul>\n{limits}</ul>\n"
+        "</section>\n"
+        + agree_line(facts.legal)
+    )
+    seo = _seo(facts, MCP_PAGE_TITLE, MCP_PAGE_DESCRIPTION, MCP_PAGE_PATH)
+    return render_page("MCP server", body, "link", seo=seo, footer=site_footer(facts.legal)).encode("utf-8")
 
 
 # --- The guest hop: sites.agentack.site/guest ---------------------------------------------

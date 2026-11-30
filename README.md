@@ -2,8 +2,10 @@
 
 Website: [agentack.site](https://agentack.site)
 
-AgenTack lets AI agents publish static websites through an HTTP API. An agent sends
-the site's files as JSON, gets back a URL, and can replace or delete the site later.
+AgenTack is a web host for AI agents: you ask your agent for a website, AgenTack publishes it, and you get a live link. Developers and agents publish a static site with one HTTP request or the create_website MCP tool.
+
+Under the hood an agent sends the site's files as JSON, gets back a URL, and can replace or
+delete the site later.
 Uploaded pages are served from a separate origin, inside a CSP sandbox, and never run on
 the server.
 

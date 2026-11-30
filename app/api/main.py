@@ -37,6 +37,10 @@ from app.ui.pages import (
     ProductFacts,
     TrialInfo,
     about_page,
+    cv_page,
+    mcp_page,
+    personal_page,
+    ways_page,
     ag_header,
     api_home,
     api_landing,
@@ -161,6 +165,11 @@ def create_app(
     app.state.about_page = about_page(facts)
     app.state.privacy_page = privacy_page(facts, data_facts(settings, analytics))
     app.state.terms_page = terms_page(facts)
+    # Guides for people, and the MCP server page for developers (only with an MCP URL).
+    app.state.personal_page = personal_page(facts)
+    app.state.cv_page = cv_page(facts)
+    app.state.ways_page = ways_page(facts)
+    app.state.mcp_page = mcp_page(facts) if settings.mcp_url else None
     # /connect (steps to add AgenTack to a chat app) exists only with a hosted MCP server.
     app.state.connect_page = (
         connect_page(facts, settings.trial_max_sites, settings.contact_email, analytics) if settings.mcp_url else None

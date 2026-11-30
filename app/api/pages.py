@@ -26,7 +26,18 @@ from app.ui import (
 from app.api.email_login import SESSION_COOKIE
 from app.founder import PHOTO_PATH_PREFIX
 from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
-from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, CONNECT_PATH, DASHBOARD_PATH, DOCS_PATH, LOGIN_PATH
+from app.ui.pages import (
+    AGENTS_DASHBOARD_PATH,
+    AGENTS_LOGIN_PATH,
+    CONNECT_PATH,
+    CV_PATH,
+    DASHBOARD_PATH,
+    DOCS_PATH,
+    LOGIN_PATH,
+    MCP_PAGE_PATH,
+    PERSONAL_PATH,
+    WAYS_PATH,
+)
 
 PAGE_CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -99,12 +110,25 @@ async def connect(request: Request) -> Response:
 def _public_page(path: str, attr: str) -> None:
     async def page(request: Request) -> Response:
         state = request.app.state
-        return static_response(request, getattr(state, attr), HTML, state.home_csp, PUBLIC_PAGE_CACHE)
+        body = getattr(state, attr)
+        if body is None:
+            raise HTTPException(404)
+        return static_response(request, body, HTML, state.home_csp, PUBLIC_PAGE_CACHE)
 
     router.add_api_route(path, page, methods=["GET", "HEAD"], include_in_schema=False)
 
 
-for _path, _attr in ((ABOUT_PATH, "about_page"), (PRIVACY_PATH, "privacy_page"), (TERMS_PATH, "terms_page")):
+# The people's guides and the developers' MCP page are public in the same way; the MCP page
+# exists only with an MCP URL (app.state.mcp_page is None: 404).
+for _path, _attr in (
+    (ABOUT_PATH, "about_page"),
+    (PRIVACY_PATH, "privacy_page"),
+    (TERMS_PATH, "terms_page"),
+    (PERSONAL_PATH, "personal_page"),
+    (CV_PATH, "cv_page"),
+    (WAYS_PATH, "ways_page"),
+    (MCP_PAGE_PATH, "mcp_page"),
+):
     _public_page(_path, _attr)
 
 

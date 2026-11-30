@@ -179,3 +179,37 @@ def test_connect_is_a_404_without_an_mcp_url(api):
 def test_docs_and_sitemap_link_to_connect(mcp_api):
     assert '<a href="/connect#claude">steps to connect Claude</a>' in mcp_api.get("/agents/docs").text
     assert f"<loc>{API}/connect</loc>" in mcp_api.get("/sitemap.xml").text
+
+
+# The Claude logo (app/ui/brand/clients/claude.svg, from Anthropic's press kit) ----------
+
+CLAUDE_IMG = '<img src="/clients/claude.svg" alt="" width="20" height="20">Add to Claude</a>'
+
+
+def test_the_claude_logo_is_served_as_a_safe_local_svg(api):
+    r = api.get("/clients/claude.svg")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+    body = r.text
+    assert body.startswith("<svg viewBox=") and 'width="' not in body.split(">", 1)[0]
+    lowered = body.lower()
+    assert "<script" not in lowered and 'href="http' not in lowered and "foreignobject" not in lowered
+    assert not re.search(r"\son[a-z]+\s*=", lowered) and "<image" not in lowered and "@font" not in lowered
+    assert len(r.content) < 4096
+
+
+def test_the_real_logo_shows_on_the_home_page_and_connect(mcp_api):
+    from app.ui import CLIENT_LOGOS
+
+    assert CLIENT_LOGOS == {"claude": "/clients/claude.svg"}
+    home = mcp_api.get("/").text
+    assert home.count(CLAUDE_IMG) == 1  # no free keys in this app: no popup
+    assert _home().count(CLAUDE_IMG) == 2  # free keys on: the section and the popup's second card
+    assert offsite_references(home) == []
+    connect = mcp_api.get("/connect").text
+    assert ('<h2 id="claude-title" class="connect-app"><img src="/clients/claude.svg" alt="" width="28" '
+            'height="28">Claude</h2>') in connect
+
+
+def test_connect_heading_has_no_logo_without_the_file():
+    page = connect_page(_facts(), 3, logos={}).decode()
+    assert '<h2 id="claude-title" class="connect-app">Claude</h2>' in page

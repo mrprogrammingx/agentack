@@ -164,6 +164,8 @@ function boot(options = {}) {
     env.$("signin").setAttribute("data-login-path", options.signinPaths[0]);
     env.$("signin").setAttribute("data-dashboard-path", options.signinPaths[1]);
   }
+  // options.sessionLogin: the people's page with email sign-in on.
+  if (options.sessionLogin) env.$("signin").setAttribute("data-session-login", "on");
   const historyCalls = [];
   context.location = address;
   context.history = {
@@ -742,6 +744,78 @@ async function keyFormFoldsAway() {
   );
 }
 
+// Email sign-in: the session is an HttpOnly cookie the page never sees.
+const PEOPLE = { pathname: "/login", signinPaths: ["/login", "/dashboard"], sessionLogin: true };
+const NO_SESSION = { status: 401, body: { error: { code: "unauthorized", message: "missing API key" } } };
+
+async function emailSession() {
+  const page = boot({ ...PEOPLE, replies: [{ status: 200, body: { sites: [SITES[0]] } }] });
+  await settle();
+  const first = page.calls[0];
+  check(
+    "email: a live session signs in by itself with one cookie list call and no key",
+    signedIn(page) && page.calls.length === 1 && first.url === "/v1/sites" &&
+      !("Authorization" in first.options.headers) && first.options.credentials === "same-origin",
+  );
+  check("email: signed in by session, the address is /dashboard and nothing is stored", page.address.pathname === "/dashboard" && page.sessionStorage.items.size === 0);
+  check("email: a session user doesn't see the trial Keep row", page.$("keep-row").hidden === true);
+  page.reply({ status: 204 });
+  await page.$("sign-out").fire("click");
+  await settle();
+  const out = page.calls[page.calls.length - 1];
+  check(
+    "email: signing out ends the session on the server",
+    out.url === "/auth/logout" && out.options.method === "POST" && out.options.credentials === "same-origin" &&
+      !signedIn(page) && page.address.pathname === "/login",
+  );
+
+  // No session: the sign-in shows, with no error.
+  const none = boot({ ...PEOPLE, replies: [NO_SESSION] });
+  await settle();
+  check(
+    "email: without a session the sign-in shows quietly",
+    !signedIn(none) && none.$("error").textContent === "" && none.$("status").textContent === "" && none.address.pathname === "/login",
+  );
+
+  // A key kept in the tab comes first: no cookie call.
+  const keyed = boot({ ...PEOPLE, sessionStorage: page.sessionStorage });
+  keyed.sessionStorage.setItem("agentack.dashboard.key", KEY);
+  const withKey = boot({ ...PEOPLE, sessionStorage: keyed.sessionStorage, replies: [{ status: 200, body: { sites: [] } }] });
+  await settle();
+  check("email: a key kept in the tab is used before any session", withKey.calls.length === 1 && carriesKey(withKey.calls[0], KEY));
+
+  // The agent page never looks for a session.
+  const agent = boot({ pathname: "/agents/login", signinPaths: ["/agents/login", "/agents/dashboard"] });
+  await settle();
+  check("email: the agent page sends nothing on load", agent.calls.length === 0);
+}
+
+async function emailLink() {
+  const page = boot({ ...PEOPLE, replies: [NO_SESSION] });
+  await settle();
+  await page.$("email-start").fire("click");
+  check("email: Continue with email shows the email field", page.$("email-form").hidden === false && page.$("email-start").hidden === true);
+  page.$("email").value = "not-an-email";
+  await page.$("email-form").fire("submit");
+  await settle();
+  check("email: a bad address is refused without a request", page.calls.length === 1 && page.$("error").textContent === "That doesn't look like an email address.");
+  page.$("email").value = " Me@Example.org ";
+  page.reply({ status: 202, body: { status: "sent" } });
+  await page.$("email-form").fire("submit");
+  await settle();
+  const sent = page.calls[page.calls.length - 1];
+  check(
+    "email: the address goes to POST /auth/email as JSON, with the browser's cookie",
+    sent.url === "/auth/email" && sent.options.method === "POST" && sent.options.credentials === "same-origin" &&
+      JSON.parse(sent.options.body).email === "Me@Example.org" && !("Authorization" in sent.options.headers),
+  );
+  check("email: then it says to check the inbox, in this browser", page.$("status").textContent === "Check your email. Open the link in this browser: it works once, for 15 minutes.");
+  page.reply({ status: 429, body: { error: { code: "rate_limited", message: "Too many sign-in emails. Please wait an hour and try again." } } });
+  await page.$("email-form").fire("submit");
+  await settle();
+  check("email: the server's limit message is shown", page.$("error").textContent === "Too many sign-in emails. Please wait an hour and try again." && page.$("email-submit").disabled === false);
+}
+
 // The agent dashboard: one page at two addresses, kept in step with the signed-in state.
 const AGENT_PATHS = ["/agents/login", "/agents/dashboard"];
 
@@ -1001,6 +1075,8 @@ const SCENARIOS = [
   ["plan line", planLine],
   ["trial countdown", trialCountdown],
   ["agents: addresses", agentAddresses],
+  ["email: session", emailSession],
+  ["email: link", emailLink],
   ["guest: key form", keyFormFoldsAway],
   ["trial: key in the fragment", trialKeyFromFragment],
   ["trial: bad fragment", trialBadFragment],
@@ -1022,14 +1098,24 @@ for (const [name, run] of SCENARIOS) {
   }
 }
 
-const REQUIRED = { cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" };
-const offending = allCalls.filter((call) => Object.entries(REQUIRED).some(([k, v]) => !call.options || call.options[k] !== v));
-check(
-  "[c] every request uses credentials omit, cache no-store, redirect error and referrerPolicy no-referrer",
-  allCalls.length > 0 && offending.length === 0,
-  offending.slice(0, 3).map((call) => ({ url: call.url, method: call.options && call.options.method, ...Object.fromEntries(Object.keys(REQUIRED).map((k) => [k, call.options && call.options[k]])) })),
+// A request with a key sends no cookie (credentials omit); one without a key is an email
+// sign-in request and may send this origin's cookie only (same-origin), never more.
+const REQUIRED = { cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" };
+const offending = allCalls.filter(
+  (call) =>
+    !call.options ||
+    Object.entries(REQUIRED).some(([k, v]) => call.options[k] !== v) ||
+    call.options.credentials !== (call.options.headers && call.options.headers.Authorization ? "omit" : "same-origin"),
 );
-check("every request goes to a relative /v1/ URL", allCalls.every((call) => call.url.startsWith("/v1/")));
+check(
+  "[c] every request uses cache no-store, redirect error, referrerPolicy no-referrer, and credentials omit with a key or same-origin without",
+  allCalls.length > 0 && offending.length === 0,
+  offending.slice(0, 3).map((call) => ({ url: call.url, method: call.options && call.options.method, credentials: call.options && call.options.credentials, auth: Boolean(call.options && call.options.headers && call.options.headers.Authorization) })),
+);
+check(
+  "every request goes to a relative /v1/ URL, or to /auth/email or /auth/logout",
+  allCalls.every((call) => call.url.startsWith("/v1/") || call.url === "/auth/email" || call.url === "/auth/logout"),
+);
 check("remember: localStorage is never read or written, on any page", localStorageTouches.length === 0, localStorageTouches.slice(0, 5));
 
 console.log(`${passed} of ${passed + failed} checks passed`);

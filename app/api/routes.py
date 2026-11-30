@@ -57,7 +57,13 @@ async def healthz() -> JSONResponse:
 @router.get("/account")
 async def account(request: Request, key_id: KeyId) -> JSONResponse:
     """The key's kind, limits and usage, and how to get past the limits."""
-    return JSONResponse(await run_in_threadpool(_service(request).account, key_id))
+    response = JSONResponse(await run_in_threadpool(_service(request).account, key_id))
+    # A session renewed by this request gets a fresh cookie (the dashboard calls this on
+    # every load), so an account in use stays signed in.
+    session = getattr(request.state, "session", None)
+    if session:
+        request.app.state.email_login.set_session_cookie(response, session)
+    return response
 
 
 @router.post("/sites")

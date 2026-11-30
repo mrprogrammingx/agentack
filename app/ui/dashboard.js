@@ -24,6 +24,9 @@
   const SKIPPED_SHOWN = 50;
 
   let apiKey = null;
+  // Signed in by email (the people's /login): the API takes the HttpOnly session cookie in
+  // place of a key, so there is no key in this page at all.
+  let sessionMode = false;
   let pendingPublish = null;
   let expiryTimer = null;
   let expiryTick = null;
@@ -35,6 +38,8 @@
   const signinSection = document.getElementById("signin");
   const LOGIN_PATH = (signinSection && signinSection.getAttribute("data-login-path")) || "";
   const DASHBOARD_PATH = (signinSection && signinSection.getAttribute("data-dashboard-path")) || "";
+  // The people's page with email sign-in on: look for a session on load.
+  const SESSION_LOGIN = Boolean(signinSection && signinSection.getAttribute("data-session-login") === "on");
 
   function showPath(path) {
     if (!path) {
@@ -69,6 +74,10 @@
     keepRow: document.getElementById("keep-row"),
     keepSites: document.getElementById("keep-sites"),
     keyDetails: document.getElementById("key-signin"),
+    emailStart: document.getElementById("email-start"),
+    emailForm: document.getElementById("email-form"),
+    emailInput: document.getElementById("email"),
+    emailSubmit: document.getElementById("email-submit"),
     plan: document.getElementById("plan"),
     expiry: document.getElementById("expiry"),
   };
@@ -88,14 +97,24 @@
     fail("");
   }
 
-  // Requests. Every call passes a literal /v1/ path straight to fetch.
+  // Requests. Every call passes a literal /v1/ or /auth/ path straight to fetch. With a key,
+  // the key goes in the header and no cookie is sent; signed in by email, the session
+  // cookie goes instead (same-origin only).
+
+  function signedIn() {
+    return apiKey !== null || sessionMode;
+  }
 
   function requestOptions(method) {
+    const headers = { Accept: "application/json" };
+    if (apiKey !== null) {
+      headers.Authorization = "Bearer " + apiKey;
+    }
     return {
       method: method,
-      headers: { Authorization: "Bearer " + apiKey, Accept: "application/json" },
+      headers: headers,
       cache: "no-store",
-      credentials: "omit",
+      credentials: apiKey !== null ? "omit" : "same-origin",
       redirect: "error",
       referrerPolicy: "no-referrer",
     };
@@ -176,6 +195,7 @@
 
   function showSignedOut(errorText) {
     apiKey = null;
+    sessionMode = false;
     forgetKey();
     resetPublish();
     els.list.replaceChildren();
@@ -240,7 +260,7 @@
       }
       showPath(DASHBOARD_PATH);
       els.heading.focus();
-    } else if (apiKey !== null) {
+    } else if (signedIn()) {
       // Not verified (network or server error): don't keep it.
       apiKey = null;
       els.input.focus();
@@ -250,7 +270,7 @@
   // Listing
 
   async function loadSites() {
-    if (apiKey === null) {
+    if (!signedIn()) {
       return false;
     }
     clearMessages();
@@ -259,7 +279,8 @@
     const result = await settle(fetch("/v1/sites", requestOptions("GET")));
     els.list.removeAttribute("aria-busy");
     if (result.status === 401) {
-      showSignedOut(authFailure(result));
+      // A session that ended (signed out elsewhere, or 30 days unused) just shows the sign-in.
+      showSignedOut(sessionMode ? "" : authFailure(result));
       return false;
     }
     if (result.status === 0) {
@@ -577,7 +598,7 @@
     }
     if (result.status === 404) {
       await loadSites();
-      if (apiKey !== null) {
+      if (signedIn()) {
         say(slug + " was already gone.");
         els.heading.focus();
       }
@@ -761,7 +782,7 @@
   }
 
   async function publish() {
-    if (pendingPublish === null || apiKey === null) {
+    if (pendingPublish === null || !signedIn()) {
       return;
     }
     const body = pendingPublish;
@@ -781,7 +802,7 @@
     }
     resetPublish();
     await loadSites();
-    if (apiKey !== null) {
+    if (signedIn()) {
       showPublished(result.body.url);
       say("Published " + String(result.body.slug) + ".");
     }
@@ -821,7 +842,7 @@
     );
     if (result.status === 200 && result.body) {
       await loadSites();
-      if (apiKey !== null) {
+      if (signedIn()) {
         say("Updated " + slug + " to version " + String(result.body.version) + ".");
         els.heading.focus();
       }
@@ -833,7 +854,7 @@
     }
     if (result.status === 404) {
       await loadSites();
-      if (apiKey !== null) {
+      if (signedIn()) {
         say(slug + " was already gone.");
         els.heading.focus();
       }
@@ -892,6 +913,10 @@
     }
     const remembered = storedKey();
     if (remembered === null) {
+      if (SESSION_LOGIN) {
+        useSession();
+        return;
+      }
       showPath(LOGIN_PATH);
       return;
     }
@@ -902,6 +927,85 @@
     }
     els.remember.checked = true;
     useKey(remembered);
+  }
+
+  // Email sign-in. The session lives in an HttpOnly cookie this page can't read, so the only
+  // way to know is to ask: one list call with the cookie. 401 means signed out, quietly.
+  async function useSession() {
+    sessionMode = true;
+    const loaded = await loadSites();
+    if (!loaded) {
+      if (sessionMode) {
+        // Network or server error: stay on the sign-in, with the message loadSites showed.
+        sessionMode = false;
+        els.signin.hidden = false;
+        els.sites.hidden = true;
+      }
+      showPath(LOGIN_PATH);
+      return;
+    }
+    els.signin.hidden = true;
+    els.sites.hidden = false;
+    if (els.keepRow) {
+      els.keepRow.hidden = true;
+    }
+    showPath(DASHBOARD_PATH);
+    els.heading.focus();
+  }
+
+  function showEmailForm() {
+    els.emailStart.hidden = true;
+    els.emailForm.hidden = false;
+    els.emailInput.focus();
+  }
+
+  async function sendEmailLink(event) {
+    event.preventDefault();
+    const email = els.emailInput.value.trim();
+    clearMessages();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s.]+$/.test(email) || email.length > 254) {
+      fail("That doesn't look like an email address.");
+      els.emailInput.focus();
+      return;
+    }
+    els.emailSubmit.disabled = true;
+    say("Sending your sign-in link…");
+    const result = await settle(
+      fetch("/auth/email", {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email }),
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+      }),
+    );
+    els.emailSubmit.disabled = false;
+    if (result.status === 202) {
+      say("Check your email. Open the link in this browser: it works once, for 15 minutes.");
+      return;
+    }
+    say("");
+    fail(result.status === 0 ? UNREACHABLE : serverMessage(result, "We couldn't send the email (HTTP " + result.status + ")."));
+  }
+
+  async function signOut() {
+    if (sessionMode) {
+      // Ends the session on the server; the page signs out whatever the answer.
+      await settle(
+        fetch("/auth/logout", {
+          method: "POST",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+          credentials: "same-origin",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+        }),
+      );
+    }
+    showSignedOut("");
+    say("Signed out.");
   }
 
   // "Keep my sites": the sites home page's keep card, with the key in the URL fragment
@@ -927,9 +1031,10 @@
   els.refresh.addEventListener("click", function () {
     loadSites();
   });
-  els.signOut.addEventListener("click", function () {
-    showSignedOut("");
-    say("Signed out.");
-  });
+  els.signOut.addEventListener("click", signOut);
+  if (els.emailStart && els.emailForm && els.emailInput && els.emailSubmit) {
+    els.emailStart.addEventListener("click", showEmailForm);
+    els.emailForm.addEventListener("submit", sendEmailLink);
+  }
   restore();
 })();

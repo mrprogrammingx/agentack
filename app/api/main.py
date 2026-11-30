@@ -8,10 +8,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
-from app.api import admin, pages, trial
+from app.api import admin, email_login, pages, trial
 from app import trial_rules
 from app.applog import show_app_logs
 from app.api.errors import install_error_handlers
+from app.api.mail import Mailer
 from app.api.routes import MAX_BODY_BYTES, router
 from app.api.service import (
     MAX_FILE_BYTES,
@@ -29,7 +30,7 @@ from app.storage import mime
 from app.storage.layout import Layout
 from app.ui import Analytics
 from app.ui import seo
-from app.ui.pages import ProductFacts, TrialInfo, ag_header, api_home, api_landing, dashboard_page
+from app.ui.pages import AGENTACK_FAVICON_LINKS, ProductFacts, TrialInfo, ag_header, api_home, api_landing, dashboard_page
 
 
 def create_app(
@@ -37,9 +38,12 @@ def create_app(
     *,
     clock: Clock = system_clock,
     turnstile: Verifier | None = None,
+    mailer: Mailer | None = None,
 ) -> FastAPI:
-    """clock and turnstile are for tests: a fake clock, and a verifier that never calls
-    Cloudflare. Trial keys are on only when TURNSTILE_SECRET_KEY is set."""
+    """clock, turnstile and mailer are for tests: a fake clock, a verifier that never calls
+    Cloudflare, and a mailer that never sends. Trial keys are on only when
+    TURNSTILE_SECRET_KEY is set; email sign-in only with a mailer (Resend settings, or a
+    localhost API URL) and IP_HASH_SALT."""
     settings = settings or get_settings()
     show_app_logs()
     limits = trial_rules.limits_from(settings)
@@ -64,6 +68,12 @@ def create_app(
     )
     app.state.service = service
     app.state.trial_keys = trial_keys
+    mailer = mailer or email_login.make_mailer(settings)
+    app.state.email_login = (
+        email_login.EmailLogin(service, settings, mailer)
+        if mailer is not None and len(settings.ip_hash_salt) >= trial.MIN_SALT_LENGTH
+        else None
+    )
     # /admin exists only when ADMIN_PASSWORD is set (and long enough).
     app.state.admin = (
         admin.AdminAuth(
@@ -123,11 +133,16 @@ def create_app(
         trial_minutes=settings.trial_key_ttl_minutes,
         trial_max_sites=settings.trial_max_sites,
         header_html=ag_header(facts),
+        email_login=app.state.email_login is not None,
     )
+    # The email sign-in pages (/auth/verify) use the same light header.
+    app.state.ag_header_html = ag_header(facts)
+    app.state.agentack_favicon_links = AGENTACK_FAVICON_LINKS
     app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, settings.keep_enabled, analytics, agents=True)
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)
+    app.include_router(email_login.router)
     app.include_router(pages.router)
     app.include_router(admin.router)
     return app

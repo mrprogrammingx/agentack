@@ -623,19 +623,40 @@ LOGIN_PATH = "/login"
 DASHBOARD_PATH = "/dashboard"
 
 
-def _human_signin(guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool) -> str:
+_EMAIL_SIGNIN = (
+    '<button type="button" class="secondary email-button" id="email-start">Continue with email</button>\n'
+    '<form id="email-form" class="email-form" data-clarity-mask="True" hidden novalidate>\n'
+    '<label for="email">Your email</label>\n'
+    '<input id="email" data-clarity-mask="True" type="email" autocomplete="email" maxlength="254" required '
+    'aria-describedby="email-note">\n'
+    '<button type="submit" id="email-submit">Email me a sign-in link</button>\n'
+    '<p class="hint" id="email-note">No password: we email you a link that works once, for 15 minutes, '
+    "in this browser.</p>\n"
+    "</form>\n"
+)
+_EMAIL_SOON = (
+    '<button type="button" class="secondary email-button" disabled aria-disabled="true">'
+    'Continue with email <span class="soon-pill">Coming soon</span></button>\n'
+)
+
+
+def _human_signin(
+    guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool, email_login: bool = False
+) -> str:
     """The sign-in for people (/login): "Try as a guest" first (with free keys on), then
-    email (not live yet), and the API key form folded away. Without free keys the key form
-    is open."""
+    "Continue with email" (live with email_login, else shown as coming soon), and the API
+    key form folded away. Without free keys the key form is open. data-session-login tells
+    dashboard.js to look for an email sign-in session on load."""
     guest = _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled) if guest_url else ""
     return (
         f'<section id="signin" aria-labelledby="signin-title" data-login-path="{LOGIN_PATH}" '
-        f'data-dashboard-path="{DASHBOARD_PATH}">\n'
+        f'data-dashboard-path="{DASHBOARD_PATH}"'
+        + (' data-session-login="on"' if email_login else "")
+        + ">\n"
         '<div class="card signin-card">\n'
         '<h2 id="signin-title">Welcome to AgenTack</h2>\n'
         + guest
-        + '<button type="button" class="secondary email-button" disabled aria-disabled="true">'
-        'Continue with email <span class="soon-pill">Coming soon</span></button>\n'
+        + (_EMAIL_SIGNIN if email_login else _EMAIL_SOON)
         + ('<details id="key-signin">\n' if guest_url else '<details id="key-signin" open>\n')
         + "<summary>Have an API key? Sign in with it</summary>\n"
         '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
@@ -658,6 +679,7 @@ def dashboard_page(
     trial_minutes: int = 60,
     trial_max_sites: int = 3,
     header_html: str | None = None,
+    email_login: bool = False,
 ) -> bytes:
     """The dashboard shell. All behaviour is in /dashboard.js; nothing inline. agents=True is
     the agent dashboard (/agents/login and /agents/dashboard): API key sign-in only. Otherwise
@@ -667,7 +689,7 @@ def dashboard_page(
     signin = (
         _agents_signin()
         if agents
-        else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled)
+        else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled, email_login)
     )
     hero = (
         '<section class="hero hero-compact">\n'

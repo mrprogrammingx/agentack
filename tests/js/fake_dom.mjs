@@ -166,6 +166,10 @@ class FakeStorage {
 const PAGE = [
   ["signin", "section"],
   ["key-signin", "details", {}, { open: false }],
+  ["email-start", "button"],
+  ["email-form", "form", {}, { hidden: true }],
+  ["email", "input", { type: "email" }],
+  ["email-submit", "button"],
   ["signin-form", "form"],
   ["api-key", "input", { type: "password" }],
   ["remember", "input", { type: "checkbox" }, { checked: true }],

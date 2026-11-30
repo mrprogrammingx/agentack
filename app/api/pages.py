@@ -24,6 +24,7 @@ from app.ui import (
     analytics_sources,
 )
 from app.api.email_login import SESSION_COOKIE
+from app.founder import PHOTO_PATH_PREFIX
 from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
 from app.ui.pages import AGENTS_DASHBOARD_PATH, AGENTS_LOGIN_PATH, CONNECT_PATH, DASHBOARD_PATH, DOCS_PATH, LOGIN_PATH
 
@@ -105,6 +106,26 @@ def _public_page(path: str, attr: str) -> None:
 
 for _path, _attr in ((ABOUT_PATH, "about_page"), (PRIVACY_PATH, "privacy_page"), (TERMS_PATH, "terms_page")):
     _public_page(_path, _attr)
+
+
+# The founder's photo on /about, read once at startup and served from memory. Its URL
+# carries ?v=<hash of the bytes>, so it can be cached for a year: a new photo gets a new URL.
+# A 404 when there is no photo, or for the other two extensions.
+PHOTO_CACHE = "public, max-age=31536000, immutable"
+
+
+def _founder_photo_route(ext: str) -> None:
+    async def founder_photo(request: Request) -> Response:
+        photo = request.app.state.founder_photo
+        if photo is None or photo.ext != ext:
+            raise HTTPException(404)
+        return static_response(request, photo.body, photo.media_type, cache=PHOTO_CACHE)
+
+    router.add_api_route(f"{PHOTO_PATH_PREFIX}.{ext}", founder_photo, methods=["GET", "HEAD"], include_in_schema=False)
+
+
+for _ext in ("jpg", "png", "webp"):
+    _founder_photo_route(_ext)
 
 
 # Old addresses, already shared and indexed: a permanent redirect to where they moved. The

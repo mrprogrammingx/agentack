@@ -55,6 +55,13 @@ services:
       AGENTACK_OPERATOR_NAME: ${AGENTACK_OPERATOR_NAME:-}
       AGENTACK_OPERATOR_COUNTRY: ${AGENTACK_OPERATOR_COUNTRY:-}
       AGENTACK_OPERATOR_ADDRESS: ${AGENTACK_OPERATOR_ADDRESS:-}
+      # "Meet the founder" on /about (README "About, Privacy and Terms"). All optional; no name:
+      # no section. The photo is a path in the data volume, e.g. /data/about/founder.jpg.
+      AGENTACK_FOUNDER_NAME: ${AGENTACK_FOUNDER_NAME:-}
+      AGENTACK_FOUNDER_ROLE: ${AGENTACK_FOUNDER_ROLE:-}
+      AGENTACK_FOUNDER_BIO: ${AGENTACK_FOUNDER_BIO:-}
+      AGENTACK_FOUNDER_LINKS: ${AGENTACK_FOUNDER_LINKS:-}
+      AGENTACK_FOUNDER_PHOTO: ${AGENTACK_FOUNDER_PHOTO:-}
       # The header the proxy puts the visitor's IP in (CF-Connecting-IP behind Cloudflare).
       AGENTACK_CLIENT_IP_HEADER: ${AGENTACK_CLIENT_IP_HEADER:-}
       # The read-only /admin stats page (a secret: only in .env, only the API). Empty: no /admin.

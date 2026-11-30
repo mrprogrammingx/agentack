@@ -9,9 +9,10 @@ from collections.abc import Iterable
 from datetime import date
 from html import escape
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app import trial_rules
+from app.founder import PHOTO_SIZE, Founder, site_label
 from app.legal import ABOUT_PATH, LEGAL_VERSION, NO_LEGAL, PRIVACY_PATH, TERMS_PATH, Legal
 from app.trial_rules import TrialLimits
 from app.ui import CLIENT_LOGOS, NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
@@ -912,6 +913,8 @@ class ProductFacts:
     github_url: str = ""
     # Who runs AgenTack (the About, Privacy and Terms pages, the footer).
     legal: Legal = NO_LEGAL
+    # "Meet the founder" on /about and the Organization's founder (AGENTACK_FOUNDER_*).
+    founder: Founder | None = None
 
     @property
     def api(self) -> str:
@@ -1008,11 +1011,47 @@ def _org(api: str) -> dict:
     return {"@type": "Organization", "@id": f"{api}/#organization", "name": "AgenTack", "url": f"{api}/"}
 
 
+def founder_json_ld(api: str, founder: Founder) -> dict:
+    """The founder as a schema.org Person, from the settings only: no invented claims."""
+    person: dict = {"@type": "Person", "@id": f"{api}{ABOUT_PATH}#founder", "name": founder.name}
+    if founder.role:
+        person["jobTitle"] = founder.role
+    if founder.photo is not None:
+        person["image"] = f"{api}{founder.photo.url}"
+    if founder.links:
+        person["sameAs"] = list(founder.links)
+    person["url"] = f"{api}{ABOUT_PATH}#founder"
+    return person
+
+
+def _org_full(facts: ProductFacts) -> dict:
+    """The Organization with its logo, and its founder when the settings name one."""
+    api = facts.api
+    org = {**_org(api), "logo": f"{api}/apple-touch-icon.png"}
+    if facts.founder is not None:
+        org["founder"] = founder_json_ld(api, facts.founder)
+    return org
+
+
+def about_json_ld(facts: ProductFacts) -> dict:
+    """/about: the AboutPage about the Organization (with its founder when set)."""
+    api = facts.api
+    org = _org_full(facts)
+    return {
+        "@context": "https://schema.org",
+        "@graph": [
+            org,
+            {"@type": "AboutPage", "@id": f"{api}{ABOUT_PATH}#webpage", "url": f"{api}{ABOUT_PATH}",
+             "name": ABOUT_TITLE, "about": {"@id": org["@id"]}, "isPartOf": {"@id": f"{api}/#website"}},
+        ],
+    }
+
+
 def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
     """WebSite + Organization, SoftwareApplication (with the free-trial offer when trial
     keys are on) and FAQPage for the visible FAQ."""
     api = facts.api
-    org = {**_org(api), "logo": f"{api}/apple-touch-icon.png"}
+    org = _org_full(facts)
     app_ld: dict = {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
@@ -1569,13 +1608,47 @@ def _ul(items: Iterable[str]) -> str:
     return "<ul>\n" + "".join(f"<li>{item}</li>\n" for item in items) + "</ul>\n"
 
 
+def _founder_section(founder: Founder, legal: Legal) -> str:
+    """"Meet the founder": photo (when there is one), name, role, bio, links and a personal
+    contact line. Everything is escaped; the photo's size is fixed, so nothing shifts."""
+    photo = ""
+    if founder.photo is not None:
+        photo = (
+            f'<img class="founder-photo" src="{escape(founder.photo.url)}" width="{PHOTO_SIZE}" '
+            f'height="{PHOTO_SIZE}" alt="{escape(founder.alt)}" loading="lazy" decoding="async">\n'
+        )
+    text = f'<p class="founder-name">{escape(founder.name)}</p>\n'
+    if founder.role:
+        text += f'<p class="founder-role">{escape(founder.role)}</p>\n'
+    text += "".join(f"<p>{escape(paragraph)}</p>\n" for paragraph in founder.bio)
+    if founder.links:
+        text += (
+            '<ul class="founder-links">\n'
+            + "".join(
+                f'<li><a href="{escape(link)}" rel="me noopener" target="_blank">{escape(site_label(link))}</a></li>\n'
+                for link in founder.links
+            )
+            + "</ul>\n"
+        )
+    if legal.contact_email:
+        text += f'<p class="founder-contact">Questions or ideas? Email me at {_mailto(legal.contact_email)}.</p>\n'
+    if legal.operator_name or legal.operator_country:
+        text += f'<p class="hint">{_runner(legal)}.</p>\n'
+    inner = f'<div class="founder">\n{photo}<div class="founder-text">\n{text}</div>\n</div>\n'
+    return _section("founder", "Meet the founder", inner)
+
+
 def about_page(facts: ProductFacts) -> bytes:
     """/about: what AgenTack is, why, who runs it and how it works. Facts only: no numbers,
     customers or quotes that the code can't back. No script."""
-    legal = facts.legal
-    who = f"<p>{_runner(legal)}.</p>\n"
-    if legal.contact_email:
-        who += f"<p>Questions, ideas or problems? Email {_mailto(legal.contact_email)}.</p>\n"
+    legal, founder = facts.legal, facts.founder
+    if founder is None:
+        who = f"<p>{_runner(legal)}.</p>\n"
+        if legal.contact_email:
+            who += f"<p>Questions, ideas or problems? Email {_mailto(legal.contact_email)}.</p>\n"
+        who_section = _section("who", "Who runs it", who)
+    else:
+        who_section = _founder_section(founder, legal)
     body = (
         _hero_block("About AgenTack", "Your agent writes the page, AgenTack puts it online, and you get the link.")
         + '<article class="legal">\n'
@@ -1593,7 +1666,7 @@ def about_page(facts: ProductFacts) -> bytes:
             "build steps and settings. AgenTack makes that last step as simple as asking, so anyone with an "
             "agent can share what it made.</p>\n",
         )
-        + _section("who", "Who runs it", who)
+        + who_section
         + _section(
             "how",
             "How AgenTack works",
@@ -1611,7 +1684,17 @@ def about_page(facts: ProductFacts) -> bytes:
         f'<a href="{TERMS_PATH}">Terms of Service</a>.</p>\n'
         + "</article>\n"
     )
-    return _legal_page(facts, "About", _seo(facts, ABOUT_TITLE, ABOUT_DESCRIPTION, ABOUT_PATH), body)
+    description = ABOUT_DESCRIPTION
+    if founder is not None and len(founder.name) <= 40:
+        description = (
+            f"What AgenTack is, why it exists and who runs it: meet its founder, {founder.name}. Your agent "
+            "writes the page, AgenTack puts it online."
+        )
+    seo = _seo(facts, ABOUT_TITLE, description, ABOUT_PATH)
+    if founder is not None:
+        # Only with a founder: without one, /about stays exactly as it was.
+        seo = replace(seo, json_ld=(about_json_ld(facts),))
+    return _legal_page(facts, "About", seo, body)
 
 
 def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:

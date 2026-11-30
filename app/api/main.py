@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
 from app.api import admin, email_login, pages, purge, trial
-from app import trial_rules
+from app import founder, trial_rules
 from app.applog import show_app_logs
 from app.api.errors import install_error_handlers
 from app.api.mail import Mailer
@@ -152,7 +152,10 @@ def create_app(
         mcp_url=settings.mcp_url,
         github_url=settings.github_url,
         legal=legal,
+        founder=founder.from_settings(settings),
     )
+    # The founder's photo, read once above; served from memory at /about/founder.<ext>.
+    app.state.founder_photo = facts.founder.photo if facts.founder is not None else None
     app.state.home_page = api_home(facts, analytics)
     # About, Privacy and Terms: no script, no analytics; the Privacy numbers come from the code.
     app.state.about_page = about_page(facts)

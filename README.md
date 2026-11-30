@@ -277,6 +277,27 @@ dashboard then shows "Signed in as a guest" with the countdown. The API origin, 
 live, still never loads Turnstile or any other third-party script. If the bot check
 fails, the visitor stays on the sites home page with the error and the normal button.
 
+**Email sign-in.** On `/login`, "Continue with email" sends a magic link (no password)
+through Resend, from `AGENTACK_MAIL_FROM`, with `AGENTACK_RESEND_API_KEY`. Both empty: the
+button shows as coming soon, except on a localhost API URL, where the link is printed to
+the log for local testing. It also needs `IP_HASH_SALT`.
+
+- `POST /auth/email {"email"}` always answers 202, whether or not the address has an
+  account. The link (`/auth/verify?token=…`) works once, for 15 minutes, and only in the
+  browser that asked for it (an HttpOnly cookie). At most 3 links per address and 10 per
+  visitor IP per hour, counted by salted hash.
+- Opening the link only shows a "Sign in" button, because mail scanners open links. The
+  button uses the link up, starts a session and goes to `/dashboard`.
+- The account is the email's one key. A new email gets a kept key whose plaintext is
+  thrown away: a browser never needs it. **A sign-in never rotates a key**, so the key
+  agentack-mcp holds for the same email keeps working, and both see the same sites.
+- The session is an HttpOnly, `SameSite=Strict` cookie of 32 random bytes, stored only as
+  a hash, for 30 days, renewed (at most daily) whenever it is used. It belongs to the
+  email, so it follows the account when agentack-mcp rotates the key. The `/v1` routes
+  accept it in place of an API key (a Bearer key always wins); anything but GET and HEAD
+  must also come from this origin (`Sec-Fetch-Site` or `Origin`). `POST /auth/logout` ends it.
+- No email address or link is ever logged. `/agents/login` has no email sign-in: API keys only.
+
 ## API reference
 
 Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
@@ -421,12 +442,15 @@ the threat that matters is XSS, so:
   untick the box. Unticked (for a shared computer), the key is gone on reload. Any script running on the API origin could read it
   there, so the protection is the next two points: a strict CSP and no HTML-injection sinks.
   If the browser refuses storage, the box simply has no effect;
+- signed in by email (the people's `/login`), there is no key in the page at all: the
+  session is an HttpOnly cookie no script can read, sent only to this origin
+  (`credentials: "same-origin"`), never with a key;
 - the page ships no inline script, inline style or inline event handler, under a strict
   CSP (`default-src 'none'; script-src 'self'; …; frame-ancestors 'none'`), with
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`;
 - the script builds the page with `createElement`/`textContent` (never HTML strings),
-  calls only relative `/v1/` URLs, and uses no cookies; the dashboard is same-origin
-  only, with no CORS;
+  calls only relative `/v1/` URLs (and `/auth/email`, `/auth/logout` for email sign-in),
+  and sends no cookie with a key; the dashboard is same-origin only, with no CORS;
 - tests read the served script and fail if it ever contains `innerHTML`, `eval`,
   `localStorage`, `indexedDB`, `document.cookie` or absolute URLs.
 
@@ -569,7 +593,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 136 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 148 checks of
 sign-in, listing, copy, delete, publish, update, the in-tab key memory (on by default) and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:

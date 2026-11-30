@@ -97,6 +97,8 @@ TRIAL_ENV = {
     "ADMIN_PASSWORD": ({"api"}, ""),
     "AGENTACK_INTERNAL_SECRET": ({"api"}, ""),
     "AGENTACK_INTERNAL_PORT": ({"api"}, "8002"),
+    "AGENTACK_RESEND_API_KEY": ({"api"}, ""),
+    "AGENTACK_MAIL_FROM": ({"api"}, ""),
 }
 
 

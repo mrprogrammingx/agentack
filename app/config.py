@@ -77,6 +77,13 @@ class Settings:
     # app does not start. A secret: only in .env, only the API (try: openssl rand -hex 32).
     internal_secret: str = ""
     internal_port: int = 8002
+    # Email sign-in for people (/login): the magic link goes out through Resend. Both empty:
+    # email sign-in is off ("Continue with email" shows as coming soon), except on a
+    # localhost API URL, where the link is printed to the log for local testing. It also
+    # needs IP_HASH_SALT (the hourly limits count salted IP hashes). The key is a secret:
+    # only in .env, only the API.
+    resend_api_key: str = ""
+    mail_from: str = ""
 
 
 def _env(name: str, default: str) -> str:
@@ -161,6 +168,8 @@ def load_settings() -> Settings:
         github_url=_env_url("AGENTACK_GITHUB_URL"),
         internal_secret=_env("AGENTACK_INTERNAL_SECRET", "").strip(),
         internal_port=_env_int("AGENTACK_INTERNAL_PORT", 8002),
+        resend_api_key=_env("AGENTACK_RESEND_API_KEY", "").strip(),
+        mail_from=_env("AGENTACK_MAIL_FROM", "").strip(),
     )
 
 

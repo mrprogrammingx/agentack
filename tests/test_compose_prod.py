@@ -218,6 +218,8 @@ def test_prod_env_example_has_placeholders_only():
         "AGENTACK_MCP_URL",
         "AGENTACK_INTERNAL_SECRET",
         "AGENTACK_INTERNAL_PORT",
+        "AGENTACK_RESEND_API_KEY",
+        "AGENTACK_MAIL_FROM",
     ]
     # Trial keys are optional: their secrets are left empty here, never filled in.
     assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == env["ADMIN_PASSWORD"] == ""
@@ -227,6 +229,7 @@ def test_prod_env_example_has_placeholders_only():
     assert env["AGENTACK_MCP_URL"] == ""  # optional; the real hostname is set only on the server
     # A secret, generated on the server; never filled in here.
     assert env["AGENTACK_INTERNAL_SECRET"] == "" and env["AGENTACK_INTERNAL_PORT"] == "8002"
+    assert env["AGENTACK_RESEND_API_KEY"] == env["AGENTACK_MAIL_FROM"] == ""
     assert env["COMPOSE_FILE"] == "docker-compose.yml:deploy/docker-compose.prod.yml"
     for path in env["COMPOSE_FILE"].split(":"):
         assert (ROOT / path).is_file(), path

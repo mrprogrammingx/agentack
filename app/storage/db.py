@@ -67,6 +67,29 @@ CREATE TABLE IF NOT EXISTS trial_rejections (
     reason  TEXT PRIMARY KEY,
     count   INTEGER NOT NULL
 );
+-- Email sign-in for people (app/api/email_login.py). Links and sessions are stored only as
+-- SHA-256 hashes of their random tokens. A link's email is blanked once it is used; the
+-- salted email and IP hashes stay for the hourly limits.
+CREATE TABLE IF NOT EXISTS login_links (
+    token_hash    TEXT PRIMARY KEY,
+    email         TEXT NOT NULL,
+    email_hash    TEXT NOT NULL,
+    ip_hash       TEXT NOT NULL,
+    browser_hash  TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    expires_at    TEXT NOT NULL,
+    used_at       TEXT
+);
+CREATE INDEX IF NOT EXISTS login_links_email ON login_links(email_hash, created_at);
+CREATE INDEX IF NOT EXISTS login_links_ip ON login_links(ip_hash, created_at);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash    TEXT PRIMARY KEY,
+    email         TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    expires_at    TEXT NOT NULL,
+    last_used_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_email ON sessions(email);
 """
 )
 

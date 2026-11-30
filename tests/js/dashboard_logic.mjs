@@ -123,9 +123,30 @@ function boot(options = {}) {
     allCalls.push({ url, options });
     return net.fetch(url, options);
   }
+  // A fake clock and interval timers, so the trial countdown can be stepped through.
+  const clock = { ms: Date.UTC(2026, 10, 27, 12, 0, 0) };
+  class FakeDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [clock.ms]));
+    }
+    static now() {
+      return clock.ms;
+    }
+  }
+  const intervals = new Map();
+  let nextTimer = 1;
   const context = {
     document: env.document,
     fetch,
+    Date: FakeDate,
+    setInterval(fn, ms) {
+      const id = nextTimer++;
+      intervals.set(id, { fn, ms });
+      return id;
+    },
+    clearInterval(id) {
+      intervals.delete(id);
+    },
     navigator,
     localStorage: watched(env.localStorage),
     URL,
@@ -158,6 +179,13 @@ function boot(options = {}) {
   vm.runInNewContext(SCRIPT, context);
   const page = { ...env, calls: net.calls, clipboard, navigator, address, historyCalls, opened };
   page.account = { calls: net.accountCalls, replies: net.accountReplies };
+  page.intervals = intervals;
+  // Move the clock on by `seconds` and fire every running interval once, as a browser would
+  // (a background tab may fire them late, so once is enough for the countdown).
+  page.advance = (seconds) => {
+    clock.ms += seconds * 1000;
+    for (const { fn } of [...intervals.values()]) fn();
+  };
   page.reply = (...replies) => net.replies.push(...replies);
   page.signIn = async (key) => {
     env.$("api-key").value = key;
@@ -692,6 +720,53 @@ async function planLine() {
   check("plan: signing out hides and clears the line", plan.hidden && plan.textContent === "");
 }
 
+async function trialCountdown() {
+  const page = boot();
+  const plan = page.$("plan");
+  const expiry = page.$("expiry");
+  page.account.replies.push({
+    status: 200,
+    body: {
+      kind: "trial",
+      expires_at: "2026-11-27T13:00:00Z",
+      expires_in: 3577,
+      sites: { used: 0, limit: 3 },
+      updates: { used: 0, limit: 10 },
+      next_step: "This free key and its sites expire at 2026-11-27T13:00:00Z. To keep the sites, use \"Keep it\" on http://localhost:8001/ before then.",
+    },
+  });
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn("ap_trial_" + "A".repeat(43));
+  check("countdown: the plan line doesn't repeat the trial's expiry", plan.textContent === "Free trial key · 0 of 3 sites · 0 of 10 updates.", plan.textContent);
+  check("countdown: a trial key shows minutes and seconds left", !expiry.hidden && expiry.textContent === "Expires in 59:37", expiry.textContent);
+  check("countdown: one timer runs, every second", page.intervals.size === 1 && [...page.intervals.values()][0].ms === 1000);
+  page.advance(1);
+  check("countdown: it ticks down", expiry.textContent === "Expires in 59:36", expiry.textContent);
+  page.advance(3536);
+  check("countdown: under a minute it shows 0:ss", expiry.textContent === "Expires in 0:40", expiry.textContent);
+  page.advance(40);
+  check("countdown: at zero it says the key has expired and stops", expiry.textContent === "This free key has expired." && page.intervals.size === 0);
+
+  // Refresh starts one fresh countdown, never a second timer next to the old one.
+  page.account.replies.push({ status: 200, body: { kind: "trial", expires_in: 7322, sites: { used: 1, limit: 3 } } });
+  page.reply({ status: 200, body: { sites: [SITES[0]] } });
+  await page.$("refresh").fire("click");
+  await settle();
+  check("countdown: over an hour it shows h:mm:ss", expiry.textContent === "Expires in 2:02:02", expiry.textContent);
+  check("countdown: a refresh leaves exactly one timer", page.intervals.size === 1);
+
+  await page.$("sign-out").fire("click");
+  await settle();
+  check("countdown: signing out stops the timer and hides it", page.intervals.size === 0 && expiry.hidden && expiry.textContent === "");
+
+  // Keys that never expire show no countdown and start no timer.
+  const full = boot();
+  full.account.replies.push({ status: 200, body: { kind: "standard", expires_in: null, sites: { used: 0, limit: 10 } } });
+  full.reply({ status: 200, body: { sites: [] } });
+  await full.signIn(KEY);
+  check("countdown: a full key has none", full.$("expiry").hidden && full.intervals.size === 0);
+}
+
 // Remembering the key in this tab
 
 const stored = (page) => [...page.sessionStorage.items];
@@ -844,6 +919,7 @@ const SCENARIOS = [
     () => unverifiedSignIn("a 500", { status: 500, body: { error: { code: "internal_error", message: "internal error" } } }, "internal error"),
   ],
   ["plan line", planLine],
+  ["trial countdown", trialCountdown],
   ["trial: key in the fragment", trialKeyFromFragment],
   ["trial: bad fragment", trialBadFragment],
   ["keep: dashboard button", keepButton],

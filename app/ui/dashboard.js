@@ -24,6 +24,8 @@
 
   let apiKey = null;
   let pendingPublish = null;
+  let expiryTimer = null;
+  let expiryTick = null;
 
   const els = {
     signin: document.getElementById("signin"),
@@ -45,6 +47,7 @@
     keepRow: document.getElementById("keep-row"),
     keepSites: document.getElementById("keep-sites"),
     plan: document.getElementById("plan"),
+    expiry: document.getElementById("expiry"),
   };
 
   // Messages
@@ -157,6 +160,7 @@
       els.plan.hidden = true;
       els.plan.textContent = "";
     }
+    stopExpiry();
     els.sites.hidden = true;
     els.signin.hidden = false;
     clearMessages();
@@ -267,6 +271,7 @@
     }
     els.plan.hidden = true;
     els.plan.textContent = "";
+    stopExpiry();
     const result = await settle(fetch("/v1/account", requestOptions("GET")));
     const body = result.body;
     if (result.status !== 200 || !body || typeof body.kind !== "string") {
@@ -282,11 +287,76 @@
       parts.push(updates);
     }
     let text = parts.join(" · ") + ".";
-    if (typeof body.next_step === "string" && body.next_step) {
+    // A trial key's next step is "keep it before it expires": the countdown and the Keep
+    // row below say that, so the line doesn't say it a third time.
+    if (body.kind !== "trial" && typeof body.next_step === "string" && body.next_step) {
       text += " " + body.next_step;
     }
     els.plan.textContent = text;
     els.plan.hidden = false;
+    if (typeof body.expires_in === "number" && body.expires_in >= 0) {
+      startExpiry(body.expires_in);
+    }
+  }
+
+  // The trial countdown. It counts down from the seconds the server gave, so a wrong clock
+  // on this device can't skew it.
+
+  function countdownText(left) {
+    const hours = Math.floor(left / 3600);
+    const minutes = Math.floor((left % 3600) / 60);
+    const seconds = left % 60;
+    const ss = (seconds < 10 ? "0" : "") + seconds;
+    if (hours > 0) {
+      return hours + ":" + (minutes < 10 ? "0" : "") + minutes + ":" + ss;
+    }
+    return minutes + ":" + ss;
+  }
+
+  function startExpiry(seconds) {
+    if (!els.expiry) {
+      return;
+    }
+    stopExpiry();
+    const deadline = Date.now() + seconds * 1000;
+    function tick() {
+      const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+      els.expiry.hidden = false;
+      if (left === 0) {
+        els.expiry.textContent = "This free key has expired.";
+        clearInterval(expiryTimer);
+        expiryTimer = null;
+        expiryTick = null;
+        return;
+      }
+      els.expiry.textContent = "Expires in " + countdownText(left);
+    }
+    expiryTick = tick;
+    tick();
+    if (expiryTick !== null) {
+      expiryTimer = setInterval(tick, 1000);
+    }
+  }
+
+  function stopExpiry() {
+    if (expiryTimer !== null) {
+      clearInterval(expiryTimer);
+    }
+    expiryTimer = null;
+    expiryTick = null;
+    if (els.expiry) {
+      els.expiry.hidden = true;
+      els.expiry.textContent = "";
+    }
+  }
+
+  // Background tabs run timers rarely; catch up as soon as the tab is shown again.
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && expiryTick !== null) {
+        expiryTick();
+      }
+    });
   }
 
   function render(sites) {

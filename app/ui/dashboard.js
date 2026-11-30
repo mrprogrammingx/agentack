@@ -44,6 +44,7 @@
     publishResult: document.getElementById("publish-result"),
     keepRow: document.getElementById("keep-row"),
     keepSites: document.getElementById("keep-sites"),
+    plan: document.getElementById("plan"),
   };
 
   // Messages
@@ -152,6 +153,10 @@
     forgetKey();
     resetPublish();
     els.list.replaceChildren();
+    if (els.plan) {
+      els.plan.hidden = true;
+      els.plan.textContent = "";
+    }
     els.sites.hidden = true;
     els.signin.hidden = false;
     clearMessages();
@@ -237,7 +242,51 @@
     render(result.body.sites);
     const count = result.body.sites.length;
     say(count === 1 ? "You have 1 site." : "You have " + count + " sites.");
+    await loadPlan();
     return true;
+  }
+
+  // The key's plan: kind, usage against its limits, and how to get past them. Best effort:
+  // any failure just leaves the line hidden; the site list is what matters.
+
+  const KIND_NAMES = { standard: "Full key", trial: "Free trial key", kept: "Kept free key" };
+
+  function usage(part, noun) {
+    if (!part || typeof part.used !== "number") {
+      return null;
+    }
+    if (typeof part.limit !== "number") {
+      return null;
+    }
+    return part.used + " of " + part.limit + " " + noun;
+  }
+
+  async function loadPlan() {
+    if (!els.plan) {
+      return;
+    }
+    els.plan.hidden = true;
+    els.plan.textContent = "";
+    const result = await settle(fetch("/v1/account", requestOptions("GET")));
+    const body = result.body;
+    if (result.status !== 200 || !body || typeof body.kind !== "string") {
+      return;
+    }
+    const parts = [KIND_NAMES[body.kind] || "API key"];
+    const sites = usage(body.sites, "sites");
+    const updates = usage(body.updates, "updates");
+    if (sites) {
+      parts.push(sites);
+    }
+    if (updates) {
+      parts.push(updates);
+    }
+    let text = parts.join(" · ") + ".";
+    if (typeof body.next_step === "string" && body.next_step) {
+      text += " " + body.next_step;
+    }
+    els.plan.textContent = text;
+    els.plan.hidden = false;
   }
 
   function render(sites) {

@@ -43,7 +43,7 @@ def create_app(
     settings = settings or get_settings()
     show_app_logs()
     limits = trial_rules.limits_from(settings)
-    service = SiteService(Layout(settings.data_dir), settings.sites_base_url, clock, limits)
+    service = SiteService(Layout(settings.data_dir), settings.sites_base_url, clock, limits, settings.contact_email)
     trial_keys = None
     if settings.turnstile_secret_key:
         verifier = turnstile or TurnstileVerifier(settings.turnstile_secret_key)

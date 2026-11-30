@@ -4,6 +4,7 @@ import pytest
 from helpers import auth, create_site, error_code, site_payload
 
 ENDPOINTS = [
+    ("GET", "/v1/account"),
     ("GET", "/v1/sites"),
     ("POST", "/v1/sites"),
     ("GET", "/v1/sites/{id}"),

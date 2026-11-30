@@ -203,7 +203,9 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
   key's expiry passes; the purger still deletes the files.
 - **Upload rules** (422 `trial_limit`, checked on publish and update; each message ends
   "Permanent keys don't have this limit.", or for a kept key says the operator can lift
-  the rules and tells the agent to send the request again once the user says they did):
+  the rules, whom to email when `AGENTACK_CONTACT_EMAIL` is set, and tells the agent to send
+  the request again once the user says they did; the site and update limits also say how
+  much is used):
   at most `TRIAL_MAX_SITES` (3) sites per key, `TRIAL_MAX_FILES` (20) files and
   `TRIAL_MAX_SITE_BYTES` (2 MB) per site,
   `TRIAL_MAX_FILE_BYTES` (512 KB) per file, `TRIAL_MAX_UPDATES` (10) updates per key; only
@@ -279,6 +281,7 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 | `GET /v1/sites/{id}` | 200 | One site: status, URL, version, file list. |
 | `PUT /v1/sites/{id}` | 200 | Replace the whole site (version + 1). |
 | `DELETE /v1/sites/{id}` | 204 | Delete the site; its URL 404s at once. |
+| `GET /v1/account` | 200 | Your key's kind, limits and usage, and how to get past the limits; the dashboard shows the same in one line. |
 | `POST /v1/trial-keys` | 201 | A [free trial key](#free-trial-keys), no key needed: takes a Turnstile token. |
 | `POST /v1/trial-keys/keep` | 201 | Keep a live trial key's sites: a new kept key for an email address (see "Keep it"). |
 | `GET /v1/healthz` | 200 | Liveness, no key. The sites server has `GET /healthz`. |
@@ -326,7 +329,7 @@ Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
 | 422 | `validation_error` | Schema violation (missing `files`, unknown field, wrong type). |
 | 422 | `path_invalid` | A path breaks the path rules, or two paths collide. |
 | 422 | `index_missing` | No `index.html` at the root. |
-| 422 | `site_limit_reached` | POST when the key already owns 10 sites. |
+| 422 | `site_limit_reached` | POST when the key already owns 10 sites. With `AGENTACK_CONTACT_EMAIL` set, the message says whom to ask for more. |
 | 429 | `rate_limited` | `POST /v1/trial-keys`: this visitor already made the day's trial keys (`Retry-After` says when one frees up). |
 | 500 | `internal_error` | Unexpected failure; details stay in the server log. |
 | 503 | `trial_keys_disabled` | `POST /v1/trial-keys` on a server without `TURNSTILE_SECRET_KEY`. |
@@ -553,7 +556,7 @@ gitignored file (`deploy/local/private-terms.txt`) and is skipped on a fresh clo
 so a fresh clone (with `node` on PATH) reports 867 passed and 1 skipped.
 
 The dashboard logic test runs `tests/js/dashboard_logic.mjs`, which loads
-`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 107 checks of
+`app/ui/dashboard.js` into a fake DOM (`tests/js/fake_dom.mjs`) and runs 113 checks of
 sign-in, listing, copy, delete, publish, update, the opt-in key memory and trial keys (the
 key handed over in the URL fragment, and the expired-key message). It needs `node`
 on PATH (plain Node, no npm packages) and is skipped without it. To run it on its own:

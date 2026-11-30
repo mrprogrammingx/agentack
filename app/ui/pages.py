@@ -455,6 +455,7 @@ def api_landing(
         ("GET", "/v1/sites/{id}", "One site: status, URL, version and files."),
         ("PUT", "/v1/sites/{id}", "Replace the whole site; the version goes up by one."),
         ("DELETE", "/v1/sites/{id}", "Delete the site. Answers 204 No Content."),
+        ("GET", "/v1/account", "Your key's kind, limits and usage, and how to get past the limits."),
         ("GET", "/v1/healthz", "Health check: answers while the server is up. No key needed."),
     ]
     if trial_key_minutes is not None:
@@ -610,6 +611,8 @@ def dashboard_page(sites_base_url: str = "", keep_enabled: bool = True, analytic
         '<button type="button" id="refresh" class="secondary">Refresh</button>\n'
         '<button type="button" id="sign-out" class="secondary">Sign out</button>\n'
         "</div>\n"
+        # The key's kind, usage against its limits and how to lift them (from /v1/account).
+        '<p id="plan" data-clarity-mask="True" class="status" hidden></p>\n'
         # Shown only for a free trial key; opens the sites home page's "Keep your site" card.
         + (
             '<p id="keep-row" data-clarity-mask="True" class="status" hidden>This is a free key: it and its sites expire soon. '

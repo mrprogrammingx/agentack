@@ -54,6 +54,12 @@ async def healthz() -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
+@router.get("/account")
+async def account(request: Request, key_id: KeyId) -> JSONResponse:
+    """The key's kind, limits and usage, and how to get past the limits."""
+    return JSONResponse(await run_in_threadpool(_service(request).account, key_id))
+
+
 @router.post("/sites")
 async def create_site(request: Request, key_id: KeyId) -> JSONResponse:
     raw = await read_json_body(request)

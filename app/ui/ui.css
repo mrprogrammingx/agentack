@@ -2607,6 +2607,97 @@ td {
   margin-top: 2.5rem;
 }
 
+/* "Meet the founder" on /about: the photo beside the text, above it on phones. The photo's
+   box is fixed (and its width and height attributes match), so nothing moves as it loads. */
+.founder {
+  display: flex;
+  gap: 1.75rem;
+  align-items: flex-start;
+  padding: 1.5rem;
+  border: 1px solid #e1eaec;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.founder-photo {
+  flex: none;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--ag-bg);
+}
+
+.founder-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.founder-text p {
+  margin: 0 0 0.75rem;
+}
+
+.founder-text > :last-child {
+  margin-bottom: 0;
+}
+
+.founder .founder-name {
+  margin: 0;
+  color: var(--ag-navy);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.founder .founder-role {
+  margin: 0.15rem 0 0.85rem;
+  color: var(--ag-teal-ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.legal .founder-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.1rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+}
+
+.legal .founder-links li + li {
+  margin-top: 0;
+}
+
+@media (max-width: 600px) {
+  .founder {
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    padding: 1.25rem 1rem;
+  }
+
+  .founder-photo {
+    width: 128px;
+    height: 128px;
+  }
+
+  .founder-text {
+    width: 100%;
+  }
+
+  .founder .founder-name,
+  .founder .founder-role {
+    text-align: center;
+  }
+
+  .legal .founder-links {
+    justify-content: center;
+  }
+}
+
 /* The "I agree" box on the forms that make an account, and its own message line. */
 .terms-row {
   margin-top: 0.75rem;

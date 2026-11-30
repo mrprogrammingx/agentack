@@ -102,6 +102,12 @@ TRIAL_ENV = {
     "AGENTACK_OPERATOR_NAME": ({"api", "sites"}, ""),
     "AGENTACK_OPERATOR_COUNTRY": ({"api"}, ""),
     "AGENTACK_OPERATOR_ADDRESS": ({"api"}, ""),
+    # "Meet the founder" on /about (API only).
+    "AGENTACK_FOUNDER_NAME": ({"api"}, ""),
+    "AGENTACK_FOUNDER_ROLE": ({"api"}, ""),
+    "AGENTACK_FOUNDER_BIO": ({"api"}, ""),
+    "AGENTACK_FOUNDER_LINKS": ({"api"}, ""),
+    "AGENTACK_FOUNDER_PHOTO": ({"api"}, ""),
 }
 
 

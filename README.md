@@ -138,6 +138,11 @@ support can tell them apart.
 | `AGENTACK_OPERATOR_NAME` | both | empty | Who runs AgenTack (a person or a company), on `/about`, `/privacy`, `/terms` and in the footer. Empty: "run by its operator". See "About, Privacy and Terms". |
 | `AGENTACK_OPERATOR_COUNTRY` | API | empty | The operator's country, also the Terms' governing law. Empty: no country line. |
 | `AGENTACK_OPERATOR_ADDRESS` | API | empty | A postal address for the Privacy Policy. Empty: not shown. |
+| `AGENTACK_FOUNDER_NAME` | API | empty | "Meet the founder" on `/about`, and a Person as the Organization's `founder` in the JSON-LD on `/about` and `/`. Empty: no section, no Person. See "About, Privacy and Terms". |
+| `AGENTACK_FOUNDER_ROLE` | API | empty | The founder's role line, e.g. "Founder and developer". |
+| `AGENTACK_FOUNDER_BIO` | API | empty | Plain text, escaped (no HTML). Paragraphs: a blank line, or `\n\n` in a one-line value. At most 2000 characters. |
+| `AGENTACK_FOUNDER_LINKS` | API | empty | Comma-separated `https://` URLs (at most 6), shown as small links named after the site (LinkedIn, GitHub, X, else the domain) and used as `sameAs`. Anything else stops startup. |
+| `AGENTACK_FOUNDER_PHOTO` | API | empty | A file path, e.g. `/data/about/founder.jpg`: JPEG, PNG or WebP (checked by content), at most 500 KB. A missing or bad file logs a warning and the section shows without a photo. |
 | `AGENTACK_MCP_URL` | API | empty | The hosted [agentack-mcp](https://github.com/mrprogrammingx/agentack-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/agents/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
 | `AGENTACK_INTERNAL_SECRET` | API | empty | Bearer secret for the internal key endpoint agentack-mcp calls, at least 32 characters (`openssl rand -hex 32`). Empty: the internal app does not start. **Secret.** See "Internal key endpoint". |
 | `AGENTACK_INTERNAL_PORT` | API | 8002 | Port of the internal app inside the api container. Never published, never in the tunnel. |
@@ -441,6 +446,20 @@ enforce them, and its analytics part follows `AGENTACK_GA_ID` and `AGENTACK_CLAR
 `LEGAL_VERSION` in `app/legal.py` is their "Last updated" date: bump it when either page
 changes in substance. Every page of ours (never users' sites) has one footer: About, Terms,
 Privacy, Contact, For developers and the copyright line.
+
+**Meet the founder.** With `AGENTACK_FOUNDER_NAME` set, `/about` shows "Meet the founder" in
+place of "Who runs it": the photo, name, role, bio, the links (`rel="me noopener"`, new tab)
+and "Questions or ideas? Email me at" the contact address. The Organization JSON-LD on `/about`
+and `/` gains a `founder` Person (name, jobTitle, image, sameAs) built from these settings
+only. The photo is read once at startup and served from memory at `/about/founder.<ext>?v=<hash>`
+with a one-year cache; a new photo gets a new hash, so restart the API after replacing it.
+Use a square photo, about 400×400 px and under 200 KB, and put it in the data volume:
+
+```bash
+docker compose exec -T api sh -c 'mkdir -p /data/about && cat > /data/about/founder.jpg' < founder.jpg
+```
+
+Nothing about the founder is in the code: it all comes from `.env` on the server.
 
 **I agree.** Email sign-in and "Keep my sites" make an account, so both forms have a
 required "I agree to the Terms of Service and Privacy Policy" box, and `POST /auth/email` and

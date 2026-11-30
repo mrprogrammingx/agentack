@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from app import founder
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -88,6 +90,15 @@ class Settings:
     operator_name: str = ""
     operator_country: str = ""
     operator_address: str = ""
+    # "Meet the founder" on /about and a Person in the Organization JSON-LD (README "About,
+    # Privacy and Terms"). No name: no section, no Person. The bio is plain text (paragraphs
+    # split on blank lines or a literal "\n\n"), escaped when shown. Links: https only. The
+    # photo is a file path (JPEG, PNG or WebP, at most 500 KB) read once at startup.
+    founder_name: str = ""
+    founder_role: str = ""
+    founder_bio: tuple[str, ...] = ()
+    founder_links: tuple[str, ...] = ()
+    founder_photo: str = ""
 
 
 def _env(name: str, default: str) -> str:
@@ -137,6 +148,15 @@ def _env_url(name: str) -> str:
     return value
 
 
+def _env_text(name: str, limit: int) -> str:
+    value = _env(name, "").strip()
+    if len(value) > limit:
+        raise ValueError(f"{name} must be at most {limit} characters, got {len(value)}")
+    if any(ord(c) < 32 and c not in "\n\r\t" for c in value):
+        raise ValueError(f"{name} must not contain control characters")
+    return value
+
+
 def load_settings() -> Settings:
     return Settings(
         data_dir=Path(_env("AGENTACK_DATA_DIR", "./data")).expanduser().resolve(),
@@ -175,6 +195,11 @@ def load_settings() -> Settings:
         operator_name=_env("AGENTACK_OPERATOR_NAME", "").strip(),
         operator_country=_env("AGENTACK_OPERATOR_COUNTRY", "").strip(),
         operator_address=_env("AGENTACK_OPERATOR_ADDRESS", "").strip(),
+        founder_name=" ".join(_env_text("AGENTACK_FOUNDER_NAME", founder.NAME_MAX).split()),
+        founder_role=" ".join(_env_text("AGENTACK_FOUNDER_ROLE", founder.ROLE_MAX).split()),
+        founder_bio=founder.parse_bio(_env_text("AGENTACK_FOUNDER_BIO", founder.BIO_MAX)),
+        founder_links=founder.parse_links(_env("AGENTACK_FOUNDER_LINKS", "")),
+        founder_photo=_env("AGENTACK_FOUNDER_PHOTO", "").strip(),
     )
 
 

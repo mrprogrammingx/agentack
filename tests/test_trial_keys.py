@@ -556,3 +556,11 @@ def test_api_page_lists_the_trial_endpoint(trial_api):
     text = trial_api.get("/docs").text
     assert "/v1/trial-keys" in text
     assert 'href="http://localhost:8001/#try"' in text
+
+
+def test_home_script_hands_a_guest_key_back_to_the_dashboard():
+    # The dashboard's "Try as a guest" opens the sites home page at #guest: the key is made
+    # there (the only origin with the bot check) and goes back in the URL fragment.
+    source = HOME_JS_BYTES.decode()
+    assert '!== "#guest"' in source
+    assert "location.replace(els.dashboard.href)" in source

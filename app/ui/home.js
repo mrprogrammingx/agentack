@@ -34,6 +34,9 @@
   };
 
   let loading = null;
+  // Set when the dashboard's "Try as a guest" sent the visitor here (#guest): once the key is
+  // made, go straight back to the dashboard with it instead of showing it here.
+  let handBack = false;
   const widgets = new Map(); // container → Turnstile widget id
   let timer = null;
   let busy = false;
@@ -212,6 +215,7 @@
       say("Making your key…");
       const outcome = await requestKey(token);
       if (outcome.error) {
+        handBack = false;
         track("trial_key_error", outcome.reason);
         fail(outcome.error);
       } else {
@@ -219,6 +223,7 @@
         show(outcome.key);
       }
     } catch (err) {
+      handBack = false;
       track("trial_key_error", "bot_check_failed");
       fail("The bot check could not finish. Reload the page and try again; an ad blocker can also stop it.");
     } finally {
@@ -234,6 +239,12 @@
     els.key.value = issued.key;
     els.curl.textContent = typeof issued.example_curl === "string" ? issued.example_curl : "";
     els.dashboard.href = api + "/dashboard#key=" + encodeURIComponent(issued.key);
+    if (handBack) {
+      // replace, not assign: Back then skips this page instead of making another key.
+      say("Opening your dashboard…");
+      location.replace(els.dashboard.href);
+      return;
+    }
     if (keep.trial && !keep.trial.value) {
       keep.trial.value = issued.key;
     }
@@ -457,6 +468,23 @@
     takeKeepFragment();
   }
 
+  // "#guest" from the dashboard's "Try as a guest": wipe the fragment, then make the key
+  // right away (the bot check is invisible for most visitors) and go back to the dashboard.
+  // If anything fails, the card shows the error and its normal button, as on a manual try.
+  function takeGuestFragment() {
+    if (String(location.hash || "") !== "#guest") {
+      return;
+    }
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch (err) {
+      location.hash = "";
+    }
+    card.scrollIntoView();
+    handBack = true;
+    getKey();
+  }
+
   els.button.addEventListener("click", getKey);
   els.copyKey.addEventListener("click", function () {
     copy(els.key.value, "Key copied.");
@@ -464,4 +492,5 @@
   els.copyCurl.addEventListener("click", function () {
     copy(els.curl.textContent, "Command copied.");
   });
+  takeGuestFragment();
 })();

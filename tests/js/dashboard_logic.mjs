@@ -724,6 +724,17 @@ async function planLine() {
   check("plan: signing out hides and clears the line", plan.hidden && plan.textContent === "");
 }
 
+async function keyFormFoldsAway() {
+  const page = boot();
+  check("guest: the API key form starts folded away", page.$("key-signin").open === false);
+  const typo = boot();
+  await typo.signIn("not-a-key");
+  check(
+    "guest: a key that doesn't work opens the key form and says so",
+    typo.$("key-signin").open === true && typo.$("error").textContent === INVALID_KEY,
+  );
+}
+
 async function trialCountdown() {
   const page = boot();
   const plan = page.$("plan");
@@ -741,7 +752,7 @@ async function trialCountdown() {
   });
   page.reply({ status: 200, body: { sites: [] } });
   await page.signIn("ap_trial_" + "A".repeat(43));
-  check("countdown: the plan line doesn't repeat the trial's expiry", plan.textContent === "Free trial key · 0 of 3 sites · 0 of 10 updates.", plan.textContent);
+  check("countdown: the plan line doesn't repeat the trial's expiry", plan.textContent === "Signed in as a guest · 0 of 3 sites · 0 of 10 updates.", plan.textContent);
   check("countdown: a trial key shows minutes and seconds left", !expiry.hidden && expiry.textContent === "Expires in 59:37", expiry.textContent);
   check("countdown: one timer runs, every second", page.intervals.size === 1 && [...page.intervals.values()][0].ms === 1000);
   page.advance(1);
@@ -936,6 +947,7 @@ const SCENARIOS = [
   ],
   ["plan line", planLine],
   ["trial countdown", trialCountdown],
+  ["guest: key form", keyFormFoldsAway],
   ["trial: key in the fragment", trialKeyFromFragment],
   ["trial: bad fragment", trialBadFragment],
   ["keep: dashboard button", keepButton],

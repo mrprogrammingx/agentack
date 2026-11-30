@@ -165,6 +165,7 @@ class FakeStorage {
 // The dashboard page's elements, as the HTML in app/ui/pages.py declares them.
 const PAGE = [
   ["signin", "section"],
+  ["key-signin", "details", {}, { open: false }],
   ["signin-form", "form"],
   ["api-key", "input", { type: "password" }],
   ["remember", "input", { type: "checkbox" }, { checked: true }],

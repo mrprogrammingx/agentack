@@ -9,6 +9,10 @@
   const TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
   const KEY_FORMAT = /^ap_trial_[A-Za-z0-9_-]{43}$/;
   const CHALLENGE_TIMEOUT_MS = 120 * 1000;
+  // The logo's entrance takes about 1.2 s: when the key comes back faster, wait for it to
+  // finish before leaving, so the page never just blinks. Errors show at once.
+  const MIN_SHOWN_MS = 1600;
+  const shownAt = Date.now();
 
   const card = document.getElementById("guest");
   if (!card || !card.dataset.sitekey || !card.dataset.api) {
@@ -165,6 +169,12 @@
       } else {
         // replace, not assign: Back then skips this page instead of making another key.
         setState(true, "Opening your dashboard…", "");
+        const wait = MIN_SHOWN_MS - (Date.now() - shownAt);
+        if (wait > 0) {
+          await new Promise(function (resolve) {
+            setTimeout(resolve, wait);
+          });
+        }
         location.replace(api + "/dashboard#key=" + encodeURIComponent(outcome.key));
       }
     } catch (err) {

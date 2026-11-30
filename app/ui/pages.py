@@ -1159,7 +1159,7 @@ _GUEST_LOGO = """<svg class="mark" viewBox="0 0 1240 360" role="img" aria-label=
 <path d="M240 168 H394 L382 200 H331 V262 L306 332 L281 262 V200 H240 Z" fill="#1B2F4E"/>
 <path d="M240 168 H394 L382 200 H331 V262 L306 332 L281 262 V200 H240 Z" fill="#1FA2A6" clip-path="url(#g-t-right)"/>
 </g>
-<text x="440" y="290" font-family="Montserrat, Poppins, 'Helvetica Neue', Arial, sans-serif" font-size="176" font-weight="700" letter-spacing="-2"><tspan fill="#1B2F4E">Agen</tspan><tspan fill="#1FA2A6">Tack</tspan></text>
+<text class="m-word" x="440" y="290" font-family="Montserrat, Poppins, 'Helvetica Neue', Arial, sans-serif" font-size="176" font-weight="700" letter-spacing="-2"><tspan fill="#1B2F4E">Agen</tspan><tspan fill="#1FA2A6">Tack</tspan></text>
 </svg>"""
 
 _GUEST_STYLE = """
@@ -1182,22 +1182,41 @@ button:hover { background: #0f1e35; }
 button:focus-visible { outline: 3px solid var(--teal-ink); outline-offset: 2px; }
 a { color: var(--teal-ink); font-weight: 600; }
 [hidden] { display: none !important; }
-.m-a, .m-swoosh, .m-traces path, .m-dots circle, .m-t { transform-box: fill-box; }
-.is-waiting .m-swoosh { transform-origin: 0% 100%; animation: sweep 1.8s ease-in-out infinite; }
-.is-waiting .m-traces path { stroke-dasharray: 120; animation: trace 1.8s ease-in-out infinite; }
-.is-waiting .m-traces path:nth-child(2) { animation-delay: 0.15s; }
-.is-waiting .m-traces path:nth-child(3) { animation-delay: 0.3s; }
-.is-waiting .m-traces path:nth-child(4) { animation-delay: 0.45s; }
-.is-waiting .m-dots circle { transform-origin: 50% 50%; animation: blink 1.8s ease-in-out infinite; }
-.is-waiting .m-dots circle:nth-child(2) { animation-delay: 0.2s; }
-.is-waiting .m-dots circle:nth-child(3) { animation-delay: 0.4s; }
-.is-waiting .m-dots circle:nth-child(4) { animation-delay: 0.6s; }
-.is-waiting .m-t { transform-origin: 50% 0%; animation: settle 1.8s ease-in-out infinite; }
-@keyframes sweep { 0%, 100% { transform: scale(0.92); opacity: 0.75; } 50% { transform: scale(1); opacity: 1; } }
-@keyframes trace { 0% { stroke-dashoffset: 120; } 50%, 100% { stroke-dashoffset: 0; } }
-@keyframes blink { 0%, 100% { opacity: 0.35; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.25); } }
-@keyframes settle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .is-waiting * { animation: none !important; } }
+.m-a, .m-swoosh, .m-traces path, .m-dots circle, .m-t, .m-word { transform-box: fill-box; }
+/* The entrance (once, about 1.2 s): the A rises, the swoosh sweeps out from its corner, the
+   traces draw, the dots pop on in turn, the T drops in, the wordmark fades in. */
+.m-a { transform-origin: 50% 100%; animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.m-swoosh { transform-origin: 0% 100%; animation: sweep-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both; }
+.m-traces path { stroke-dasharray: 140; animation: draw 0.5s ease-out 0.45s both; }
+.m-dots circle { transform-origin: 50% 50%; animation: pop 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.m-dots circle:nth-child(1) { animation-delay: 0.6s; }
+.m-dots circle:nth-child(2) { animation-delay: 0.7s; }
+.m-dots circle:nth-child(3) { animation-delay: 0.8s; }
+.m-dots circle:nth-child(4) { animation-delay: 0.9s; }
+.m-t { transform-origin: 50% 0%; animation: drop 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) 0.5s both; }
+.m-word { animation: fade 0.5s ease-out 0.75s both; }
+/* Then, while it waits: light runs along the traces, the dots blink in turn and the swoosh
+   breathes. */
+.is-waiting .m-swoosh { animation: sweep-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both,
+  breathe 1.6s ease-in-out 1.2s infinite; }
+.is-waiting .m-traces path { stroke-dasharray: 18 40; stroke-width: 4;
+  animation: draw 0.5s ease-out 0.45s both, flow 1.1s linear 1.2s infinite; }
+.is-waiting .m-dots circle { animation: pop 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) both, blink 1.2s ease-in-out infinite; }
+.is-waiting .m-dots circle:nth-child(1) { animation-delay: 0.6s, 1.2s; }
+.is-waiting .m-dots circle:nth-child(2) { animation-delay: 0.7s, 1.5s; }
+.is-waiting .m-dots circle:nth-child(3) { animation-delay: 0.8s, 1.8s; }
+.is-waiting .m-dots circle:nth-child(4) { animation-delay: 0.9s, 2.1s; }
+@keyframes rise { from { opacity: 0; transform: translateY(40%); } to { opacity: 1; transform: none; } }
+@keyframes sweep-in { from { opacity: 0; transform: scale(0.1); } to { opacity: 1; transform: none; } }
+@keyframes draw { from { stroke-dashoffset: 140; } to { stroke-dashoffset: 0; } }
+@keyframes pop { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: none; } }
+@keyframes drop { from { opacity: 0; transform: translateY(-60%); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; transform: translateX(-3%); } to { opacity: 1; transform: none; } }
+@keyframes breathe { 0%, 100% { opacity: 1; transform: none; } 50% { opacity: 0.55; transform: scale(0.9); } }
+@keyframes flow { from { stroke-dashoffset: 58; } to { stroke-dashoffset: 0; } }
+@keyframes blink { 0%, 100% { opacity: 1; transform: none; } 50% { opacity: 0.25; transform: scale(1.6); } }
+@media (prefers-reduced-motion: reduce) { .mark * { animation: none !important; } }
+
 """
 
 

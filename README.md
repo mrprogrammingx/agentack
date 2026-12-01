@@ -590,8 +590,11 @@ can't know whether the address has an account without telling anyone who types i
 see one line under "Try as a guest"; the API docs and the agent dashboard say using AgenTack
 means agreeing. API keys and the API itself are unchanged.
 
-**Search engines.** The API host's `/` is the canonical home; the sites home page points
-its `rel=canonical` there. `/` and `/agents/docs` carry a description, canonical, Open Graph and
+**Search engines.** The API host's `/` is the product's home. The sites home page has its own
+canonical: with `AGENTACK_SITES_DOMAIN` set, its host carries no users' sites, so the page is
+indexed and the host has a `/sitemap.xml` that lists it alone (its `robots.txt` names it;
+`/guest` stays noindex); in path mode users' sites share the host, so the page is noindex and
+there is no sitemap there. `/` and `/agents/docs` carry a description, canonical, Open Graph and
 Twitter tags and JSON-LD (WebSite, Organization, SoftwareApplication and FAQPage on `/`,
 TechArticle on `/agents/docs`); every URL in them is built from `AGENTACK_API_BASE_URL`.
 `/robots.txt` allows all crawlers (AI crawlers named too) except `/v1/` and `/admin`, and

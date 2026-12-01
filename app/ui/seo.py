@@ -81,6 +81,30 @@ SITES_ROBOTS_TXT = (
     + "".join(f"User-agent: {bot}\n" for bot in AI_TRAINING_CRAWLERS)
     + "Disallow: /s/\n"
 )
+# When the sites home page last changed in substance: its sitemap lastmod.
+SITES_HOME_UPDATED = "2026-12-01"
+
+
+def sites_robots_txt(sites_base_url: str, indexed: bool) -> str:
+    """The sites host's robots.txt. With its home page in search (sites on their own
+    subdomains), it also names the host's own sitemap."""
+    if not indexed:
+        return SITES_ROBOTS_TXT
+    return SITES_ROBOTS_TXT + f"\nSitemap: {sites_base_url.rstrip('/')}/sitemap.xml\n"
+
+
+def sites_sitemap_xml(sites_base_url: str) -> str:
+    """The sites host's one public page, its home page. Never /guest (noindex) and never
+    users' sites: each lives on its own host and decides its own indexing."""
+    home = xml_escape(f"{sites_base_url.rstrip('/')}/")
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"<url><loc>{home}</loc><lastmod>{SITES_HOME_UPDATED}</lastmod></url>\n"
+        "</urlset>\n"
+    )
+
+
 # A site on its own subdomain that has no robots.txt of its own gets this one: the same
 # rules for the whole host. Search engines must be able to fetch every page to read its
 # X-Robots-Tag (noindex for trial, kept and, unless AGENTACK_INDEX_USER_SITES is on, all

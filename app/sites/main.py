@@ -52,7 +52,7 @@ from app.ui import (
     analytics_sources,
 )
 from app.ui.pages import TrialInfo
-from app.ui.seo import SITE_ROBOTS_TXT, SITES_ROBOTS_TXT
+from app.ui.seo import SITE_ROBOTS_TXT, sites_robots_txt, sites_sitemap_xml
 from app.ui.pages import (
     GUEST_PATH,
     GUEST_SCRIPT,
@@ -252,6 +252,10 @@ class SitesApp:
         self.sites_domain = sites_domain
         self.sites_host = host_name(urlsplit(self.sites_base_url).netloc)
         self.errors = errors or sites_error_pages()
+        # With sites on their own subdomains this host carries only its own pages, so its
+        # home page is in search and the host has a sitemap. In path mode it has neither.
+        self.robots_txt = sites_robots_txt(self.sites_base_url, indexed=bool(sites_domain))
+        self.sitemap = sites_sitemap_xml(self.sites_base_url) if sites_domain else None
 
     def site_url(self, slug: str) -> str:
         return site_url(slug, self.sites_base_url, self.sites_domain)
@@ -309,7 +313,9 @@ class SitesApp:
         if path in FAVICONS:
             return _favicon(path)
         if path == "/robots.txt":
-            return Response(SITES_ROBOTS_TXT, media_type=_TEXT)
+            return Response(self.robots_txt, media_type=_TEXT)
+        if path == "/sitemap.xml" and self.sitemap is not None:
+            return Response(self.sitemap, media_type="application/xml")
         if not path.startswith("/s/"):
             return self.not_found()
         # Encoded separators are rejected before anything else, the redirect included.

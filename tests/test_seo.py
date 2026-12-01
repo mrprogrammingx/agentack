@@ -126,12 +126,15 @@ def test_head_urls_follow_the_configured_base_urls(settings):
 
 
 def test_sites_home_stays_out_of_search(sites):
-    # The sites host also serves users' sites, so its home page is noindex (links still
-    # followed) with its own canonical, never a canonical to a different page.
+    # Path mode: users' sites share the sites host under /s/, so its home page is noindex
+    # (links still followed) with its own canonical, and the host has no sitemap. With sites on
+    # their own subdomains it is indexed instead (test_site_addresses).
     meta = head_meta(asgi_get(sites.app, "/").body.decode())
     assert meta["robots"] == "noindex" and meta["canonical"] == f"{SITES}/"
     assert meta["title"] == SITES_HOME_TITLE and meta["description"] == SITES_HOME_DESCRIPTION
     assert meta["og:image"] == f"{API}/og-image.png"
+    assert "Sitemap:" not in asgi_get(sites.app, "/robots.txt").body.decode()
+    assert asgi_get(sites.app, "/sitemap.xml").status == 404
 
 
 def test_dashboard_and_error_pages_stay_noindex(api):

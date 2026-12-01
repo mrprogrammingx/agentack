@@ -948,7 +948,17 @@ and send only its page views on (step l2, point 5), and keep the old MCP hostnam
 8. Afterwards: sign in again at `<product-domain>` (sign-in cookies belong to one host;
    keys and sites stay), point MCP clients at the new MCP URL, redirect
    `www.<product-domain>` to the apex (a proxied `AAAA www` → `100::` and a Redirect Rule),
-   and add `<product-domain>` to Search Console with its `/sitemap.xml`.
+   and add `<product-domain>` to Search Console with its `/sitemap.xml`. Keep the
+   `<sites-domain>` property too: submit its own `https://<sites-domain>/sitemap.xml` (the
+   sites home page alone), and watch its Security issues report for users' sites.
+9. Old product pages: Google knows them at `https://<sites-domain>/<path>`, now 404s.
+   On `<sites-domain>`, add a Redirect Rule (Single Redirect, custom filter expression) for
+   `starts_with(http.request.uri.path, "/agents/")` and the old page paths (`/about`,
+   `/privacy`, `/terms`, `/connect`, `/login`, `/dashboard`, `/docs`, `/llms.txt` and the
+   guides), never `/`, `/guest`, `/s/*`, `/robots.txt` or `/sitemap.xml`, which are the
+   sites host's own: dynamic, `concat("https://<product-domain>", http.request.uri.path)`,
+   `301`, preserve the query string. In GA4, list both domains under the Google tag's
+   **Configure your domains**, so a visit that crosses them stays one session.
 
 ## m. Watching the free trial (first week: daily; then weekly)
 

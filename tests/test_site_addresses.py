@@ -35,7 +35,7 @@ from app.sites.main import create_app as create_sites
 from app.siteurl import SLUG_PLACEHOLDER, host_name, site_url, slug_for_host
 from app.storage.layout import RESERVED_LABELS
 from app.ui.pages import DEMO_SLUG, SITES_404
-from app.ui.seo import SITE_ROBOTS_TXT, SITES_ROBOTS_TXT
+from app.ui.seo import SITE_ROBOTS_TXT, SITES_ROBOTS_TXT, sites_robots_txt
 
 API = "https://example.com"
 SITES = "https://sites.example.com"
@@ -282,11 +282,36 @@ def test_the_sites_host_keeps_its_own_pages(sites_app):
     assert home.status == 200 and b"Static websites, published by AI agents" in home.body
     assert "sandbox" not in home.headers["content-security-policy"]  # the home page's own strict CSP
     assert "https://&lt;slug&gt;.example.com/" in home.body.decode()
-    assert asgi_get(sites_app, f"{SITES}/robots.txt").body == SITES_ROBOTS_TXT.encode()
+    assert asgi_get(sites_app, f"{SITES}/robots.txt").body == sites_robots_txt(SITES, indexed=True).encode()
     assert asgi_get(sites_app, f"{SITES}/home.js").status == 200
     assert asgi_get(sites_app, f"{SITES}/guest").status == 200
     assert asgi_get(sites_app, f"{SITES}/favicon.svg").status == 200
     assert asgi_get(sites_app, f"{SITES}/favicon.ico").status == 200
+
+
+def test_with_sites_on_their_own_hosts_the_sites_home_page_is_in_search(sites_app):
+    """The sites host now carries only its own pages, so its home page is indexable and the
+    host has a sitemap that lists that page alone: never /guest, never a user's site."""
+    page = asgi_get(sites_app, f"{SITES}/").body.decode()
+    assert 'name="robots"' not in page and f'<link rel="canonical" href="{SITES}/">' in page
+    assert 'content="noindex"' in asgi_get(sites_app, f"{SITES}/guest").body.decode()
+
+    robots = asgi_get(sites_app, f"{SITES}/robots.txt").body.decode()
+    assert robots.startswith(SITES_ROBOTS_TXT) and robots.endswith(f"\nSitemap: {SITES}/sitemap.xml\n")
+
+    sitemap = asgi_get(sites_app, f"{SITES}/sitemap.xml")
+    assert sitemap.status == 200 and sitemap.headers["content-type"].startswith("application/xml")
+    locs = re.findall(r"<loc>(.*?)</loc>", sitemap.body.decode())
+    assert locs == [f"{SITES}/"]
+
+
+def test_the_sites_hosts_sitemap_never_answers_on_a_sites_own_host(web, sites_app, make_key):
+    # On a site's host /sitemap.xml belongs to the site (uploads can't be .xml, so it's the
+    # plain 404), never the sites host's sitemap; on an unknown site's host, the plain 404.
+    site = create_site(web, make_key(), **{"index.html": PAGE})
+    for host in (site["slug"], UNKNOWN):
+        r = asgi_get(sites_app, at(host, "sitemap.xml"))
+        assert r.status == 404 and b"<urlset" not in r.body
 
 
 def test_a_sites_index_at_the_root_never_gets_the_home_pages_headers(web, sites_app, make_key):

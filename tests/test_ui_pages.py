@@ -231,6 +231,21 @@ def test_api_home_has_the_agentack_header_and_the_works_today_hero(api):
         assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
 
 
+def test_brand_pages_link_png_icons_search_engines_and_phones_can_use(api, sites):
+    # Google shows a PNG favicon (a multiple of 48px) more reliably than an SVG one, and phones
+    # use the apple-touch-icon. Both are the brand mark, on the product's and the sites' hosts.
+    text = api.get("/").text
+    assert '<link rel="icon" href="/agentack-icon-192.png" sizes="192x192" type="image/png">' in text
+    assert '<link rel="apple-touch-icon" href="/agentack-apple-touch-icon.png">' in text
+    for path, size in (("/agentack-icon-192.png", 192), ("/agentack-apple-touch-icon.png", 180)):
+        body = FAVICONS[path][0]
+        assert body.startswith(b"\x89PNG\r\n\x1a\n"), path
+        assert int.from_bytes(body[16:20], "big") == int.from_bytes(body[20:24], "big") == size, path
+        for client in (api, sites):
+            r = client.get(path)
+            assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == body, path
+
+
 def test_render_page():
     inline = render_page("<Hi & bye>", "<p>x</p>", "inline")
     assert "<title>&lt;Hi &amp; bye&gt; · AgenTack</title>" in inline

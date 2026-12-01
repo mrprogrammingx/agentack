@@ -402,12 +402,14 @@ def sites_landing(
     )
     scripts = (HOME_SCRIPT,) if turnstile_site_key else ()
     base = api_base_url.rstrip("/")
-    # The sites host also serves users' sites, so it stays out of search altogether: this page
-    # is noindex (links still followed), with its own canonical and the social tags for sharing.
+    # With sites on their own subdomains (sites_domain set), this host carries only its own
+    # pages, so this page is in search (the sites server lists it in the host's sitemap). In
+    # path mode users' sites share the host under /s/, so it stays out: noindex (links still
+    # followed). Either way it has its own canonical and the social tags for sharing.
     seo = Seo(SITES_HOME_TITLE, SITES_HOME_DESCRIPTION, f"{sites_base_url.rstrip('/')}/", f"{base}{OG_IMAGE_PATH}")
     return render_page(
         "Static websites, published by AI agents", body, "inline", scripts=scripts, analytics=analytics,
-        footer=site_footer(legal, base=api_base_url), seo=seo, noindex=True,
+        footer=site_footer(legal, base=api_base_url), seo=seo, noindex=not sites_domain,
     ).encode("utf-8")
 
 

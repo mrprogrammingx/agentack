@@ -104,6 +104,13 @@ FAVICONS: dict[str, tuple[bytes, str]] = {
     # The AgenTack brand marks, used by the API host home page.
     "/agentack-logo.svg": ((_HERE / "brand" / "agentack-logo-light.svg").read_bytes(), "image/svg+xml"),
     "/agentack-favicon.svg": ((_HERE / "brand" / "agentack-favicon.svg").read_bytes(), "image/svg+xml"),
+    # PNG copies of the brand mark: Google shows a favicon whose size is a multiple of 48px
+    # more reliably as PNG than as SVG, and phones use the apple-touch-icon on the home
+    # screen. Made from brand/agentack-favicon.svg after changing it:
+    #   rsvg-convert -w 192 -h 192 app/ui/brand/agentack-favicon.svg -o app/ui/icons/agentack-icon-192.png
+    #   rsvg-convert -w 180 -h 180 app/ui/brand/agentack-favicon.svg -o app/ui/icons/agentack-apple-touch-icon.png
+    "/agentack-icon-192.png": ((_ICONS / "agentack-icon-192.png").read_bytes(), "image/png"),
+    "/agentack-apple-touch-icon.png": ((_ICONS / "agentack-apple-touch-icon.png").read_bytes(), "image/png"),
 }
 # Logos of the apps people connect AgenTack to, served at /clients/<name>.svg. Optional:
 # without the file in app/ui/brand/clients/, the "Add to …" button shows no logo.

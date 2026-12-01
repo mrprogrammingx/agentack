@@ -1283,7 +1283,11 @@ def _faq_html(facts: ProductFacts) -> str:
     )
 
 
-AGENTACK_FAVICON_LINKS = ('<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">',)
+AGENTACK_FAVICON_LINKS = (
+    '<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">',
+    '<link rel="icon" href="/agentack-icon-192.png" sizes="192x192" type="image/png">',
+    '<link rel="apple-touch-icon" href="/agentack-apple-touch-icon.png">',
+)
 
 
 def ag_header(facts: ProductFacts) -> str:

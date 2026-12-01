@@ -995,7 +995,14 @@ people's pages (README "Site addresses"), each with its own sitemap. Ship the co
    make smoke AGENTACK_API_BASE_URL=$AP_API AGENTACK_SITES_BASE_URL=$AP_SITES
    ```
 
-   Expected: `200` seven times; every smoke check `PASS`.
+   Expected: `200` seven times; every smoke check `PASS`. The guides show the MCP setup
+   only when the sites container has `AGENTACK_MCP_URL` (docker-compose.yml passes it):
+
+   ```sh
+   curl -sS "https://$AP_ZONE/from-claude?x=1" | grep -c "claude mcp add"
+   ```
+
+   Expected: `1` or more. `0` means the sites container has no MCP URL: check `.env`.
 5. Search Console, the `<sites-domain>` property: keep `https://<sites-domain>/sitemap.xml`
    (it now lists the people's pages) and add `https://agents.<sites-domain>/sitemap.xml`.
    Request indexing for the bare domain's home page. Turnstile needs no change: a hostname

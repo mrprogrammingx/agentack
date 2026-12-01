@@ -10,7 +10,7 @@ Two services run on different origins:
 | Service | Default origin | Job |
 |---|---|---|
 | API (`app.api`) | `http://localhost:8000` | Authenticated management of sites under `/v1`, plus the owner dashboard and an API home page (see Web pages). Owns the SQLite DB and writes site files. |
-| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of each site at `{slug}.{AGENTACK_SITES_DOMAIN}/...` (or under `/s/{slug}/...` with the setting empty), plus a home page at `/` and `/healthz` on the sites host. |
+| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of each site at `{slug}.{AGENTACK_SITES_DOMAIN}/...` (or under `/s/{slug}/...` with the setting empty), plus a home page at `/` and `/healthz` on the sites host. When the bare `AGENTACK_SITES_DOMAIN` is neither the sites host nor the product, it also serves the people's pages there (`app/ui/site_domain.py`: a home page, one guide per AI tool, site names), with their own `sitemap.xml`, `robots.txt` and `llms.txt` (README "Site addresses"). |
 
 `app.storage` holds the code both services share: on-disk layout, path validation and
 the pointer-file format. The sites server mounts only `data/sites` and `data/slugs`,

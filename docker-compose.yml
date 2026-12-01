@@ -102,10 +102,10 @@ services:
     <<: *service
     pull_policy: never # Uses the image api builds; never look for agentack:local in a registry.
     command: ["uvicorn", "--factory", "app.sites.main:create_app", "--host", "0.0.0.0", "--port", "8001"]
-    # DESIGN.md: the sites server gets its data dir, the two public base URLs and the sites domain, and the public
-    # Turnstile site key and trial TTL for the "Try it free" card on its home page (none of
-    # them secrets), and nothing else: no keys, no Turnstile secret, no salt, no
-    # ANTHROPIC_API_KEY, no env_file, and no DB mount.
+    # DESIGN.md: the sites server gets its data dir, the two public base URLs, the sites domain
+    # and the MCP URL, and the public settings its pages show (the Turnstile site key, trial
+    # rules, analytics ids; none of them secrets), and nothing else: no keys, no Turnstile
+    # secret, no salt, no ANTHROPIC_API_KEY, no env_file, and no DB mount.
     environment:
       AGENTACK_DATA_DIR: /data
       AGENTACK_API_BASE_URL: ${AGENTACK_API_BASE_URL:-http://localhost:8000}
@@ -131,6 +131,9 @@ services:
       AGENTACK_PRIVACY_URL: ${AGENTACK_PRIVACY_URL:-}
       # Search engines may index sites made with standard keys (true); default: noindex.
       AGENTACK_INDEX_USER_SITES: ${AGENTACK_INDEX_USER_SITES:-false}
+      # The hosted MCP server's public URL (not a secret): the people's pages at the bare
+      # sites domain show the MCP setup for Claude, Gemini CLI and Cursor only when it is set.
+      AGENTACK_MCP_URL: ${AGENTACK_MCP_URL:-}
     volumes: # DESIGN.md overview: only data/sites and data/slugs, read-only; agentpages.db is never mounted here.
       - type: volume
         source: agentack_data

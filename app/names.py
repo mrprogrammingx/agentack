@@ -52,6 +52,9 @@ NAME_RULES = (
 # How long the name of a deleted site stays unavailable to every key but the one that had it.
 RELEASE_DAYS = 90
 
+# How many times one site may be renamed in any 24 hours (PATCH /v1/sites/{id}).
+RENAMES_PER_DAY = 5
+
 BLOCKLIST = Path(__file__).with_name("names_blocklist.txt")
 # Terms this long or longer block anywhere in a name; shorter ones only as a whole part, so
 # "class", "assistant" and "upsilon" stay fine.

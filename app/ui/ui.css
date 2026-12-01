@@ -144,16 +144,12 @@ main {
   padding-bottom: 4rem;
 }
 
-/* The one footer on AgenTack's own pages (never on users' sites): the links and the
-   copyright line on one row on wide screens, wrapping onto short rows on phones. Colours
-   come from the page's tokens, so it is light on people's pages and dark on agent pages. */
+/* The one footer on AgenTack's own pages (never on users' sites): labeled groups of links
+   in columns that fill the width on wide screens and stack on phones, then the copyright
+   line. Colours come from the page's tokens, so it is light on people's pages and dark on
+   agent pages. */
 .site-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1.5rem;
-  padding-top: 1.25rem;
+  padding-top: 2rem;
   padding-bottom: 2rem;
   border-top: 1px solid var(--border);
   font-size: 0.875rem;
@@ -164,10 +160,28 @@ main {
   color: var(--muted);
 }
 
+.site-footer a:hover {
+  color: var(--text);
+}
+
+.footer-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1.5rem 2rem;
+}
+
+.footer-label {
+  margin: 0 0 0.5rem;
+  color: var(--text);
+  font-weight: 700;
+}
+
 .footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 1.25rem;
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .footer-links a {
@@ -176,17 +190,9 @@ main {
 }
 
 .footer-copy {
-  margin: 0;
-}
-
-/* The guides take a row of their own above the other links. */
-.footer-guides {
-  flex-basis: 100%;
-}
-
-.footer-label {
-  padding: 0.2rem 0;
-  font-weight: 600;
+  margin: 1.75rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
 }
 
 .brand {
@@ -2812,4 +2818,567 @@ td {
 
 .connect-ideas h2 {
   font-size: 1.3rem;
+}
+
+/* The people's pages at the bare sites domain (app/ui/site_domain.py): a landing page in the
+   light AgenTack look, scoped to .ag-sites so the product's pages don't change. A wide hero
+   beside a browser window drawn in CSS, numbered steps, cards and a closing band; every grid
+   stacks on phones. Light only, like .ag-home; no images beyond inline SVG icons. */
+.ag-sites main {
+  max-width: 76rem;
+  padding-bottom: 3rem;
+}
+
+.ag-sites :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.ag-sites code {
+  overflow-wrap: anywhere;
+}
+
+.sd-hero {
+  display: grid;
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: center;
+  padding: clamp(2rem, 7vw, 5.5rem) 0 clamp(2.5rem, 7vw, 5rem);
+}
+
+@media (min-width: 56rem) {
+  .sd-hero {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  }
+}
+
+.sd-hero-text {
+  min-width: 0;
+}
+
+.sd-eyebrow {
+  display: inline-block;
+  margin: 0 0 1rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--ag-teal-ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.sd-hero h1 {
+  max-width: 20ch;
+  margin: 0 0 1.25rem;
+  color: var(--ag-navy);
+  font-size: clamp(2.2rem, 1.4rem + 3.4vw, 3.9rem);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+}
+
+.sd-lead {
+  max-width: 38rem;
+  margin: 0 0 2rem;
+  color: var(--ag-muted);
+  font-size: clamp(1.0625rem, 1rem + 0.45vw, 1.3rem);
+  line-height: 1.55;
+}
+
+.sd-lead strong {
+  color: var(--ag-navy);
+  overflow-wrap: anywhere;
+}
+
+.sd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.sd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.6rem 1.5rem;
+  border: 2px solid var(--ag-navy);
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sd-btn-primary {
+  background: var(--ag-navy);
+  color: #ffffff;
+}
+
+.sd-btn-primary:hover {
+  border-color: #0f1e35;
+  background: #0f1e35;
+}
+
+.sd-btn-ghost {
+  background: #ffffff;
+  color: var(--ag-navy);
+}
+
+.sd-btn-ghost:hover {
+  background: var(--badge-bg);
+}
+
+.sd-note {
+  max-width: 38rem;
+  margin: 1rem 0 0;
+  color: var(--ag-muted);
+  font-size: 0.9375rem;
+}
+
+/* The browser window: an address bar with the example address, a page sketched in blocks. */
+.sd-window {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 0 0 10px rgba(127, 230, 234, 0.25), var(--shadow-lg);
+  overflow: hidden;
+}
+
+.sd-window-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--ag-bg);
+}
+
+.sd-dots {
+  display: flex;
+  flex: none;
+  gap: 0.35rem;
+}
+
+.sd-dots i {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: var(--border-strong);
+  opacity: 0.45;
+}
+
+.sd-url {
+  flex: 1;
+  min-width: 0;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  color: var(--ag-navy);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-window-page {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.75rem 1.5rem 2rem;
+}
+
+.sd-line {
+  display: block;
+  height: 0.7rem;
+  border-radius: 999px;
+  background: #e3ecee;
+}
+
+.sd-line-title {
+  width: 60%;
+  height: 1.4rem;
+  background: var(--ag-navy);
+  opacity: 0.85;
+}
+
+.sd-line-short {
+  width: 70%;
+}
+
+.sd-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+
+.sd-tiles i {
+  height: 4.5rem;
+  border-radius: 10px;
+  background: linear-gradient(150deg, var(--ag-cyan), var(--ag-teal));
+  opacity: 0.55;
+}
+
+.sd-tiles i + i {
+  opacity: 0.35;
+}
+
+.sd-window-live {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--ag-navy);
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.sd-live-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: #6fe3b4;
+}
+
+/* Sections, steps and cards. */
+.sd-section {
+  padding: clamp(2.5rem, 6vw, 4.5rem) 0 0;
+  scroll-margin-top: 1rem;
+}
+
+.sd-section > h2,
+.sd-closing h2 {
+  margin: 0 0 0.5rem;
+  color: var(--ag-navy);
+  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.sd-section-lead {
+  max-width: 40rem;
+  margin: 0 0 2rem;
+  color: var(--ag-muted);
+  font-size: 1.0625rem;
+}
+
+.sd-steps,
+.sd-cards {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Three steps: one row from tablet width up, one column on phones. */
+.sd-steps {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 44rem) {
+  .sd-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.sd-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+/* Six guides: three to a row on wide screens, so no card is left alone on a row. */
+@media (min-width: 56rem) {
+  .sd-cards-guides {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* The honest limits: one card across the whole row, its points side by side when they fit. */
+.sd-cards .sd-card-limits {
+  grid-column: 1 / -1;
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  box-shadow: none;
+}
+
+.sd-card-limits ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.5rem 2rem;
+}
+
+.sd-card-limits li + li {
+  margin-top: 0;
+}
+
+.sd-step,
+.sd-card,
+.sd-faq-item {
+  position: relative;
+  min-width: 0;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.sd-step h3,
+.sd-card h3,
+.sd-faq-item h3 {
+  margin: 0 0 0.4rem;
+  color: var(--ag-navy);
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
+.sd-step p,
+.sd-card p,
+.sd-faq-item p {
+  margin: 0;
+  color: var(--ag-muted);
+}
+
+.sd-card ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--ag-muted);
+}
+
+.sd-card li + li {
+  margin-top: 0.4rem;
+}
+
+.sd-step-n {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-bottom: 1rem;
+  border-radius: 50%;
+  background: var(--ag-navy);
+  color: #ffffff;
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.sd-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-bottom: 1rem;
+  border-radius: 12px;
+  background: var(--badge-bg);
+  color: var(--ag-teal-ink);
+}
+
+/* A guide card is one link: its heading's link covers the card, so the whole card clicks. */
+.sd-card-link h3 a {
+  color: var(--ag-navy);
+  text-decoration: none;
+}
+
+.sd-card-link h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+}
+
+.sd-card-link h3 a::before {
+  content: "→ ";
+  color: var(--ag-teal-ink);
+}
+
+.sd-card-link:hover {
+  border-color: var(--ag-teal-ink);
+}
+
+.sd-card-link:hover h3 a {
+  text-decoration: underline;
+}
+
+.sd-card-link:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.sd-card-link h3 a:focus-visible {
+  outline: none;
+}
+
+.sd-faq {
+  max-width: 52rem;
+}
+
+.sd-faq-item + .sd-faq-item {
+  margin-top: 0.75rem;
+}
+
+/* The closing band: navy, white text, the same two buttons inverted. */
+.sd-closing {
+  margin: clamp(3rem, 7vw, 5rem) 0 0;
+  padding: clamp(2rem, 6vw, 3.5rem);
+  border-radius: 28px;
+  background: linear-gradient(150deg, #22406a, var(--ag-navy) 60%, #12213a);
+  color: #ffffff;
+  text-align: center;
+}
+
+.sd-closing h2 {
+  color: #ffffff;
+}
+
+.sd-closing p {
+  max-width: 36rem;
+  margin: 0 auto 1.75rem;
+  color: var(--hero-muted);
+  font-size: 1.0625rem;
+}
+
+.sd-closing .sd-actions {
+  justify-content: center;
+}
+
+.sd-closing .sd-btn-primary {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: var(--ag-navy);
+}
+
+.sd-closing .sd-btn-primary:hover {
+  background: var(--ag-cyan);
+  border-color: var(--ag-cyan);
+}
+
+.sd-closing .sd-btn-ghost {
+  border-color: rgba(255, 255, 255, 0.7);
+  background: transparent;
+  color: #ffffff;
+}
+
+.sd-closing .sd-btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.sd-closing .sd-closing-dev {
+  margin: 1.75rem auto 0;
+  font-size: 0.9375rem;
+}
+
+.sd-closing a:not(.sd-btn) {
+  color: #ffffff;
+}
+
+.sd-closing :focus-visible {
+  outline-color: var(--ag-cyan);
+}
+
+/* The guides: a shorter hero with a breadcrumb, then the guide's column with its sections as
+   cards, the questions and the closing band. */
+.sd-hero-guide {
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: clamp(1.5rem, 4vw, 3rem);
+}
+
+.sd-hero-guide .sd-hero-text {
+  width: 100%;
+  max-width: 50rem;
+  margin: 0 auto;
+}
+
+.sd-hero-guide h1 {
+  max-width: 24ch;
+  font-size: clamp(2rem, 1.4rem + 2.6vw, 3.2rem);
+}
+
+.sd-hero-guide .sd-lead {
+  margin-bottom: 0;
+}
+
+.sd-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  color: var(--ag-muted);
+  font-size: 0.9375rem;
+}
+
+.sd-crumbs li + li::before {
+  content: "/";
+  margin-right: 0.5rem;
+  color: var(--border-strong);
+}
+
+.sd-guide {
+  max-width: 50rem;
+}
+
+.sd-guide > section:not(.sd-faq) {
+  margin-top: 1.25rem;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.sd-guide > section:not(.sd-faq) > h2 {
+  margin-top: 0;
+}
+
+.sd-guide pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.sd-guide .sd-faq {
+  padding-top: 2.5rem;
+}
+
+.sd-guide .sd-faq > h2 {
+  font-size: 1.6rem;
+}
+
+/* Header: the two page links step aside on phones; Dashboard and Start free stay. */
+@media (max-width: 40rem) {
+  .ag-sites .ag-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 30rem) {
+  .sd-actions .sd-btn {
+    flex: 1 1 100%;
+  }
+
+  .sd-window-page {
+    padding: 1.25rem 1rem 1.5rem;
+  }
+
+  .sd-tiles i {
+    height: 3rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .sd-step-n,
+  .sd-window-live,
+  .sd-closing {
+    border: 1px solid CanvasText;
+  }
 }

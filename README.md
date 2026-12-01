@@ -132,7 +132,7 @@ The sites domain then has three kinds of host, all served by the read-only sites
 | Host | Serves |
 |---|---|
 | `agents.<sites domain>` (`AGENTACK_SITES_BASE_URL`) | the page for developers and agents, `/guest`, and that host's own `sitemap.xml` and `robots.txt` |
-| `<sites domain>` | the people's pages (`app/ui/site_domain.py`): a home page and one guide per AI tool (ChatGPT, Claude, Gemini, Grok, Cursor) plus site names, in the light look of the product's pages, with their own `sitemap.xml`, `robots.txt` (every crawler welcome) and `llms.txt` |
+| `<sites domain>` | the people's pages (`app/ui/site_domain.py`): a landing page (hero, how it works, a card per guide, what you get and its limits, questions in FAQPage JSON-LD, a closing call to action) and one guide per AI tool (ChatGPT, Claude, Gemini, Grok, Cursor) plus site names, each with a breadcrumb; in the light look of the product's pages with their own layout (`.ag-sites` in `ui.css`), and their own `sitemap.xml`, `robots.txt` (every crawler welcome) and `llms.txt` |
 | `<name>.<sites domain>` | users' sites |
 
 The bare domain gets those pages only when it is neither the sites host nor the product
@@ -610,8 +610,10 @@ contact from `AGENTACK_CONTACT_EMAIL` (else `AGENTACK_ABUSE_EMAIL`), and abuse r
 session lifetimes, the guest time, the cleanup interval) come from the code and settings that
 enforce them, and its analytics part follows `AGENTACK_GA_ID` and `AGENTACK_CLARITY_ID`.
 `LEGAL_VERSION` in `app/legal.py` is their "Last updated" date: bump it when either page
-changes in substance. Every page of ours (never users' sites) has one footer: About, Terms,
-Privacy, Contact, For developers and the copyright line.
+changes in substance. Every page of ours (never users' sites) has one footer, its links in
+labeled groups that sit side by side on wide screens and stack on phones: "Guides" (the
+product's guides), "Publish from your AI tool" (the bare sites domain's guides, when it has
+them), "AgenTack" (About, Terms, Privacy, Contact, For developers), then the copyright line.
 
 **Meet the founder.** With `AGENTACK_FOUNDER_NAME` set, `/about` shows "Meet the founder" in
 place of "Who runs it": the photo, name, role, bio, the links (`rel="me noopener"`, new tab)

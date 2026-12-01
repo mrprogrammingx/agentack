@@ -23,13 +23,34 @@
   const MAX_BODY_BYTES = 5 * 1024 * 1024;
   const SKIPPED_SHOWN = 50;
 
+  // Site names (README "Site names"), mirrored from app/names.py for fast feedback only; the
+  // server decides, and GET /v1/names/{name} says whether a name is free.
+  const NAME_RE = /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/;
+  const NAME_MAX = 30;
+  const NAME_RULES =
+    "A site name is 3 to 30 characters: lowercase letters a-z, digits and hyphens. It starts with a " +
+    "letter, ends with a letter or a digit, and has no two hyphens in a row.";
+  const NAME_CHECK_DELAY_MS = 400;
+  // Letters NFKD doesn't take apart into ASCII (the same table as app/names.py).
+  const SPELLED_OUT = {
+    "ß": "ss", "æ": "ae", "Æ": "ae", "ø": "o", "Ø": "o", "œ": "oe", "Œ": "oe", "đ": "d", "Đ": "d",
+    "ł": "l", "Ł": "l", "þ": "th", "Þ": "th", "ð": "d", "Ð": "d", "ı": "i",
+  };
+
   let apiKey = null;
   // Signed in by email (the people's /login): the API takes the HttpOnly session cookie in
   // place of a key, so there is no key in this page at all.
   let sessionMode = false;
   let lastLoadUnauthorized = false;
   let lastAuthMessage = "";
+  // The files of the folder picked to publish (the request body is built when it is sent).
   let pendingPublish = null;
+  // The site name field: shown only for keys that may choose a name. nameTouched: the person
+  // typed in it, so a newly picked folder doesn't replace their name with its title.
+  let canChooseName = false;
+  let nameTouched = false;
+  let nameTimer = null;
+  let nameSeq = 0;
   let expiryTimer = null;
   let expiryTick = null;
 
@@ -92,6 +113,11 @@
     publishSummary: document.getElementById("publish-summary"),
     publishButton: document.getElementById("publish-button"),
     publishResult: document.getElementById("publish-result"),
+    publishCard: document.getElementById("publish"),
+    publishNameRow: document.getElementById("publish-name-row"),
+    publishName: document.getElementById("publish-name"),
+    publishAddress: document.getElementById("publish-address"),
+    publishNameCheck: document.getElementById("publish-name-check"),
     keepRow: document.getElementById("keep-row"),
     keepSites: document.getElementById("keep-sites"),
     keepDialog: document.getElementById("keep-dialog"),
@@ -242,6 +268,7 @@
     sessionMode = false;
     forgetKey();
     resetPublish();
+    showNameField(false);
     els.list.replaceChildren();
     if (els.plan) {
       els.plan.hidden = true;
@@ -437,6 +464,8 @@
       els.plan.textContent = text;
     }
     els.plan.hidden = false;
+    // A guest (trial) key can't choose a name: its sites always get a random one.
+    showNameField(body.kind !== "trial");
     if (typeof body.expires_in === "number" && body.expires_in >= 0) {
       startExpiry(body.expires_in);
     }
@@ -801,7 +830,7 @@
     if (size > MAX_BODY_BYTES) {
       return refuse("The upload would be " + (size / (1024 * 1024)).toFixed(1) + " MiB; the limit is 5 MiB.");
     }
-    return { ok: true, body: body, count: files.length, skipped: skipped };
+    return { ok: true, body: body, files: files, count: files.length, skipped: skipped };
   }
 
   function skippedDetails(skipped) {
@@ -828,6 +857,192 @@
 
   function filesWord(count) {
     return count === 1 ? "1 file" : count + " files";
+  }
+
+  // The site name field
+
+  function validName(name) {
+    return NAME_RE.test(name) && name.indexOf("--") === -1;
+  }
+
+  // The name being typed, trimmed and lowercased. Only ASCII is lowercased (like the server),
+  // so no Unicode letter can turn into an ASCII one.
+  function currentName() {
+    if (!els.publishName) {
+      return "";
+    }
+    const raw = String(els.publishName.value || "").trim();
+    return /^[\x00-\x7f]*$/.test(raw) ? raw.toLowerCase() : raw;
+  }
+
+  function trimName(name, limit) {
+    if (name.length <= limit) {
+      return name;
+    }
+    let cut = name.slice(0, limit + 1);
+    cut = cut.indexOf("-") === -1 ? name.slice(0, limit) : cut.slice(0, cut.lastIndexOf("-"));
+    return cut.replace(/^-+|-+$/g, "");
+  }
+
+  // A name from a page title, the way app/names.py from_text makes one: ASCII where that's
+  // trivial, lowercase, hyphens between words, starting at the first letter, at most 30.
+  function nameFromTitle(text) {
+    let s = String(text).replace(/['\u2019]/g, "");
+    s = s.replace(/[ßæÆøØœŒđĐłŁþÞðÐı]/g, function (ch) {
+      return SPELLED_OUT[ch];
+    });
+    s = s.normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase();
+    s = s.replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+$/, "");
+    s = trimName(s, NAME_MAX);
+    return validName(s) ? s : "";
+  }
+
+  const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+  function decodeEntities(text) {
+    return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, function (whole, ref) {
+      if (ref[0] === "#") {
+        const code = ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+      }
+      return Object.prototype.hasOwnProperty.call(ENTITIES, ref.toLowerCase()) ? ENTITIES[ref.toLowerCase()] : " ";
+    });
+  }
+
+  // The page's <title>, or else its first <h1>, as plain text ("" if neither has a name).
+  function titleOf(html) {
+    for (const pattern of [/<title[^>]*>([\s\S]*?)<\/title>/i, /<h1[^>]*>([\s\S]*?)<\/h1>/i]) {
+      const found = pattern.exec(html);
+      if (found) {
+        const text = decodeEntities(found[1].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+        if (nameFromTitle(text)) {
+          return text;
+        }
+      }
+    }
+    return "";
+  }
+
+  function addressFor(name) {
+    const template = (els.publishCard && els.publishCard.getAttribute("data-address")) || "";
+    return template ? template.split("<slug>").join(name) : "";
+  }
+
+  function showNameField(on) {
+    const wasOn = canChooseName;
+    canChooseName = Boolean(on) && Boolean(els.publishName && els.publishNameRow);
+    if (els.publishNameRow) {
+      els.publishNameRow.hidden = !canChooseName;
+    }
+    if (!canChooseName) {
+      resetName();
+    } else if (!wasOn) {
+      showAddress();
+    }
+  }
+
+  function resetName() {
+    nameTouched = false;
+    nameSeq++;
+    if (nameTimer !== null) {
+      clearTimeout(nameTimer);
+      nameTimer = null;
+    }
+    if (els.publishName) {
+      els.publishName.value = "";
+    }
+    showAddress();
+  }
+
+  // The address line, and the rules when the name can't be one. Nothing is fetched here.
+  function showAddress() {
+    if (!els.publishAddress || !els.publishNameCheck) {
+      return;
+    }
+    const name = currentName();
+    els.publishNameCheck.replaceChildren();
+    if (!name) {
+      els.publishAddress.textContent = "Leave it empty to get a name from your page's title, or a random one.";
+      return;
+    }
+    if (!validName(name)) {
+      els.publishAddress.textContent = "";
+      els.publishNameCheck.textContent = NAME_RULES;
+      return;
+    }
+    const address = addressFor(name);
+    els.publishAddress.textContent = address ? "Address: " + address : "";
+  }
+
+  // Called on every change of the field: the address at once, the check after a pause.
+  function scheduleNameCheck() {
+    nameSeq++;
+    if (nameTimer !== null) {
+      clearTimeout(nameTimer);
+      nameTimer = null;
+    }
+    showAddress();
+    const name = currentName();
+    if (!canChooseName || !signedIn() || !validName(name)) {
+      return;
+    }
+    const seq = nameSeq;
+    nameTimer = setTimeout(function () {
+      nameTimer = null;
+      checkName(name, seq);
+    }, NAME_CHECK_DELAY_MS);
+  }
+
+  async function checkName(name, seq) {
+    els.publishNameCheck.textContent = "Checking…";
+    const result = await settle(fetch("/v1/names/" + encodeURIComponent(name), requestOptions("GET")));
+    if (seq !== nameSeq) {
+      // The field changed since: a newer check (or none) owns the line.
+      return;
+    }
+    els.publishNameCheck.replaceChildren();
+    const body = result.body;
+    if (result.status === 200 && body && typeof body.available === "boolean") {
+      if (body.available) {
+        els.publishNameCheck.textContent = "Available.";
+        return;
+      }
+      els.publishNameCheck.append("Not available.");
+      const suggestion = typeof body.suggestion === "string" ? body.suggestion : "";
+      if (validName(suggestion)) {
+        const use = button(suggestion, "secondary suggestion");
+        use.setAttribute("aria-label", "Use " + suggestion);
+        use.addEventListener("click", function () {
+          els.publishName.value = suggestion;
+          nameTouched = true;
+          scheduleNameCheck();
+          els.publishName.focus();
+        });
+        els.publishNameCheck.append(" Try ", use);
+      }
+      return;
+    }
+    if (result.status !== 0 && result.status !== 401) {
+      els.publishNameCheck.textContent = serverMessage(result, "Could not check the name (HTTP " + result.status + ").");
+    }
+  }
+
+  function nameEdited() {
+    // An emptied field may be filled from the next folder's title again.
+    nameTouched = currentName() !== "";
+    scheduleNameCheck();
+  }
+
+  // A newly picked folder: put its title's name in the field, unless the person typed one.
+  function prefillName(files) {
+    if (!canChooseName || nameTouched) {
+      return;
+    }
+    const index = files.find(function (file) {
+      return file.path === "index.html" && file.encoding === "utf8";
+    });
+    els.publishName.value = index ? nameFromTitle(titleOf(index.content)) : "";
+    scheduleNameCheck();
   }
 
   // Publishing a new site
@@ -857,9 +1072,10 @@
       fail(prepared.error);
       line.textContent = "Nothing to publish yet.";
     } else {
-      pendingPublish = prepared.body;
+      pendingPublish = prepared.files;
       line.textContent = filesWord(prepared.count) + " ready to publish.";
       els.publishButton.disabled = false;
+      prefillName(prepared.files);
     }
     els.publishSummary.append(line);
     const details = skippedDetails(prepared.skipped);
@@ -891,7 +1107,13 @@
     if (pendingPublish === null || !signedIn()) {
       return;
     }
-    const body = pendingPublish;
+    const request = { files: pendingPublish };
+    // An empty field: the server picks the name (from the title, else a random one).
+    const name = canChooseName ? currentName() : "";
+    if (name) {
+      request.name = name;
+    }
+    const body = JSON.stringify(request);
     els.publishButton.disabled = true;
     clearMessages();
     say("Publishing…");
@@ -907,6 +1129,7 @@
       return;
     }
     resetPublish();
+    resetName();
     await loadSites();
     if (signedIn()) {
       showPublished(result.body.url);
@@ -1240,6 +1463,9 @@
   });
   els.publishFolder.addEventListener("change", choosePublish);
   els.publishButton.addEventListener("click", publish);
+  if (els.publishName) {
+    els.publishName.addEventListener("input", nameEdited);
+  }
   els.refresh.addEventListener("click", function () {
     loadSites();
   });

@@ -27,9 +27,16 @@ def test_body_size_boundary(api, make_key, mode, size, status, code):
 @pytest.mark.parametrize(
     ("slug", "status"),
     [
-        ("k3vq7m2xw4tpa5r", 404),  # 15 chars
-        ("k3vq7m2xw4tpa5rex", 404),  # 17 chars
-        ("k3vq7m2xw4tpa5re", 308),  # 16 chars, valid shape, does not exist
+        ("k3vq7m2xw4tpa5re", 308),  # an old slug: 16 chars, valid shape, does not exist
+        ("k3vq7m2xw4tpa5r", 308),  # a name (app/names.py): 3-30 chars, valid shape
+        ("abc", 308),
+        ("a" * 30, 308),
+        ("ab", 404),  # too short for a name
+        ("a" * 31, 404),  # too long for a name, and not an old slug
+        ("1abc", 404),  # a name starts with a letter
+        ("ab--c", 404),
+        ("trial", 404),  # reserved: a directory inside data/slugs/
+        ("www", 404),
     ],
 )
 def test_slug_shape(sites, slug, status):

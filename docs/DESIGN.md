@@ -208,8 +208,10 @@ line under its toolbar, and a trial key's live countdown ("Expires in 59:37") be
  "created_at": "2026-10-21T19:00:00Z", "updated_at": "2026-10-21T19:30:00Z"}
 ```
 
-- `id` is a random UUIDv4. `slug` is 16 random chars of `[a-z2-7]` (80 bits), generated
-  by the server. Both are unguessable. `url` is built by `app.siteurl.site_url()`:
+- `id` is a random UUIDv4 (unguessable). `slug` is the site's name (README "Site names",
+  `app/names.py`): chosen with `"name"` on `POST /v1/sites`, or picked by the server from the
+  page's `<title>`, else a readable random `adjective-noun-NNNN`. Sites made before names
+  keep their 16 random chars of `[a-z2-7]` (80 bits). Names are readable, so guessable. `url` is built by `app.siteurl.site_url()`:
   `{scheme}://{slug}.{AGENTACK_SITES_DOMAIN}/` (scheme from `AGENTACK_SITES_BASE_URL`), or
   `{AGENTACK_SITES_BASE_URL}/s/{slug}/` when `AGENTACK_SITES_DOMAIN` is empty.
 - `status` is always `"live"` in this phase (uploads are synchronous).
@@ -379,8 +381,9 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 With `AGENTACK_SITES_DOMAIN` set, the sites server first routes by `Host` (lowercased, any
 port stripped the same way on both sides):
 
-- `{slug}.{domain}`, exactly one label matching `^[a-z2-7]{16}$` and not a reserved name
-  (`www`, `api`, `mcp`, `sites`, …): that site, served at the root. Its paths follow the
+- `{slug}.{domain}`, exactly one label that is a valid site name (`app.names.is_site_label`:
+  an old `^[a-z2-7]{16}$` slug or a 3-30 character name) and not a reserved name
+  (`www`, `api`, `mcp`, `sites`, `trial`, `expired`, …): that site, served at the root. Its paths follow the
   rules below with `/` in place of `/s/{slug}/`. A site with no `robots.txt` gets a default
   one (search engines allowed, so they read the noindex; AI training crawlers kept out).
 - The host of `AGENTACK_SITES_BASE_URL`: the home page, `/guest`, static files,
@@ -399,7 +402,7 @@ With the setting empty the server ignores `Host` and everything below applies as
   It touches no data, does no slug regex check and carries the same security headers.
 - `GET /` returns the sites home page (see Web pages). Any other path outside `/s/`
   returns 404.
-- `/s/{slug}` redirects (308) to `/s/{slug}/` when the slug matches `^[a-z2-7]{16}$`.
+- `/s/{slug}` redirects (308) to `/s/{slug}/` when the slug is a valid site name.
   It doesn't check whether the slug exists, so the redirect reveals nothing. The query
   string is dropped.
 - `index.html` is required at the root of every site. A request path that is empty or
@@ -411,7 +414,7 @@ With the setting empty the server ignores `Host` and everything below applies as
   `slugs/{slug}` (UUIDv4) → read and validate `sites/{id}/current` (`^v[1-9][0-9]*$`) →
   check the path rules → resolve the path and confirm it stays inside the version folder.
   A failure at any step returns 404 (see Pointer-file format).
-- A slug that doesn't match `^[a-z2-7]{16}$`, an unknown slug, a missing file, a
+- A slug that isn't a valid site name, an unknown slug, a missing file, a
   directory requested without a trailing `/`, a hidden file, any traversal attempt or
   any other unknown path returns **404** with one static HTML page, byte-identical
   whatever the cause. It never reflects any part of the request (path, query, headers
@@ -513,7 +516,7 @@ threat that matters, so the dashboard is built to leave no opening:
 | Zip-slip, zip bombs | No archives: uploads are JSON with one entry per file. |
 | Oversized or chunked uploads | Streamed byte count (5 MiB), per-file limit after decode (1 MiB), 100 files per site, 10 sites per key. |
 | Cross-tenant access | Every site query filters by the caller's key id. Another key's site is 404, never 403. |
-| ID or slug enumeration | Random UUIDv4 ids and 80-bit random slugs. Uniform 404s. The redirect doesn't check existence. |
+| ID or slug enumeration | Random UUIDv4 ids. Site names are readable and guessable (old sites keep 80-bit random slugs); `GET /v1/names/{name}` needs a key and is limited to 30 checks a minute. Uniform 404s. The redirect doesn't check existence. |
 | Uploaded JS attacking the API | Separate origin. API keys are bearer headers; the email sign-in session is a `__Host-` cookie that a site's subdomain can't read or set, and the `/v1` routes accept it for writes only from the API's own origin. Only `POST /v1/trial-keys` sends CORS headers, for exactly the sites home origin; sandboxed pages send `Origin: null`, so their JSON preflight fails. |
 | Uploaded JS attacking other sites | CSP `sandbox` without `allow-same-origin` gives every page an opaque origin, so pages can't read each other or share storage. |
 | Malicious SVG or HTML | Served only from the sites origin, under the same CSP sandbox. |

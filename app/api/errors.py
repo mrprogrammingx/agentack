@@ -83,6 +83,28 @@ def key_expired() -> ApiError:
     return ApiError(401, "key_expired", KEY_EXPIRED_MESSAGE, headers={"WWW-Authenticate": "Bearer"})
 
 
+def name_invalid() -> ApiError:
+    """A requested site name that breaks the format rules. The message is the rules."""
+    from app.names import NAME_RULES
+
+    return ApiError(400, "name_invalid", NAME_RULES[0].upper() + NAME_RULES[1:])
+
+
+def name_unavailable() -> ApiError:
+    """One answer for a name that is taken, reserved, filtered or recently released, so the
+    API can't be used to learn which (or which words the filter holds)."""
+    return ApiError(
+        409,
+        "name_unavailable",
+        "That site name is not available. Choose another; GET /v1/names/{name} checks one and suggests another.",
+    )
+
+
+def name_not_allowed() -> ApiError:
+    """A free trial key asked for a name: trial sites always get a random one."""
+    return ApiError(403, "name_not_allowed", "Free trial keys can't choose a site name; trial sites get a random one.")
+
+
 def _phrase(status_code: int) -> str:
     try:
         return HTTPStatus(status_code).phrase.lower()

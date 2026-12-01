@@ -101,9 +101,9 @@ the home page demo.
 - **Set** (production: the zone, e.g. `example.com`): each site lives at
   `<scheme>://<slug>.<domain>/`, the scheme taken from `AGENTACK_SITES_BASE_URL`. Every
   site is its own origin, so root-absolute links (`href="/style.css"`) work. The sites
-  server routes by `Host`: exactly one label that is a slug (`[a-z2-7]{16}`, compared in
-  lowercase, any port ignored on both sides) directly under the domain serves that site at
-  `/`; the host of `AGENTACK_SITES_BASE_URL` keeps the sites home page, `/guest`, static
+  server routes by `Host`: exactly one label that is a valid site name (see
+  [Site names](#site-names); compared in lowercase, any port ignored on both sides) directly
+  under the domain serves that site at `/`; the host of `AGENTACK_SITES_BASE_URL` keeps the sites home page, `/guest`, static
   files and `robots.txt`, and answers every old `/s/<slug>/<path>?<query>` with a 301 to the
   site's own address (built only from the validated slug and the configured domain, never
   from the request). Every other host gets the plain 404; `/healthz` answers on any
@@ -128,6 +128,59 @@ can live on that domain's apex (`AGENTACK_SITES_BASE_URL=https://<sites domain>`
 is no label, so it never names a site. Putting the product on its own domain is
 configuration only (deploy/RUNBOOK.md, step l4). Sign-in cookies belong to one host, so
 everyone signs in again after it.
+
+### Site names
+
+A site's name is the first label of its address (`<name>.<domain>`, or the part after
+`/s/`). `app/names.py` is the one check of what may name a site, used by the storage
+layout, the sites server's routing and `/s/` links. Two shapes are valid:
+
+- **Names** (every new site): 3 to 30 characters of `[a-z0-9-]`, starting with a letter,
+  ending with a letter or a digit, with no `--` (so no `xn--` punycode). A requested name
+  is trimmed and lowercased; anything else is refused (`name_invalid`), never fixed.
+- **Old slugs**: the 16 random characters of `[a-z2-7]` of sites made before names. They
+  keep working at the same addresses in both modes; nothing rewrites them.
+
+`www`, `api`, `mcp`, `sites`, `admin`, `app`, `mail`, `static`, `status`, `send`, `rsend`,
+`expired` and `trial` are reserved (`RESERVED_LABELS`; the last two are directories inside
+`data/slugs/`): they never route to a site, even if a pointer file existed.
+
+**Choosing.** `POST /v1/sites` takes an optional `"name"`. Without one, standard and kept
+keys get a name from the uploaded `index.html`'s `<title>` (else its first `<h1>`):
+accents dropped, lowercased, hyphens between words, cut to 30 at a hyphen. If that name is
+taken, `-2` to `-9` are tried; if it's blocked or all are taken, the site gets a readable
+random name, `adjective-noun-NNNN` (`calm-river-4821`, from `app/name_words.py`), and after
+a few collisions an old-style random slug, so publishing never fails because of names. Free
+trial keys always get a random name and can't choose one (`name_not_allowed`). The
+dashboard's "Site name" field fills itself from the folder's title, shows the full address
+and checks it as you type (`GET /v1/names/{name}`); empty, the server picks.
+
+**Blocked names.** Every new name, chosen or picked, goes through a filter
+(`app/names_blocklist.txt`): profanity and slurs (the English list from LDNOOBW, CC BY 4.0,
+plus a few common words in German, French, Spanish and Persian), names that imitate this
+service, AI companies, big brands, banks, couriers and tax offices, and phishing words
+(`login`, `verify`, `account`, `wallet`, …). Matching ignores hyphens and digits after
+mapping look-alikes (`0`→o, `1`→l, `3`→e, `4`→a, `5`→s, `7`→t, `8`→b). Every term blocks
+as a whole word or a run of words (`sign-in` is `signin`); terms of 5 or more letters also
+block inside a word, except the phishing words and generic ones like `bank` and `police`
+(marked `=` in the list), which block only as whole words: `my-account` is blocked,
+`accountant-portfolio` isn't. Brands block anywhere, so `apple-support` is blocked while
+`customer-support-guide` passes, and `classroom-notes`, `assistant-guide` and
+`upsilon-math` pass too. A short allow list keeps ordinary words such as `therapist`,
+`basement` and `pineapple` usable.
+
+**Released names.** When a site is deleted (by its owner, the purger or an operator), its
+name goes into the `released_names` table and stays unavailable to every other key for 90
+days, so nobody else can put a site at an address people still have; the key that deleted
+it can take it back. After an operator's `delete-site` (an abuse report) the name is held
+from its own key too, so the same site can't come straight back at the same address.
+`agentack release-name NAME` frees one early. Taken, reserved, blocked
+and released names all get the same answer, `409 name_unavailable`, so the API can't be
+used to learn which. The name is checked and inserted in one write transaction, and
+`sites.slug` is `UNIQUE`, so two requests can never get the same name.
+
+Names are readable on purpose, which also makes them guessable: an unlisted site is found
+by anyone who tries its name. The old 80-bit slugs were not.
 
 Standard keys are managed only with the CLI, inside the API container (or with
 `uv run agentack` locally). There is no signup endpoint; the only other way to get a key
@@ -268,8 +321,9 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
   order mark, no other declared charset), so the rules check what the browser will show.
   Rejections are counted by reason in `trial-stats`.
 - **Operator tools:** `agentack trial-disable --yes` (emergency stop: revokes every
-  valid trial key and shows its sites as expired at once), `agentack site-info SLUG`,
-  `agentack delete-site SLUG --yes`. The purger also removes "expired" markers older
+  valid trial key and shows its sites as expired at once), `agentack site-info NAME`,
+  `agentack delete-site NAME --yes`, `agentack release-name NAME` (frees a deleted site's
+  name before its 90 days are up). The purger also removes "expired" markers older
   than 30 days. See deploy/RUNBOOK.md, "Abuse reports".
 
 **The rules, shown before trying.** The "Try it free" card on the sites home page and a
@@ -397,6 +451,7 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 | `GET /v1/sites/{id}` | 200 | One site: status, URL, version, file list. |
 | `PUT /v1/sites/{id}` | 200 | Replace the whole site (version + 1). |
 | `DELETE /v1/sites/{id}` | 204 | Delete the site; its URL 404s at once. |
+| `GET /v1/names/{name}` | 200 | Whether your key can give a new site this name now: `{"name","available"}`, plus a `"suggestion"` when not. At most 30 a minute per key. |
 | `GET /v1/account` | 200 | Your key's kind, limits and usage, and how to get past the limits; the dashboard shows the same in one line. |
 | `POST /v1/trial-keys` | 201 | A [free trial key](#free-trial-keys), no key needed: takes a Turnstile token. |
 | `POST /v1/trial-keys/keep` | 410 | Gone: keeping sites now confirms an email (see "Keep my sites"). |
@@ -406,12 +461,16 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 KEY=$(docker compose exec -T api agentack create-key --name me | tail -n 1)
 AUTH="Authorization: Bearer $KEY"
 
-# Publish. Text files use "utf8" (the default); binary files use "base64".
+# Publish. Text files use "utf8" (the default); binary files use "base64". "name" is
+# optional (see "Site names"); without it the name comes from the page's <title> or <h1>.
 curl -s -X POST http://localhost:8000/v1/sites -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"files":[{"path":"index.html","content":"<h1>Hello</h1>"}]}'
-# {"id":"8f14e45f-…","slug":"k3vq7m2xw4tpa5re","url":"http://localhost:8001/s/k3vq7m2xw4tpa5re/","version":1}
-# (With AGENTACK_SITES_DOMAIN=localhost:8001: "url":"http://k3vq7m2xw4tpa5re.localhost:8001/".)
+  -d '{"name":"my-first-site","files":[{"path":"index.html","content":"<h1>Hello</h1>"}]}'
+# {"id":"8f14e45f-…","slug":"my-first-site","url":"http://localhost:8001/s/my-first-site/","version":1}
+# (With AGENTACK_SITES_DOMAIN=localhost:8001: "url":"http://my-first-site.localhost:8001/".)
 # Set ID and SLUG from that response for the commands below.
+
+curl -s http://localhost:8000/v1/names/my-first-site -H "$AUTH"
+# {"name":"my-first-site","available":false,"suggestion":"my-first-site-2"}
 
 curl -s http://localhost:8000/v1/sites -H "$AUTH"
 curl -s http://localhost:8000/v1/sites/$ID -H "$AUTH"
@@ -435,19 +494,22 @@ Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
 | Status | `code` | Cause |
 |---|---|---|
 | 400 | `bad_request` | Body is not valid JSON, or `base64` content does not decode. |
+| 400 | `name_invalid` | `"name"` (or the name in `GET /v1/names/{name}`) breaks the format; the message gives the rules. |
 | 401 | `unauthorized` | Missing, malformed, unknown or revoked key (`WWW-Authenticate: Bearer`). |
 | 401 | `key_expired` | A trial key past its `expires_at`. |
 | 403 | `bot_check_failed` | `POST /v1/trial-keys`: Cloudflare rejected the Turnstile token. |
+| 403 | `name_not_allowed` | A free trial key sent `"name"` or checked one: trial sites always get a random name. |
 | 404 | `not_found` | Unknown route or site, or a site owned by another key (never 403). |
 | 405 | `method_not_allowed` | Wrong method for the route. |
+| 409 | `name_unavailable` | The name is taken, reserved, blocked by the filter, or was released less than 90 days ago by another key (one code for all). |
 | 413 | `payload_too_large` | Body over 5 MiB, or a file over 1 MiB after decoding. |
 | 415 | `unsupported_media_type` | Request is not `application/json`, or a file extension is not allowed. |
 | 422 | `too_many_files` | More than 100 files. |
-| 422 | `validation_error` | Schema violation (missing `files`, unknown field, wrong type). |
+| 422 | `validation_error` | Schema violation (missing `files`, unknown field such as `"name"` on PUT, wrong type). |
 | 422 | `path_invalid` | A path breaks the path rules, or two paths collide. |
 | 422 | `index_missing` | No `index.html` at the root. |
 | 422 | `site_limit_reached` | POST when the key already owns 10 sites. With `AGENTACK_CONTACT_EMAIL` set, the message says whom to ask for more. |
-| 429 | `rate_limited` | `POST /v1/trial-keys`: this visitor already made the day's trial keys (`Retry-After` says when one frees up). |
+| 429 | `rate_limited` | `POST /v1/trial-keys`: this visitor already made the day's trial keys; `GET /v1/names/{name}`: more than 30 checks in a minute (`Retry-After` says when one frees up). |
 | 500 | `internal_error` | Unexpected failure; details stay in the server log. |
 | 503 | `trial_keys_disabled` | `POST /v1/trial-keys` on a server without `TURNSTILE_SECRET_KEY`. |
 | 503 | `bot_check_unavailable` | `POST /v1/trial-keys`: Cloudflare could not be reached. |
@@ -695,10 +757,11 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 | Uploaded JS attacking the API or other sites | Separate origin (each site its own host with `AGENTACK_SITES_DOMAIN`); `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox` gives every page an opaque origin; the sites server sends no cookies. |
 | A user's site on a sibling subdomain of the API | Session cookies are `__Host-` (no `Domain`, never sent to or set by a subdomain); every state-changing request must come from the API's own origin; no CORS for any site origin. |
 | MIME sniffing | Content-Type from an extension allowlist, plus `X-Content-Type-Options: nosniff`. |
-| Cross-tenant access, id enumeration | Every query filters by key; another key's site is a byte-identical 404; random UUIDv4 ids and 80-bit slugs. |
+| Cross-tenant access, id enumeration | Every query filters by key; another key's site is a byte-identical 404; random UUIDv4 ids. Site names are readable and so guessable (old sites keep their 80-bit slugs): a site's address is public, not a secret. |
 | Oversized uploads, zip bombs | JSON uploads only; streamed byte count; per-file and per-site limits; file count checked first. |
 | Key theft | Keys stored as SHA-256 hashes, shown once; never logged. Revocation and trial-key expiry are immediate, even mid-upload. |
 | Bots farming free trial keys | Invisible Turnstile checked server-side; 3 keys per visitor IP per 24 hours, counted under a write lock; keys work for an hour; IPs kept only as salted hashes. |
+| Look-alike and offensive site names | Every new name passes a filter (brands, banks, phishing words, profanity, with look-alike digits mapped); a deleted site's name is held for 90 days; one error code, so the filter can't be probed term by term. |
 | Compromised sites server | It mounts only `sites/` and `slugs/`, read-only, and never the DB. |
 | Half-written or lost data | New version written fully, then an atomic pointer switch; startup recovery repairs pointers and never deletes. |
 | Container escape and abuse | Non-root user, read-only root filesystem, all capabilities dropped, no-new-privileges, memory and pid limits. |

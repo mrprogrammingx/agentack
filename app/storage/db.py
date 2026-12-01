@@ -96,6 +96,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_used_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_email ON sessions(email);
+-- Names of deleted sites (README "Site names"): unavailable to every key but key_id until
+-- released_at is RELEASE_DAYS old. Old 16-character slugs land here too, harmlessly. No
+-- foreign key: the row outlives a deleted key, whose id is never reused (AUTOINCREMENT).
+CREATE TABLE IF NOT EXISTS released_names (
+    name         TEXT PRIMARY KEY,
+    released_at  TEXT NOT NULL,
+    key_id       INTEGER
+);
 """
 )
 
@@ -307,6 +315,7 @@ def move_trial_sites(conn: sqlite3.Connection, trial_id: int, account_id: int, a
     the trial key is revoked. Returns the moved slugs."""
     slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at", (trial_id,))]
     conn.execute("UPDATE sites SET key_id = ?, key_kind = ? WHERE key_id = ?", (account_id, account_kind, trial_id))
+    move_released_names(conn, trial_id, account_id)
     conn.execute(
         "UPDATE keys SET publish_count = publish_count + (SELECT publish_count FROM keys WHERE id = ?),"
         " update_count = update_count + (SELECT update_count FROM keys WHERE id = ?),"
@@ -325,6 +334,7 @@ def keep_trial_key(conn: sqlite3.Connection, trial_id: int, key_hash: str, email
     conn.execute("UPDATE keys SET email = ?, kept_at = ? WHERE id = ?", (email, now, new_id))
     slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at", (trial_id,))]
     conn.execute("UPDATE sites SET key_id = ?, key_kind = 'kept' WHERE key_id = ?", (new_id, trial_id))
+    move_released_names(conn, trial_id, new_id)
     revoke_key(conn, trial_id, now)
     return new_id, slugs
 
@@ -377,6 +387,7 @@ def rotate_account_key(conn: sqlite3.Connection, old_id: int, key_hash: str, now
     )
     slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at, id", (old_id,))]
     conn.execute("UPDATE sites SET key_id = ? WHERE key_id = ?", (new_id, old_id))
+    move_released_names(conn, old_id, new_id)
     revoke_key(conn, old_id, now)
     conn.execute("UPDATE keys SET email = NULL, kept_at = NULL WHERE id = ?", (old_id,))
     return new_id, old["kind"], slugs
@@ -645,3 +656,46 @@ def set_site_version(conn: sqlite3.Connection, site_id: str, version: int, now: 
 
 def delete_site(conn: sqlite3.Connection, site_id: str) -> None:
     conn.execute("DELETE FROM sites WHERE id = ?", (site_id,))
+
+
+# Site names (app/names.py). Taken: a site has it. Held: a site that had it was deleted less
+# than RELEASE_DAYS ago, by another key.
+
+
+def name_taken(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute("SELECT 1 FROM sites WHERE slug = ?", (name,)).fetchone() is not None
+
+
+def name_held(conn: sqlite3.Connection, name: str, key_id: int, since: str) -> bool:
+    """True if the name was released after `since` by a key other than key_id."""
+    row = conn.execute(
+        "SELECT 1 FROM released_names WHERE name = ? AND released_at > ? AND (key_id IS NULL OR key_id <> ?)",
+        (name, since, key_id),
+    ).fetchone()
+    return row is not None
+
+
+def release_name(conn: sqlite3.Connection, name: str, key_id: int | None, now: str) -> None:
+    """Inside the caller's write lock: the site with this name is being deleted. key_id may
+    take it back early; None holds it from every key (an operator's abuse delete)."""
+    conn.execute(
+        "INSERT INTO released_names (name, released_at, key_id) VALUES (?, ?, ?)"
+        " ON CONFLICT(name) DO UPDATE SET released_at = excluded.released_at, key_id = excluded.key_id",
+        (name, now, key_id),
+    )
+
+
+def claim_name(conn: sqlite3.Connection, name: str) -> None:
+    """Inside the caller's write lock: a new site takes the name, so it is no longer released."""
+    conn.execute("DELETE FROM released_names WHERE name = ?", (name,))
+
+
+def unrelease_name(conn: sqlite3.Connection, name: str) -> bool:
+    """Operator only (agentack release-name): free a released name now. True if it was held."""
+    return conn.execute("DELETE FROM released_names WHERE name = ?", (name,)).rowcount > 0
+
+
+def move_released_names(conn: sqlite3.Connection, old_id: int, new_id: int) -> None:
+    """Inside the caller's write lock: the names old_id released go with its sites to new_id,
+    so the account can still take them back."""
+    conn.execute("UPDATE released_names SET key_id = ? WHERE key_id = ?", (new_id, old_id))

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from app.storage.layout import RESERVED_LABELS, SLUG_RE
+from app.names import is_site_label
 
 # Shown wherever the pages describe a site's address ("https://<slug>.example.com/").
 SLUG_PLACEHOLDER = "<slug>"
@@ -47,15 +47,16 @@ def host_name(host: str) -> str:
 
 
 def slug_for_host(host: str, sites_domain: str) -> str | None:
-    """The slug a request's Host names, or None: exactly one label, a valid slug, directly
-    under the sites domain ("<slug>.example.com"). Two labels ("a.b.example.com"), a
-    reserved name, a non-slug label and every other host are None."""
+    """The site name a request's Host names, or None: exactly one label that is a valid site
+    name (an old slug or a chosen name), directly under the sites domain ("<name>.example.com").
+    Two labels ("a.b.example.com"), a reserved name, any other label and every other host are
+    None."""
     if not sites_domain:
         return None
     name, suffix = host_name(host), "." + host_name(sites_domain)
     if not name.endswith(suffix):
         return None
     label = name[: -len(suffix)]
-    if label in RESERVED_LABELS or not SLUG_RE.fullmatch(label):
+    if not is_site_label(label):
         return None
     return label

@@ -26,8 +26,17 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.api.errors import ApiError, key_expired, site_not_found, unauthorized
-from app.api.schemas import UploadFileIn, UploadIn, describe
+from app import names
+from app.api.errors import (
+    ApiError,
+    key_expired,
+    name_invalid,
+    name_not_allowed,
+    name_unavailable,
+    site_not_found,
+    unauthorized,
+)
+from app.api.schemas import CreateIn, UploadFileIn, UploadIn, describe
 from app.storage import db, htmlscan, mime, paths
 from app.trial_rules import TRIAL_EXTENSIONS, TrialLimits, rules_url, size_words
 from app.siteurl import site_url
@@ -54,8 +63,14 @@ class UploadFile:
     data: bytes
 
 
+# Readable random names tried before falling back to an old-style slug (new_slug), so making
+# a site never fails because of names.
+RANDOM_NAME_TRIES = 8
+
+
 def new_slug() -> str:
-    """16 random chars of [a-z2-7] (80 bits), never a reserved hostname label."""
+    """16 random chars of [a-z2-7] (80 bits), never a reserved hostname label. Only the last
+    fallback for a new site's name (SiteService._random_name)."""
     while True:
         slug = base64.b32encode(secrets.token_bytes(10)).decode().lower()
         if slug not in RESERVED_LABELS:
@@ -73,6 +88,24 @@ def _reject_constant(name: str) -> None:
 
 
 def parse_upload(raw: bytes) -> list[UploadFile]:
+    """PUT /v1/sites/{id}: the files. A "name" field is refused like any unknown field."""
+    return _parse(raw, UploadIn)[0]
+
+
+def parse_create(raw: bytes) -> tuple[list[UploadFile], str | None]:
+    """POST /v1/sites: the files, and the requested site name trimmed and lowercased (None:
+    the server picks one). A name that breaks the format is a 400 here, before any write."""
+    files, upload = _parse(raw, CreateIn)
+    requested = upload.name
+    if requested is None or not requested.strip():
+        return files, None
+    name = names.normalize(requested)
+    if name is None:
+        raise name_invalid()
+    return files, name
+
+
+def _parse(raw: bytes, model: type[UploadIn]) -> tuple[list[UploadFile], Any]:
     try:
         payload = json.loads(raw, parse_constant=_reject_constant)
     except (ValueError, RecursionError):
@@ -82,7 +115,7 @@ def parse_upload(raw: bytes) -> list[UploadFile]:
     if isinstance(raw_files, list) and len(raw_files) > MAX_FILES:
         raise ApiError(422, "too_many_files", f"{len(raw_files)} files; the limit is {MAX_FILES}")
     try:
-        upload = UploadIn.model_validate(payload)
+        upload = model.model_validate(payload)
     except ValidationError as exc:
         raise ApiError(422, "validation_error", describe(exc)) from None
 
@@ -111,7 +144,7 @@ def parse_upload(raw: bytes) -> list[UploadFile]:
         raise ApiError(422, "path_invalid", str(exc)) from None
     if not any(f.path == "index.html" for f in files):
         raise ApiError(422, "index_missing", "index.html is required at the root")
-    return files
+    return files, upload
 
 
 def _decode(item: UploadFileIn) -> bytes:
@@ -419,20 +452,22 @@ class SiteService:
         except sqlite3.Error:
             logger.exception("could not count a rejected trial upload")
 
-    def create_site(self, key_id: int, files: list[UploadFile]) -> dict[str, Any]:
-        return self._trial_rule(lambda: self._create_site(key_id, files))
+    def create_site(self, key_id: int, files: list[UploadFile], name: str | None = None) -> dict[str, Any]:
+        """name: a requested name, already normalized (parse_create); None: picked here."""
+        return self._trial_rule(lambda: self._create_site(key_id, files, name))
 
     def replace_site(self, key_id: int, site_id: str, files: list[UploadFile]) -> dict[str, Any]:
         return self._trial_rule(lambda: self._replace_site(key_id, site_id, files))
 
-    def _create_site(self, key_id: int, files: list[UploadFile]) -> dict[str, Any]:
+    def _create_site(self, key_id: int, files: list[UploadFile], name: str | None) -> dict[str, Any]:
         site_id = str(uuid.uuid4())
-        slug = new_slug()
         with self._connect() as conn:
             # 1. Lock, then count inside the transaction so concurrent POSTs can't pass 10.
             db.begin(conn)
             try:
                 key = self._require_active_key(conn, key_id)
+                if name is not None and key["kind"] == db.KIND_TRIAL:
+                    raise name_not_allowed()
                 if key["kind"] in db.RESTRICTED_KINDS:
                     self._check_restricted(key, lambda: self._check_create(conn, key_id, files))
                 if db.count_sites(conn, key_id) >= MAX_SITES_PER_KEY:
@@ -442,12 +477,16 @@ class SiteService:
                         "site_limit_reached",
                         f"this key already owns {MAX_SITES_PER_KEY} sites; delete one to publish another{ask}",
                     )
+                # The name is checked and taken under the same lock as the insert below, so
+                # two requests can't both get it (sites.slug is UNIQUE as well).
+                slug = self._pick_name(conn, key_id, key["kind"], name, files)
                 # 2. Write v1/ fully, then current.
                 self._write_version(site_id, 1, files)
                 self.layout.write_current(site_id, 1)
                 # 3. Insert the row and commit. The site records its key's kind, so trial
                 # sites can be found (and later expired) without joining on keys.
                 db.insert_site(conn, site_id, slug, key_id, 1, self.now(), key["kind"])
+                db.claim_name(conn, slug)
                 db.record_publish(conn, key_id)
                 db.commit(conn)
             except BaseException:
@@ -534,9 +573,12 @@ class SiteService:
             raise PurgeRefused(f"key {key_id} has not expired")
         return row
 
-    def _delete(self, key_id: int, site_id: str, check_key: Callable[..., Any], *, mark_expired: bool) -> int:
+    def _delete(
+        self, key_id: int, site_id: str, check_key: Callable[..., Any], *, mark_expired: bool, hold_from_owner: bool = False
+    ) -> int:
         """The one delete path, for DELETE /v1/sites/{id} and for the purge. Returns the
-        bytes of site files removed."""
+        bytes of site files removed. hold_from_owner: the name is held from its own key too
+        (an operator's abuse delete), not only from the others."""
         with self._connect() as conn:
             db.begin(conn)
             slug: str | None = None
@@ -553,6 +595,11 @@ class SiteService:
                 self.layout.remove_slug(row["slug"])
                 slug = row["slug"]
                 db.delete_site(conn, site_id)
+                # The name stays unavailable to other keys for RELEASE_DAYS, so nobody
+                # else can put a site at an address people still have; after an abuse
+                # delete, to its own key as well (no key_id: held from everyone).
+                owner = None if hold_from_owner else int(row["key_id"])
+                db.release_name(conn, slug, owner, self.now())
                 db.commit(conn)
             except BaseException:
                 # Republish while the lock is still held, then roll back.
@@ -571,16 +618,100 @@ class SiteService:
         self._cleanup(site_dir)
         return freed
 
+    # Site names (app/names.py)
+
+    def _name_free(self, conn: sqlite3.Connection, name: str, key_id: int) -> bool:
+        """True if no site has the name and nobody else gave it up in the last RELEASE_DAYS.
+        A pointer file or an expired-site marker without a site row (a lost DB, or a trial
+        site purged before names were recorded) keeps the name too: writing it would take
+        over that address."""
+        if db.name_taken(conn, name):
+            return False
+        since = db.iso(self.clock() - timedelta(days=names.RELEASE_DAYS))
+        if db.name_held(conn, name, key_id, since):
+            return False
+        return not (os.path.lexists(self.layout.slug_file(name)) or os.path.lexists(self.layout.expired_dir / name))
+
+    def _usable(self, conn: sqlite3.Connection, name: str, key_id: int) -> bool:
+        return not names.is_blocked(name) and self._name_free(conn, name, key_id)
+
+    def _pick_name(
+        self, conn: sqlite3.Connection, key_id: int, kind: str, chosen: str | None, files: list[UploadFile]
+    ) -> str:
+        """The new site's name: the chosen one (409 if it can't be had), else one from the
+        page's <title> or first <h1> (then name-2 ... name-9 if it's taken), else a readable
+        random one. Trial keys always get a random one."""
+        if chosen is not None:
+            if not self._usable(conn, chosen, key_id):
+                raise name_unavailable()
+            return chosen
+        if kind != db.KIND_TRIAL:
+            index = next((f.data for f in files if f.path == "index.html"), b"")
+            base = names.from_html(index)
+            if base is not None and not names.is_blocked(base):
+                for candidate in names.numbered(base):
+                    if self._usable(conn, candidate, key_id):
+                        return candidate
+        return self._random_name(conn, key_id)
+
+    def _random_name(self, conn: sqlite3.Connection, key_id: int) -> str:
+        for _ in range(RANDOM_NAME_TRIES):
+            candidate = names.random_name()
+            if self._usable(conn, candidate, key_id):
+                return candidate
+        while True:
+            slug = new_slug()
+            if self._name_free(conn, slug, key_id):
+                return slug
+
+    def check_name(self, key_id: int, requested: str) -> dict[str, Any]:
+        """GET /v1/names/{name}: whether this key could create a site with the name now, and
+        if not, one it could (name-2 ... name-9, else a random one). The same answer for a
+        taken, reserved, filtered or recently released name."""
+        name = names.normalize(requested)
+        if name is None:
+            raise name_invalid()
+        with self._connect() as conn:
+            key = db.get_unrevoked_key(conn, key_id)
+            if key is None:
+                raise unauthorized("invalid API key")
+            if key["kind"] == db.KIND_TRIAL:
+                raise name_not_allowed()
+            if self._usable(conn, name, key_id):
+                return {"name": name, "available": True}
+            suggestion = next((c for c in names.numbered(name)[1:] if self._usable(conn, c, key_id)), None)
+            if suggestion is None:
+                suggestion = self._random_name(conn, key_id)
+        return {"name": name, "available": False, "suggestion": suggestion}
+
+    def release_name_early(self, name: str) -> bool:
+        """Operator only (agentack release-name): anyone may take a released name now. Also
+        drops its "this demo site has expired" marker, which holds the name too. True if
+        either held it."""
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                held = db.unrelease_name(conn, name)
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        marked = self.layout.is_expired(name)
+        self.layout.unmark_expired(name)
+        return held or marked
+
     # Operator actions (CLI only)
 
     def operator_delete_site(self, slug: str) -> sqlite3.Row | None:
         """Delete any site by slug, whatever its key (an abuse report). Same delete path as
-        the API; the URL then gives the plain 404. Returns the site's row, or None."""
+        the API; the URL then gives the plain 404. The name is held for RELEASE_DAYS from
+        every key, its owner's too, so the same site can't come straight back at the same
+        address (agentack release-name frees it early). Returns the site's row, or None."""
         with self._connect() as conn:
             row = db.get_site_by_slug(conn, slug)
         if row is None:
             return None
-        self._delete(int(row["key_id"]), row["id"], lambda conn, key_id: None, mark_expired=False)
+        self._delete(int(row["key_id"]), row["id"], lambda conn, key_id: None, mark_expired=False, hold_from_owner=True)
         return row
 
     def upgrade_key(self, key_id: int) -> int:

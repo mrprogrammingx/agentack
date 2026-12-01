@@ -13,7 +13,7 @@ from app import founder, trial_rules
 from app.applog import show_app_logs
 from app.api.errors import install_error_handlers
 from app.api.mail import Mailer
-from app.api.routes import MAX_BODY_BYTES, router
+from app.api.routes import MAX_BODY_BYTES, NAME_CHECKS_PER_MINUTE, PerKeyLimit, router
 from app.api.service import (
     MAX_FILE_BYTES,
     MAX_FILES,
@@ -111,6 +111,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.service = service
+    app.state.name_checks = PerKeyLimit(NAME_CHECKS_PER_MINUTE)
     app.state.trial_keys = trial_keys
     mailer = mailer or email_login.make_mailer(settings)
     app.state.email_login = (
@@ -203,6 +204,7 @@ def create_app(
         email_login=app.state.email_login is not None,
         contact_email=settings.contact_email,
         legal=legal,
+        sites_domain=settings.sites_domain,
     )
     # The email sign-in pages (/auth/verify) use the same light header.
     app.state.ag_header_html = ag_header(facts)
@@ -210,7 +212,9 @@ def create_app(
     app.state.people_footer = site_footer(legal)
     # A browser that sends a session cookie starts on "Loading your sites…" (no sign-in flash).
     app.state.dashboard_page_session = signed_in_start(app.state.dashboard_page)
-    app.state.agents_dashboard_page = dashboard_page(settings.sites_base_url, keep_on, analytics, agents=True, legal=legal)
+    app.state.agents_dashboard_page = dashboard_page(
+        settings.sites_base_url, keep_on, analytics, agents=True, legal=legal, sites_domain=settings.sites_domain
+    )
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

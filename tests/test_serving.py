@@ -194,7 +194,7 @@ def test_range_is_ignored(sites, site, value):
         "{sites}/s/{slug}%2f",
         "{unknown}",
         "{sites}/s/NOT-A-SLUG/",
-        "{sites}/s/{slug}x/",
+        "{sites}/s/{slug}_x/",
         "{sites}/s/{slug};x/",
         "{sites}/s//{slug}/",
     ],

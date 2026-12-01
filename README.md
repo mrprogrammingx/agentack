@@ -119,12 +119,15 @@ both). Locally, browsers resolve every `*.localhost` name to this machine, so
 `AGENTACK_SITES_DOMAIN=localhost:8001` puts a site at `http://<slug>.localhost:8001/`
 with no DNS setup.
 
-To move users' sites to a separate registrable domain later (the stronger setup: the
-browser then treats them as other sites, not as subdomains of the product), point a
-wildcard DNS record and proxy route for `*.<new domain>` at the sites service, set
-`AGENTACK_SITES_DOMAIN=<new domain>` and restart both apps. Nothing else changes: links
-under `/s/` keep redirecting, now to the new domain, and the old subdomains would need a
-redirect of their own at the proxy.
+Production keeps users' sites on a registrable domain of their own, apart from the
+product's: the API, pages and MCP server on one domain (`AGENTACK_API_BASE_URL`), the sites
+on another (`AGENTACK_SITES_DOMAIN`). A browser then treats every site as another site
+than the product, so SameSite cookies and the same-origin checks never meet a site's
+origin, and a bad site can't borrow the product's name or reputation. The sites home page
+can live on that domain's apex (`AGENTACK_SITES_BASE_URL=https://<sites domain>`): the apex
+is no label, so it never names a site. Putting the product on its own domain is
+configuration only (deploy/RUNBOOK.md, step l4). Sign-in cookies belong to one host, so
+everyone signs in again after it.
 
 Standard keys are managed only with the CLI, inside the API container (or with
 `uv run agentack` locally). There is no signup endpoint; the only other way to get a key
@@ -744,12 +747,13 @@ It sends only GET requests, needs no key and prints PASS or FAIL per check
 - Sandboxed pages have an opaque origin: no localStorage, sessionStorage, IndexedDB or
   cookies, and no `fetch()` of the site's own files or `<script type="module">`. Sites
   must use classic `<script src>` and inline data.
-- With `AGENTACK_SITES_DOMAIN` set, sites are subdomains of the product's own domain, not
-  a separate registrable domain (not on the Public Suffix List), so a site and the API are
-  "same-site" to a browser. `__Host-` cookies, the same-origin checks and the sandbox cover
-  that; a separate domain later is one setting and DNS ("Site addresses"). Isolation
-  between sites relies on the CSP sandbox as well as separate hosts. Without the setting,
-  sites are path-based (`/s/{slug}/`) and root-relative links (`/style.css`) break.
+- The sites domain is not on the Public Suffix List, so all sites (and the sites home page
+  on its apex) are "same-site" to one another in a browser. Isolation between sites relies
+  on the CSP sandbox (an opaque origin: no cookies, no storage) as well as separate hosts.
+  If `AGENTACK_SITES_DOMAIN` is set to the product's own domain instead of a separate one,
+  a site and the API are same-site too; `__Host-` cookies, the same-origin checks and the
+  sandbox still cover that ("Site addresses"). Without the setting, sites are path-based
+  (`/s/{slug}/`) and root-relative links (`/style.css`) break.
 - uvicorn has no header or body read timeout, so a slow client can hold a connection
   open. Any public deploy needs a reverse proxy with read timeouts in front (Cloudflare
   Tunnel, or nginx `client_header_timeout` / `client_body_timeout` of 10s). Locally both
@@ -770,7 +774,6 @@ It sends only GET requests, needs no key and prints PASS or FAIL per check
 
 - Let confirmed kept accounts graduate to standard without an operator.
 - Rate limiting on the site routes, and per-key storage quotas.
-- Per-site subdomains on a separate registrable domain.
 - Partial updates (upload or delete single files).
 - A key-management API with scopes, instead of CLI-only keys.
 - Shared storage or an object store, so the services can run on more than one node.

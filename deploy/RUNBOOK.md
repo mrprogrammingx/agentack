@@ -46,8 +46,9 @@ port is opened: `ss -ltn` in the baseline must not change.
 - Run every `docker compose` command on the VPS inside `/opt/agentack`: that is where
   `.env` sets `COMPOSE_FILE` to the base file plus the production override.
 - Set these once per Mac terminal, with the real values in place of the examples (full
-  `https://` URLs, no trailing slashes). `AP_ZONE` is the Cloudflare domain the two
-  hostnames belong to. `AP_WATCH` is the URL of another app on the server whose answer
+  `https://` URLs, no trailing slashes). `AP_ZONE` is the Cloudflare domain the sites
+  hostname belongs to (before step l4, the API's too). `AP_MCP` is the MCP URL (with its
+  path), for the checks of steps l3 and l4. `AP_WATCH` is the URL of another app on the server whose answer
   must not change; it is optional, so set it to `''` to skip that check. To keep the real
   values out of git, save these lines in `deploy/local/vars.zsh` (gitignored) and run
   `source deploy/local/vars.zsh` in each new terminal. Baseline files go to
@@ -58,6 +59,7 @@ port is opened: `ss -ltn` in the baseline must not change.
   AP_ZONE='example.com'
   AP_API='https://api-hostname.example.com'
   AP_SITES='https://sites-hostname.example.com'
+  AP_MCP='https://mcp-hostname.example.com/mcp'
   AP_WATCH='https://other-app.example.com'
   mkdir -p ~/agentack-deploy
   ```
@@ -815,13 +817,19 @@ turns it on. Below, `<zone>` is `$AP_ZONE` and `<sites-hostname>` the host part 
 `$AP_SITES`.
 
 1. Cloudflare → the zone → **DNS** → **Records** → **Add record**: type `CNAME`, name `*`,
-   target the tunnel's `<tunnel id>.cfargotunnel.com` (copy it from the existing
-   `<sites-hostname>` record), proxy status **Proxied**. Specific records (the apex,
-   `www`, the sites, API and MCP hostnames) still win over the wildcard in DNS.
+   target `<tunnel id>.cfargotunnel.com`, proxy status **Proxied**. The DNS page shows
+   tunnel records only as `Tunnel` → `agentack`, so take the tunnel ID (36 characters)
+   from **Zero Trust** → **Networks** → **Tunnels** → `agentack`. Once saved, the row shows
+   `Tunnel` → `agentack` like the others; a plain `CNAME` to `cfargotunnel.com` means the
+   ID is missing. Specific records (the apex, `www`, the sites, API and MCP hostnames)
+   still win over the wildcard in DNS.
 2. **Zero Trust** → **Networks** → **Tunnels** → `agentack` → **Public hostnames**
    (published application routes) → **Add**: subdomain `*`, domain `<zone>`, path empty,
-   service type **HTTP**, URL `sites:8001`. The tunnel checks its routes from the top and
-   the first match wins, so the wildcard must be the **last** route, below every specific
+   service type **HTTP**, URL `sites:8001`. Check that the domain is the sites zone (the
+   form offers every zone of the account), and leave **HTTP Host Header** (additional
+   settings) empty: the sites server reads the host to find the site. The tunnel checks
+   its routes from the top and the first match wins, so the wildcard must be the **last**
+   route, below every specific
    hostname of the zone (the apex, `www`, `<sites-hostname>`, the API and MCP hostnames).
    Move it down if the dashboard placed it higher. The dashboard doesn't create a DNS
    record for a wildcard route; step 1 did.
@@ -830,20 +838,29 @@ turns it on. Below, `<zone>` is `$AP_ZONE` and `<sites-hostname>` the host part 
    exactly `<slug>.<zone>`). Check from the Mac:
 
    ```sh
-   openssl s_client -connect "k3vq7m2xw4tpa5re.$AP_ZONE:443" -servername "k3vq7m2xw4tpa5re.$AP_ZONE" </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
+   openssl s_client -connect "k3vq7m2xw4tpa5re.$AP_ZONE:443" -servername "k3vq7m2xw4tpa5re.$AP_ZONE" </dev/null 2>/dev/null | openssl x509 -noout -text | grep -A1 'Subject Alternative Name'
    curl -sS -o /dev/null -w '%{http_code}\n' "https://k3vq7m2xw4tpa5re.$AP_ZONE/"
    curl -sS -o /dev/null -w '%{http_code}\n' "$AP_SITES/"
    curl -sS -o /dev/null -w '%{http_code}\n' "$AP_API/v1/healthz"
+   curl -sS -o /dev/null -w '%{http_code}\n' "$AP_MCP"
    ```
 
-   Expected: `DNS:*.<zone>` among the names; `200` three times (with the setting still
-   empty, the sites server ignores the hostname and answers its home page), which proves
-   the wildcard reaches the sites service without taking over the specific hostnames. A
-   TLS error means the certificate doesn't cover the name yet: wait a few minutes.
-4. On the VPS, in `/opt/agentack/.env`, add `AGENTACK_SITES_DOMAIN=<zone>` and recreate
-   both apps (both read it: the API for the URLs it returns, the sites server to route):
+   Expected: `DNS:*.<zone>` among the names (macOS's LibreSSL has no `-ext`, hence
+   `-text`); `200` three times (with the setting still empty, the sites server ignores the
+   hostname and answers its home page), which proves the wildcard reaches the sites
+   service without taking over the specific hostnames; and `405` from MCP, whose route the
+   wildcard must not take over either (`make smoke` can't tell: it passes any status below
+   500). A TLS error means the certificate doesn't cover the name yet: wait a few minutes.
+   `404` from the first line means the tunnel has no wildcard route; `530` or `403`, a
+   wrong DNS target.
+4. On the VPS, in `/opt/agentack/.env`, set `AGENTACK_SITES_DOMAIN=<zone>` (a `.env` from
+   before the setting has no such line: add it) and recreate both apps (both read it: the
+   API for the URLs it returns, the sites server to route). The first command must print
+   nothing (no setting twice), the second exactly one line:
 
    ```bash
+   grep -oE '^[A-Z_]+=' .env | sort | uniq -d
+   grep -n '^AGENTACK_SITES_DOMAIN=' .env
    docker compose up -d --force-recreate --wait api sites
    ```
 
@@ -854,6 +871,82 @@ turns it on. Below, `<zone>` is `$AP_ZONE` and `<sites-hostname>` the host part 
 
 To undo: remove the line from `.env` and recreate both apps; sites are under `/s/` again
 (addresses handed out meanwhile stop working until it is turned back on).
+
+## l4. Moving the product to its own domain
+
+After step l3 the product and users' sites share one domain. This moves the product (home
+page, docs, dashboard, sign-in, API) and the MCP server to a domain of their own,
+`<product-domain>`, and leaves users' sites where they are, on `<sites-domain>` (README
+"Site addresses"). The sites home page and `/guest` move to the apex of `<sites-domain>`,
+so its `<sites-hostname>` goes away. Configuration only, about a minute of errors on the
+product during steps 4 and 5.
+
+The old product, sites and MCP addresses stop working: this is the version for a
+deployment without users yet. With users, keep the old API hostname routed to `api:8000`
+and send only its page views on (step l2, point 5), and keep the old MCP hostname.
+
+1. Buy `<product-domain>` in the same Cloudflare account as the tunnel. A domain bought
+   elsewhere comes with the registrar's records (parking A and `www`, mail forwarding MX
+   and SPF): delete them in its **DNS** → **Records**. A route can't take a name that
+   already has a record; a `522` from the new name is that parking record.
+2. **Zero Trust** → **Networks** → **Tunnels** → `agentack` → routes → **Add route**
+   (published application), each with the domain `<product-domain>` (check the dropdown):
+   subdomain empty → `http://api:8000`; subdomain `mcp` → the service URL of the current
+   MCP route (the MCP app's container, e.g. `http://agentack-mcp:8080`, never a
+   hostname). Both get DNS records of type `Tunnel` automatically. Order doesn't matter
+   for them: `*.<sites-domain>` matches only the sites zone.
+3. The MCP app refuses hosts it doesn't know (`421`, `Invalid Host header`). In its own
+   `.env` (its `docs/DEPLOY.md`), put `mcp.<product-domain>` first in `MCP_ALLOWED_HOSTS`,
+   keep the old MCP hostname there until step 5, set `MCP_PUBLIC_URL` to
+   `https://mcp.<product-domain>`, and recreate it with
+   `docker compose up -d --force-recreate --wait` in its directory. Mac check, `200` then
+   `405`:
+
+   ```sh
+   curl -sS -o /dev/null -w '%{http_code}\n' "https://<product-domain>/v1/healthz"
+   curl -sS -o /dev/null -w '%{http_code}\n' "https://mcp.<product-domain>/mcp"
+   ```
+
+4. VPS, in `/opt/agentack/.env`: change these three lines in place (don't add copies), and
+   check that no setting appears twice (the first command prints nothing) before
+   recreating both apps:
+
+   ```
+   AGENTACK_API_BASE_URL=https://<product-domain>
+   AGENTACK_SITES_BASE_URL=https://<sites-domain>
+   AGENTACK_MCP_URL=https://mcp.<product-domain>/mcp
+   ```
+
+   ```sh
+   cd /opt/agentack
+   grep -oE '^[A-Z_]+=' .env | sort | uniq -d
+   grep -nE '^(AGENTACK_API_BASE_URL|AGENTACK_SITES_BASE_URL|AGENTACK_MCP_URL|AGENTACK_SITES_DOMAIN)=' .env
+   docker compose up -d --force-recreate --wait api sites
+   ```
+
+   `AGENTACK_SITES_DOMAIN` stays `<sites-domain>`. Sign-in mail keeps its sender
+   (`AGENTACK_MAIL_FROM`) until the mail provider has verified `<product-domain>`.
+5. Tunnel routes: change the `<sites-domain>` route's service from `http://api:8000` to
+   `http://sites:8001`, and delete the `<sites-hostname>` route (its DNS record goes with
+   it). Once no client uses the old MCP hostname, delete its route too and drop it from
+   `MCP_ALLOWED_HOSTS`. Keep `*.<sites-domain>` the last route of its zone.
+6. **Turnstile** → the `AgenTack` widget → **Hostnames**: `<sites-domain>` (it covers its
+   subdomains; `/guest` now lives on the apex). Save.
+7. Mac: in `deploy/local/vars.zsh`, set `AP_API`, `AP_SITES` and `AP_MCP` to the new URLs
+   (`AP_ZONE` stays `<sites-domain>`), and `AGENTACK_MCP_URL` in the local `.env`, then:
+
+   ```sh
+   source deploy/local/vars.zsh
+   for u in "$AP_API/" "$AP_API/agents/docs" "$AP_API/v1/healthz" "$AP_SITES/" "$AP_SITES/healthz" "$AP_MCP"; do curl -sS -o /dev/null -w "%{http_code}  $u\n" "$u"; done
+   make smoke AGENTACK_API_BASE_URL=$AP_API AGENTACK_SITES_BASE_URL=$AP_SITES
+   ```
+
+   Expected: `200` five times and `405` for MCP; every smoke check `PASS`. An old link
+   `$AP_SITES/s/<slug>/` answers `301` to `https://<slug>.<sites-domain>/`.
+8. Afterwards: sign in again at `<product-domain>` (sign-in cookies belong to one host;
+   keys and sites stay), point MCP clients at the new MCP URL, redirect
+   `www.<product-domain>` to the apex (a proxied `AAAA www` → `100::` and a Redirect Rule),
+   and add `<product-domain>` to Search Console with its `/sitemap.xml`.
 
 ## m. Watching the free trial (first week: daily; then weekly)
 

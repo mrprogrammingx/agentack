@@ -1,5 +1,6 @@
-"""deploy/smoke.sh: valid bash, wired to `make smoke`, and it reports an unreachable
-deployment as FAIL with exit code 1 (a closed local port: no network)."""
+"""deploy/smoke.sh: valid bash, wired to `make smoke`, asks for the docs page at its current
+path, and reports an unreachable deployment as FAIL with exit code 1 (a closed local port:
+no network)."""
 
 from __future__ import annotations
 
@@ -10,7 +11,9 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
+from app.ui.pages import DOCS_PATH
+
+ROOT =Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "deploy" / "smoke.sh"
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None or shutil.which("curl") is None, reason="needs bash and curl")
@@ -22,6 +25,12 @@ def test_script_parses():
 
 def test_make_smoke_runs_the_script():
     assert "smoke:\n\tbash deploy/smoke.sh" in (ROOT / "Makefile").read_text()
+
+
+def test_the_docs_check_asks_for_the_docs_pages_current_path():
+    # The docs moved from /docs to DOCS_PATH and /docs now only answers 301, so a check left
+    # on the old path fails every run against production.
+    assert f'expect_200 "API docs page" "$API{DOCS_PATH}"' in SCRIPT.read_text()
 
 
 def test_unreachable_deployment_fails_every_check(tmp_path):

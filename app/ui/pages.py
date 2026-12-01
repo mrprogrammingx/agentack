@@ -1578,11 +1578,13 @@ TERMS_DESCRIPTION = (
 
 
 def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None) -> str:
-    """The one footer on AgenTack's own pages (never on users' sites): About, Terms,
-    Privacy, Contact (with an email) and For developers, then the copyright line. base makes
-    the links absolute (the sites home page links to the API host). Privacy goes to
-    AGENTACK_PRIVACY_URL when it is set, else to /privacy."""
+    """The one footer on AgenTack's own pages (never on users' sites): a row of guides (the
+    people's how-to pages, linked from every page so visitors and search engines find them),
+    then About, Terms, Privacy, Contact (with an email) and For developers, then the
+    copyright line. base makes the links absolute (the sites home page links to the API
+    host). Privacy goes to AGENTACK_PRIVACY_URL when it is set, else to /privacy."""
     b = escape(base.rstrip("/"))
+    guides = "\n".join(f'<a href="{b}{path}">{escape(label)}</a>' for path, label in FOOTER_GUIDES)
     items = [
         f'<a href="{b}{ABOUT_PATH}">About</a>',
         f'<a href="{b}{TERMS_PATH}">Terms</a>',
@@ -1594,6 +1596,8 @@ def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None
     owner = f" · {escape(legal.operator_name)}" if legal.operator_name else ""
     return (
         '<footer class="site-footer">\n'
+        '<nav class="footer-links footer-guides" aria-label="Guides">\n'
+        f'<span class="footer-label">Guides</span>\n{guides}\n</nav>\n'
         '<nav class="footer-links" aria-label="Footer">\n' + "\n".join(items) + "\n</nav>\n"
         f'<p class="footer-copy">© {year or date.today().year} AgenTack{owner}</p>\n'
         "</footer>\n"
@@ -2038,6 +2042,12 @@ WAYS_PATH = "/publish-ai-website"
 MCP_PAGE_PATH = "/agents/mcp"
 # Every indexable people's guide, in the order the home page and /connect list them.
 GUIDE_PATHS = (PERSONAL_PATH, CV_PATH, WAYS_PATH)
+# The footer's short names for the guides (site_footer), in the same order.
+FOOTER_GUIDES = (
+    (PERSONAL_PATH, "Personal website with AI"),
+    (CV_PATH, "CV to portfolio"),
+    (WAYS_PATH, "Ways to publish an AI website"),
+)
 
 PERSONAL_TITLE = "Make a Personal Website With AI and Get a Live Link"
 PERSONAL_DESCRIPTION = (

@@ -227,8 +227,13 @@ def test_the_footer_links_and_names_the_operator():
     legal = Legal(operator_name="Example Operator", contact_email="hello@example.org")
     footer = site_footer(legal, year=2031)
     assert [m for m in re.findall(r'<a href="([^"]+)"', footer)] == [
+        "/personal-website", "/cv-portfolio", "/publish-ai-website",
         "/about", "/terms", "/privacy", "mailto:hello@example.org", "/agents/docs",
     ]
+    # The guides: their own labeled row, first.
+    assert ('<nav class="footer-links footer-guides" aria-label="Guides">\n<span class="footer-label">Guides</span>\n'
+            '<a href="/personal-website">Personal website with AI</a>\n<a href="/cv-portfolio">CV to portfolio</a>\n'
+            '<a href="/publish-ai-website">Ways to publish an AI website</a>\n</nav>') in footer
     assert '<a href="/agents/docs" data-audience="developers">For developers</a>' in footer
     assert '<p class="footer-copy">© 2031 AgenTack · Example Operator</p>' in footer
     bare = site_footer(Legal(), year=2031)
@@ -238,6 +243,7 @@ def test_the_footer_links_and_names_the_operator():
     # Absolute links for the sites home page.
     absolute = site_footer(Legal(), base=API + "/")
     assert f'<a href="{API}/about">About</a>' in absolute and f'<a href="{API}/privacy">Privacy</a>' in absolute
+    assert f'<a href="{API}/personal-website">Personal website with AI</a>' in absolute
 
 
 def test_the_footer_is_on_every_peoples_and_agent_page(operator_api, trial_settings, clock):
@@ -248,6 +254,7 @@ def test_the_footer_is_on_every_peoples_and_agent_page(operator_api, trial_setti
         footers = FOOTER.findall(page)
         assert len(footers) == 1, path
         assert "Example Operator" in footers[0] and 'href="mailto:hello@example.org">Contact</a>' in footers[0], path
+        assert 'href="/cv-portfolio">CV to portfolio</a>' in footers[0], path
     # The session-cookie variant of /dashboard, and the email sign-in notice pages.
     assert len(FOOTER.findall(operator_api.get("/dashboard", headers={"Cookie": "agentack_session=x"}).text)) == 1
     notice = operator_api.get("/auth/verify?token=nope")

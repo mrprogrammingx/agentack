@@ -38,6 +38,9 @@ RESERVED_LABELS = frozenset(
     {
         "www", "api", "mcp", "sites", "admin", "app", "mail", "static", "status", "send", "rsend",
         "expired", "trial",
+        # The sites host can be agents.<domain> (the page for developers and agents): a site
+        # with its name would be served there instead, since a site's name is checked first.
+        "agent", "agents",
     }
 )
 

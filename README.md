@@ -123,11 +123,24 @@ Production keeps users' sites on a registrable domain of their own, apart from t
 product's: the API, pages and MCP server on one domain (`AGENTACK_API_BASE_URL`), the sites
 on another (`AGENTACK_SITES_DOMAIN`). A browser then treats every site as another site
 than the product, so SameSite cookies and the same-origin checks never meet a site's
-origin, and a bad site can't borrow the product's name or reputation. The sites home page
-can live on that domain's apex (`AGENTACK_SITES_BASE_URL=https://<sites domain>`): the apex
-is no label, so it never names a site. Putting the product on its own domain is
-configuration only (deploy/RUNBOOK.md, step l4). Sign-in cookies belong to one host, so
-everyone signs in again after it.
+origin, and a bad site can't borrow the product's name or reputation. Putting the product
+on its own domain is configuration only (deploy/RUNBOOK.md, step l4). Sign-in cookies
+belong to one host, so everyone signs in again after it.
+
+The sites domain then has three kinds of host, all served by the read-only sites server:
+
+| Host | Serves |
+|---|---|
+| `agents.<sites domain>` (`AGENTACK_SITES_BASE_URL`) | the page for developers and agents, `/guest`, and that host's own `sitemap.xml` and `robots.txt` |
+| `<sites domain>` | the people's pages (`app/ui/site_domain.py`): a home page and one guide per AI tool (ChatGPT, Claude, Gemini, Grok, Cursor) plus site names, in the light look of the product's pages, with their own `sitemap.xml`, `robots.txt` (every crawler welcome) and `llms.txt` |
+| `<name>.<sites domain>` | users' sites |
+
+The bare domain gets those pages only when it is neither the sites host nor the product
+(`siteurl.sites_apex_url`); otherwise it is the plain 404 as before. `agent` and `agents`
+are reserved site names, so no site can take the sites host's address. Each people's page
+answers a different question (no reworded copies, which search engines demote as doorway
+pages), says only what the settings enforce, and calls a tool AgenTack hasn't been tested
+with untested. The product's guides and these pages link to each other in their footers.
 
 ### Site names
 

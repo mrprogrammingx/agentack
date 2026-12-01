@@ -36,7 +36,9 @@ from app.applog import hide_query_strings
 from app.config import Settings, get_settings
 from app.legal import Legal
 from app.sites import banner
-from app.siteurl import host_name, site_url, slug_for_host
+from app.siteurl import host_name, site_url, sites_apex_url, slug_for_host
+from app.ui.site_domain import SiteDomainContext, SiteDomainPages
+from app.ui.site_domain import build as build_site_domain_pages
 from app.storage import mime, paths
 from app.names import is_site_label
 from app.storage.layout import KEPT_MARKER, Layout
@@ -84,6 +86,9 @@ TRIAL_CSP = banner.trial_csp()
 # page, /guest): only those may get the page headers that replace the sandbox. Never set for
 # a user's file, so a site's index.html at "/" on its own host keeps the sandbox.
 FIXED_PAGE = "agentack.fixed_page"
+# FIXED_PAGE's value for every people's page at the bare sites domain (app/ui/site_domain.py):
+# one strict CSP fits them all. Not a path, so it can never match one.
+SITE_DOMAIN_PAGE = "site-domain page"
 # Characters kept as they are when an old /s/ link's path and query are copied into the
 # 301's Location; everything else (spaces, quotes, backslashes, non-ASCII) is
 # percent-encoded, and existing %XX escapes are kept.
@@ -230,6 +235,7 @@ class SitesApp:
         guest: bytes | None = None,
         sites_domain: str = "",
         errors: SitesErrorPages | None = None,
+        site_domain: SiteDomainPages | None = None,
     ) -> None:
         self.layout = layout
         self.home_page = home_page
@@ -256,6 +262,10 @@ class SitesApp:
         # home page is in search and the host has a sitemap. In path mode it has neither.
         self.robots_txt = sites_robots_txt(self.sites_base_url, indexed=bool(sites_domain))
         self.sitemap = sites_sitemap_xml(self.sites_base_url) if sites_domain else None
+        # The people's pages at the bare sites domain, when it is free for them (create_app
+        # decides, with siteurl.sites_apex_url); None leaves that host the plain 404.
+        self.site_domain = site_domain
+        self.site_domain_host = host_name(sites_domain) if site_domain is not None else ""
 
     def site_url(self, slug: str) -> str:
         return site_url(slug, self.sites_base_url, self.sites_domain)
@@ -292,6 +302,8 @@ class SitesApp:
             if path == "/healthz":
                 # On every other host too: docker-compose's health check asks 127.0.0.1.
                 return JSONResponse({"status": "ok"})
+            if self.site_domain is not None and host_name(host) == self.site_domain_host:
+                return self.serve_site_domain(scope, path)
             if host_name(host) != self.sites_host:
                 return self.not_found()
         if scope["method"] not in ("GET", "HEAD"):
@@ -331,6 +343,28 @@ class SitesApp:
             # No existence check, so the redirect reveals nothing. The query string is dropped.
             return RedirectResponse(f"/s/{slug}/", status_code=308)
         return await self.serve_site(scope, slug, rel)
+
+    def serve_site_domain(self, scope: Scope, path: str) -> Response:
+        """The bare sites domain: its people's pages, their sitemap, robots.txt and llms.txt,
+        and the fixed assets they use. Nothing else is there: no site, no /s/, no /guest."""
+        if scope["method"] not in ("GET", "HEAD"):
+            return self.method_not_allowed()
+        pages = self.site_domain
+        assert pages is not None
+        if path in pages.pages:
+            scope[FIXED_PAGE] = SITE_DOMAIN_PAGE
+            return Response(pages.pages[path], media_type=_HTML)
+        if path == "/robots.txt":
+            return Response(pages.robots_txt, media_type=_TEXT)
+        if path == "/sitemap.xml":
+            return Response(pages.sitemap_xml, media_type="application/xml")
+        if path == "/llms.txt":
+            return Response(pages.llms_txt, media_type=_TEXT)
+        if path == ANALYTICS_SCRIPT and self.analytics:
+            return Response(ANALYTICS_JS_BYTES, media_type=_JS)
+        if path in FAVICONS:
+            return _favicon(path)
+        return self.not_found()
 
     def method_not_allowed(self) -> Response:
         return Response(
@@ -488,12 +522,18 @@ class SecurityHeadersMiddleware:
         home_headers: dict[str, str] | None = None,
         guest_headers: dict[str, str] | None = None,
         server_error: bytes | None = None,
+        site_domain_headers: dict[str, str] | None = None,
     ) -> None:
         self.app = app
-        # Replace SECURITY_HEADERS on a 200 for the home page and /guest only (see
-        # home_page_headers): when SitesApp marked the response as that fixed page
-        # (FIXED_PAGE), never by path alone, since "/" on a site's own host is the site.
-        self.page_headers = {path: h for path, h in (("/", home_headers), (GUEST_PATH, guest_headers)) if h}
+        # Replace SECURITY_HEADERS on a 200 for the home page, /guest and the people's pages at
+        # the bare sites domain only (see home_page_headers): when SitesApp marked the response
+        # as that fixed page (FIXED_PAGE), never by path alone, since "/" on a site's own host
+        # is the site.
+        self.page_headers = {
+            key: h
+            for key, h in (("/", home_headers), (GUEST_PATH, guest_headers), (SITE_DOMAIN_PAGE, site_domain_headers))
+            if h
+        }
         self.server_error = server_error or sites_error_pages().server_error
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -587,6 +627,30 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
     guest = guest_page(settings.api_base_url, settings.turnstile_site_key) if trial else None
     guest_headers = home_page_headers(guest, settings.api_base_url, turnstile=True) if guest else None
     errors = error_pages(settings)
+    # The bare sites domain gets the people's pages when it is neither the sites host nor the
+    # product (siteurl.sites_apex_url); their own strict CSP, without Turnstile (no form).
+    apex = sites_apex_url(settings.sites_base_url, settings.api_base_url, settings.sites_domain)
+    site_domain = (
+        build_site_domain_pages(
+            SiteDomainContext(
+                apex=apex,
+                api=settings.api_base_url.rstrip("/"),
+                developers=settings.sites_base_url.rstrip("/"),
+                mcp_url=settings.mcp_url,
+                trial=TrialInfo.from_settings(settings) if trial else None,
+                index_user_sites=settings.index_user_sites,
+                legal=Legal.from_settings(settings),
+                analytics=analytics,
+            )
+        )
+        if apex
+        else None
+    )
+    site_domain_headers = (
+        home_page_headers(next(iter(site_domain.pages.values())), settings.api_base_url, analytics, turnstile=False)
+        if site_domain
+        else None
+    )
     app = SitesApp(
         Layout(settings.data_dir),
         home_page,
@@ -601,5 +665,6 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         guest=guest,
         sites_domain=settings.sites_domain,
         errors=errors,
+        site_domain=site_domain,
     )
-    return SecurityHeadersMiddleware(app, home_headers, guest_headers, errors.server_error)
+    return SecurityHeadersMiddleware(app, home_headers, guest_headers, errors.server_error, site_domain_headers)

@@ -816,6 +816,7 @@ td {
 }
 
 .method-put,
+.method-patch,
 .tile-icon {
   background: var(--put-bg);
   color: var(--put-text);
@@ -1111,19 +1112,27 @@ td {
   box-shadow: none;
 }
 
-/* The dashboard's Site name field (README "Site names"). */
+/* The dashboard's Site name field and Rename form (README "Site names", "Renaming"). */
 .name-row {
   max-width: 32rem;
   margin: 0.25rem 0 0.75rem;
 }
 
+.rename-form {
+  flex: 1 1 100%;
+  margin: 0.5rem 0 0;
+}
+
 .name-row .hint,
-.name-row .status {
+.name-row .status,
+.rename-form .hint,
+.rename-form .status {
   margin: 0 0 0.35rem;
   overflow-wrap: anywhere;
 }
 
-.name-row .suggestion {
+.name-row .suggestion,
+.rename-form .suggestion {
   min-height: 0;
   margin-left: 0.25rem;
   padding: 0.2rem 0.7rem;

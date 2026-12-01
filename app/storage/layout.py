@@ -4,6 +4,8 @@
     data/slugs/expired/{slug}      empty marker: a trial site that was purged
     data/slugs/trial/{slug}        a restricted site: "2026-11-27T13:00:00Z" (trial, with its key's
                                    expiry) or "kept" (kept key: restrictions, no banner, no expiry)
+    data/slugs/moved/{old}         a renamed site's old name: "{new} 2027-03-01T13:00:00Z", the new
+                                   name and the end of the old name's hold (README "Renaming")
     data/sites/{site_id}/current   "v{n}"
     data/sites/{site_id}/v{n}/...  the site's files
 
@@ -34,8 +36,13 @@ EXPIRED_DIRNAME = "expired"
 # Live trial sites: the sites server adds the demo banner and noindex while this exists.
 # A later "Keep it" (trial key turned standard) only has to remove the marker.
 TRIAL_DIRNAME = "trial"
-MARKER_DIRNAMES = frozenset({EXPIRED_DIRNAME, TRIAL_DIRNAME})
+# A renamed site's old name: the sites server answers it with a 301 to the new name until the
+# time in the file, the end of the old name's 90-day hold. The end is in the file, so the
+# redirect can't outlive the hold even if nothing ever deletes the file.
+MOVED_DIRNAME = "moved"
+MARKER_DIRNAMES = frozenset({EXPIRED_DIRNAME, TRIAL_DIRNAME, MOVED_DIRNAME})
 EXPIRES_AT_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+_MOVED_RE = re.compile(r"[a-z0-9-]{3,30} " + EXPIRES_AT_RE.pattern)
 KEPT_MARKER = "kept"
 _MARKER_RE = re.compile(EXPIRES_AT_RE.pattern + "|" + KEPT_MARKER)
 
@@ -50,6 +57,7 @@ class Layout:
         self.slugs_dir = data_dir / "slugs"
         self.expired_dir = self.slugs_dir / EXPIRED_DIRNAME
         self.trial_dir = self.slugs_dir / TRIAL_DIRNAME
+        self.moved_dir = self.slugs_dir / MOVED_DIRNAME
         self.db_path = data_dir / DB_FILENAME
 
     def ensure_dirs(self) -> None:
@@ -142,6 +150,37 @@ class Layout:
         except OSError:
             return False
         return stat.S_ISREG(st.st_mode) and self.read_slug(slug) is None
+
+    # Renamed sites' old names
+
+    def write_moved(self, name: str, target: str, until: str) -> None:
+        """slugs/moved/{name}: name redirects to target until `until` (API only)."""
+        if not (is_site_label(name) and is_site_label(target) and EXPIRES_AT_RE.fullmatch(until)):
+            raise ValueError("invalid moved pointer")
+        self.moved_dir.mkdir(exist_ok=True)
+        _atomic_write(self.moved_dir / name, f"{target} {until}")
+
+    def read_moved(self, name: str) -> tuple[str, str] | None:
+        """(new name, end of the hold) for a renamed site's old name, or None. The caller
+        compares the end with its clock; this never does."""
+        if not is_site_label(name):
+            return None
+        text = _read_pointer(self.moved_dir / name, _MOVED_RE)
+        if text is None:
+            return None
+        target, until = text.split(" ")
+        return (target, until) if is_site_label(target) else None
+
+    def remove_moved(self, name: str) -> None:
+        if is_site_label(name):
+            (self.moved_dir / name).unlink(missing_ok=True)
+
+    def moved_names(self) -> list[str]:
+        """Every name with a file in slugs/moved/ (valid or not), for recovery and the purge."""
+        try:
+            return [entry.name for entry in os.scandir(self.moved_dir) if is_site_label(entry.name)]
+        except FileNotFoundError:
+            return []
 
     def list_versions(self, site_id: str) -> list[int]:
         """Version numbers of the v{n} folders that exist for a site, ascending."""

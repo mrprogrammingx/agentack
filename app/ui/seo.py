@@ -148,6 +148,7 @@ def _endpoints(facts: ProductFacts) -> str:
         ("GET", "/v1/sites/{id}", "one site: status, URL, version and files"),
         ("PUT", "/v1/sites/{id}", "replace the whole site; the version goes up by one"),
         ("DELETE", "/v1/sites/{id}", "delete the site (204 No Content)"),
+        ("PATCH", "/v1/sites/{id}", "rename the site; the old name redirects to the new one for 90 days"),
         ("GET", "/v1/names/{name}", "whether you can give a new site this name, with a suggestion if not"),
         ("GET", "/v1/account", "your key's kind, limits and usage, and how to get past the limits"),
     ]
@@ -250,7 +251,9 @@ def llms_full_txt(facts: ProductFacts) -> str:
         "free trial keys always get a random one. Reserved, offensive, impersonating and phishing-style "
         "names, and the names of sites deleted in the last 90 days, answer `409 name_unavailable`; a bad "
         "format answers `400 name_invalid`; a name from a free trial key, `403 name_not_allowed`. "
-        "`GET /v1/names/{name}` checks one first.\n\n"
+        "`GET /v1/names/{name}` checks one first. `PATCH /v1/sites/{id}` with `{\"name\": \"...\"}` "
+        "renames a site under the same rules (not with a free trial key, at most 5 times a day); the old "
+        "name redirects (301) to the new one for 90 days and only the renaming key can take it back.\n\n"
         "## Limits\n\n" + limits + "\n"
         "Allowed extensions: " + ", ".join(facts.extensions) + "\n\n"
         "## FAQ\n\n" + faq

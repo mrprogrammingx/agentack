@@ -20,9 +20,11 @@ from starlette.requests import ClientDisconnect
 
 from app.api.auth import require_key
 from app.api.errors import ApiError
-from app.api.service import SiteService, parse_create, parse_upload
+from app.api.service import SiteService, parse_create, parse_rename, parse_upload
 
 MAX_BODY_BYTES = 5 * 1024 * 1024
+# PATCH /v1/sites/{id} carries one name.
+RENAME_BODY_BYTES = 4096
 # GET /v1/names/{name}: the dashboard checks as the user types (debounced), so a person stays
 # far below this; it only stops a key from scanning which names exist.
 NAME_CHECKS_PER_MINUTE = 30
@@ -134,6 +136,16 @@ async def replace_site(request: Request, site_id: str, key_id: KeyId) -> JSONRes
     raw = await read_json_body(request)
     files = await run_in_threadpool(parse_upload, raw)
     return JSONResponse(await run_in_threadpool(service.replace_site, key_id, site_id, files))
+
+
+@router.patch("/sites/{site_id}")
+async def rename_site(request: Request, site_id: str, key_id: KeyId) -> JSONResponse:
+    """Give the site a new name (README "Renaming"): {"name": "..."}."""
+    service = _service(request)
+    await run_in_threadpool(service.require_site, key_id, site_id)
+    raw = await read_json_body(request, RENAME_BODY_BYTES)
+    name = await run_in_threadpool(parse_rename, raw)
+    return JSONResponse(await run_in_threadpool(service.rename_site, key_id, site_id, name))
 
 
 @router.delete("/sites/{site_id}")

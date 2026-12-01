@@ -114,8 +114,13 @@ def test_nothing_else_builds_a_site_url():
     from pathlib import Path
 
     # The sites server's own path-mode route: the relative 308 that adds the slash, and the
-    # prefix it strips before an old link's 301. Neither is an address handed to anyone.
-    route = {'return RedirectResponse(f"/s/{slug}/", status_code=308)', 'prefix = f"/s/{slug}".encode()'}
+    # prefix it strips before a 301 (an old /s/ link, a renamed site's old name). Neither is
+    # an address handed to anyone: relocate() builds the Location with site_url().
+    route = {
+        'return RedirectResponse(f"/s/{slug}/", status_code=308)',
+        'return self.relocate(scope, f"/s/{slug}", slug)',
+        'return self.relocate(scope, "" if own_host else f"/s/{slug}", target)',
+    }
     root = Path(__file__).resolve().parent.parent / "app"
     offenders = [
         f"{path.relative_to(root)}:{n}"

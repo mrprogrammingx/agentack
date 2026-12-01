@@ -211,7 +211,11 @@ line under its toolbar, and a trial key's live countdown ("Expires in 59:37") be
 - `id` is a random UUIDv4 (unguessable). `slug` is the site's name (README "Site names",
   `app/names.py`): chosen with `"name"` on `POST /v1/sites`, or picked by the server from the
   page's `<title>`, else a readable random `adjective-noun-NNNN`. Sites made before names
-  keep their 16 random chars of `[a-z2-7]` (80 bits). Names are readable, so guessable. `url` is built by `app.siteurl.site_url()`:
+  keep their 16 random chars of `[a-z2-7]` (80 bits). Names are readable, so guessable.
+  `PATCH /v1/sites/{id}` with `{"name": …}` renames a site (README "Renaming"): the old name
+  is held for the owner for 90 days and redirects (301) to the new one until then, through
+  `slugs/moved/{old}` (`"{new} {hold end}"`), which the sites server ignores after its end.
+  `url` is built by `app.siteurl.site_url()`:
   `{scheme}://{slug}.{AGENTACK_SITES_DOMAIN}/` (scheme from `AGENTACK_SITES_BASE_URL`), or
   `{AGENTACK_SITES_BASE_URL}/s/{slug}/` when `AGENTACK_SITES_DOMAIN` is empty.
 - `status` is always `"live"` in this phase (uploads are synchronous).
@@ -383,7 +387,7 @@ port stripped the same way on both sides):
 
 - `{slug}.{domain}`, exactly one label that is a valid site name (`app.names.is_site_label`:
   an old `^[a-z2-7]{16}$` slug or a 3-30 character name) and not a reserved name
-  (`www`, `api`, `mcp`, `sites`, `trial`, `expired`, …): that site, served at the root. Its paths follow the
+  (`www`, `api`, `mcp`, `sites`, `agents`, `trial`, `expired`, `moved`, …): that site, served at the root. Its paths follow the
   rules below with `/` in place of `/s/{slug}/`. A site with no `robots.txt` gets a default
   one (search engines allowed, so they read the noindex; AI training crawlers kept out).
 - The host of `AGENTACK_SITES_BASE_URL`: the home page, `/guest`, static files,
@@ -413,7 +417,10 @@ With the setting empty the server ignores `Host` and everything below applies as
 - Lookup order for `/s/{slug}/{path}`: check the slug format → read and validate
   `slugs/{slug}` (UUIDv4) → read and validate `sites/{id}/current` (`^v[1-9][0-9]*$`) →
   check the path rules → resolve the path and confirm it stays inside the version folder.
-  A failure at any step returns 404 (see Pointer-file format).
+  A failure at any step returns 404 (see Pointer-file format), except for a renamed site's
+  old name: no `slugs/{slug}`, and a valid `slugs/moved/{slug}` whose end is after this
+  server's clock, answers 301 to the same path and query at the new name (built with
+  `site_url()` from the validated new name). A live pointer always wins over a redirect.
 - A slug that isn't a valid site name, an unknown slug, a missing file, a
   directory requested without a trailing `/`, a hidden file, any traversal attempt or
   any other unknown path returns **404** with one static HTML page, byte-identical

@@ -580,8 +580,9 @@ docker compose exec api agentack revoke-key KEY_ID
 
 `site-info` shows the owning key's id and kind; `delete-site` removes the site and its
 files at once (the URL becomes a plain 404) and prints the `revoke-key` line to stop that
-key. The deleted site's name stays unavailable to every other key for 90 days, so
-nobody can reuse the reported address; `agentack release-name NAME` frees a name early
+key. The deleted site's name stays unavailable to every key, its owner's too, for 90 days, so
+nobody can reuse the reported address (nor the site's earlier names, if it was renamed; their
+redirects end at once); `agentack release-name NAME` frees a name early
 (only when you mean to hand it to someone else). If trial keys are being abused at scale, stop them all:
 
 ```sh

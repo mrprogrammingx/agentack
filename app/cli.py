@@ -14,12 +14,12 @@ import signal
 import sys
 import threading
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.applog import show_app_logs
 from app.config import get_settings
 from app.storage import db
-from app.names import is_site_label
+from app.names import RELEASE_DAYS, is_site_label
 from app.storage.layout import Layout
 
 logger = logging.getLogger("agentack.purge")
@@ -263,7 +263,13 @@ def _site_info(conn, slug: str) -> int:
     slug = slug.strip().lower()
     row = db.get_site_by_slug(conn, slug) if is_site_label(slug) else None
     if row is None:
-        print(f"error: no live site named {slug!r}", file=sys.stderr)
+        since = db.iso(datetime.now(UTC) - timedelta(days=RELEASE_DAYS))
+        moved = db.moved_to(conn, slug, since) if is_site_label(slug) else None
+        if moved is not None:
+            # A renamed site's old name still redirects: the site is under its new name.
+            print(f"error: no live site named {slug!r}; it was renamed to {moved['slug']!r}", file=sys.stderr)
+        else:
+            print(f"error: no live site named {slug!r}", file=sys.stderr)
         return 1
     print(f"Site {row['id']} (name {row['slug']}), created {row['created_at']}")
     print(f"Owned by key {row['key_id']} ({row['key_name']}), kind {row['current_kind']}")

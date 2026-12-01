@@ -45,12 +45,13 @@
   let lastAuthMessage = "";
   // The files of the folder picked to publish (the request body is built when it is sent).
   let pendingPublish = null;
-  // The site name field: shown only for keys that may choose a name. nameTouched: the person
-  // typed in it, so a newly picked folder doesn't replace their name with its title.
+  // Choosing names (the publish card's Site name field, each site's Rename): only for keys
+  // that may, which GET /v1/account tells (never a guest key).
   let canChooseName = false;
-  let nameTouched = false;
-  let nameTimer = null;
-  let nameSeq = 0;
+  // The Rename buttons of the sites shown now, shown or hidden with canChooseName.
+  let renameButtons = [];
+  // Unique ids for the label and descriptions of each Rename form.
+  let renameForms = 0;
   let expiryTimer = null;
   let expiryTick = null;
 
@@ -545,6 +546,7 @@
   }
 
   function render(sites) {
+    renameButtons = [];
     const items = [];
     for (const site of sites) {
       items.push(siteItem(site));
@@ -639,6 +641,16 @@
       picker.click();
     });
     actions.append(update, picker);
+
+    // Shown once GET /v1/account says this key may choose names (see showNameField).
+    const rename = button("Rename", "secondary rename");
+    rename.setAttribute("aria-label", "Rename " + slug);
+    rename.hidden = !canChooseName;
+    rename.addEventListener("click", function () {
+      askRename(actions, rename, site);
+    });
+    renameButtons.push(rename);
+    actions.append(rename);
 
     const remove = button("Delete", "danger");
     remove.setAttribute("aria-label", "Delete " + slug);
@@ -865,13 +877,10 @@
     return NAME_RE.test(name) && name.indexOf("--") === -1;
   }
 
-  // The name being typed, trimmed and lowercased. Only ASCII is lowercased (like the server),
-  // so no Unicode letter can turn into an ASCII one.
-  function currentName() {
-    if (!els.publishName) {
-      return "";
-    }
-    const raw = String(els.publishName.value || "").trim();
+  // A typed name, trimmed and lowercased. Only ASCII is lowercased (like the server), so no
+  // Unicode letter can turn into an ASCII one.
+  function normalizedName(value) {
+    const raw = String(value || "").trim();
     return /^[\x00-\x7f]*$/.test(raw) ? raw.toLowerCase() : raw;
   }
 
@@ -928,121 +937,151 @@
     return template ? template.split("<slug>").join(name) : "";
   }
 
+  // One name field with its address line and its check line: the publish card's Site name
+  // and each Rename form. The address shows at once; GET /v1/names/{name} runs after a pause,
+  // and an answer for an older value is dropped. options.emptyText: the address line for an
+  // empty field; options.current: the site's name now (a rename), never checked;
+  // options.onChange: called whenever the value changes.
+  function nameField(input, addressNode, checkNode, options) {
+    let timer = null;
+    let seq = 0;
+    const field = {
+      // The person typed in it (so a newly picked folder doesn't replace their name).
+      touched: false,
+      value: function () {
+        return normalizedName(input.value);
+      },
+      cancel: function () {
+        seq++;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      },
+      reset: function () {
+        field.touched = false;
+        field.cancel();
+        input.value = "";
+        field.show();
+      },
+      // The address line, and the rules when the value can't be a name. Nothing is fetched.
+      show: function () {
+        const name = field.value();
+        checkNode.replaceChildren();
+        if (!name) {
+          addressNode.textContent = options.emptyText || "";
+          return;
+        }
+        if (!validName(name)) {
+          addressNode.textContent = "";
+          checkNode.textContent = NAME_RULES;
+          return;
+        }
+        const address = addressFor(name);
+        addressNode.textContent = address ? "Address: " + address : "";
+        if (name === options.current) {
+          checkNode.textContent = "That's its name now.";
+        }
+      },
+      // On every change of the value: the address at once, the check after a pause.
+      schedule: function () {
+        field.cancel();
+        field.show();
+        if (options.onChange) {
+          options.onChange();
+        }
+        const name = field.value();
+        if (!canChooseName || !signedIn() || !validName(name) || name === options.current) {
+          return;
+        }
+        const mine = seq;
+        timer = setTimeout(function () {
+          timer = null;
+          check(name, mine);
+        }, NAME_CHECK_DELAY_MS);
+      },
+      edited: function () {
+        // An emptied field may be filled from the next folder's title again.
+        field.touched = field.value() !== "";
+        field.schedule();
+      },
+    };
+
+    async function check(name, mine) {
+      checkNode.textContent = "Checking…";
+      const result = await settle(fetch("/v1/names/" + encodeURIComponent(name), requestOptions("GET")));
+      if (mine !== seq) {
+        return;
+      }
+      checkNode.replaceChildren();
+      const body = result.body;
+      if (result.status === 200 && body && typeof body.available === "boolean") {
+        if (body.available) {
+          checkNode.textContent = "Available.";
+          return;
+        }
+        checkNode.append("Not available.");
+        const suggestion = typeof body.suggestion === "string" ? body.suggestion : "";
+        if (validName(suggestion)) {
+          const use = button(suggestion, "secondary suggestion");
+          use.setAttribute("aria-label", "Use " + suggestion);
+          use.addEventListener("click", function () {
+            input.value = suggestion;
+            field.touched = true;
+            field.schedule();
+            input.focus();
+          });
+          checkNode.append(" Try ", use);
+        }
+        return;
+      }
+      if (result.status !== 0 && result.status !== 401) {
+        checkNode.textContent = serverMessage(result, "Could not check the name (HTTP " + result.status + ").");
+      }
+    }
+
+    return field;
+  }
+
+  const publishField =
+    els.publishName && els.publishAddress && els.publishNameCheck
+      ? nameField(els.publishName, els.publishAddress, els.publishNameCheck, {
+          emptyText: "Leave it empty to get a name from your page's title, or a random one.",
+        })
+      : null;
+
   function showNameField(on) {
     const wasOn = canChooseName;
-    canChooseName = Boolean(on) && Boolean(els.publishName && els.publishNameRow);
+    canChooseName = Boolean(on);
     if (els.publishNameRow) {
-      els.publishNameRow.hidden = !canChooseName;
+      els.publishNameRow.hidden = !canChooseName || publishField === null;
+    }
+    for (const rename of renameButtons) {
+      rename.hidden = !canChooseName;
     }
     if (!canChooseName) {
       resetName();
-    } else if (!wasOn) {
-      showAddress();
+    } else if (!wasOn && publishField) {
+      publishField.show();
     }
   }
 
   function resetName() {
-    nameTouched = false;
-    nameSeq++;
-    if (nameTimer !== null) {
-      clearTimeout(nameTimer);
-      nameTimer = null;
+    if (publishField) {
+      publishField.reset();
     }
-    if (els.publishName) {
-      els.publishName.value = "";
-    }
-    showAddress();
-  }
-
-  // The address line, and the rules when the name can't be one. Nothing is fetched here.
-  function showAddress() {
-    if (!els.publishAddress || !els.publishNameCheck) {
-      return;
-    }
-    const name = currentName();
-    els.publishNameCheck.replaceChildren();
-    if (!name) {
-      els.publishAddress.textContent = "Leave it empty to get a name from your page's title, or a random one.";
-      return;
-    }
-    if (!validName(name)) {
-      els.publishAddress.textContent = "";
-      els.publishNameCheck.textContent = NAME_RULES;
-      return;
-    }
-    const address = addressFor(name);
-    els.publishAddress.textContent = address ? "Address: " + address : "";
-  }
-
-  // Called on every change of the field: the address at once, the check after a pause.
-  function scheduleNameCheck() {
-    nameSeq++;
-    if (nameTimer !== null) {
-      clearTimeout(nameTimer);
-      nameTimer = null;
-    }
-    showAddress();
-    const name = currentName();
-    if (!canChooseName || !signedIn() || !validName(name)) {
-      return;
-    }
-    const seq = nameSeq;
-    nameTimer = setTimeout(function () {
-      nameTimer = null;
-      checkName(name, seq);
-    }, NAME_CHECK_DELAY_MS);
-  }
-
-  async function checkName(name, seq) {
-    els.publishNameCheck.textContent = "Checking…";
-    const result = await settle(fetch("/v1/names/" + encodeURIComponent(name), requestOptions("GET")));
-    if (seq !== nameSeq) {
-      // The field changed since: a newer check (or none) owns the line.
-      return;
-    }
-    els.publishNameCheck.replaceChildren();
-    const body = result.body;
-    if (result.status === 200 && body && typeof body.available === "boolean") {
-      if (body.available) {
-        els.publishNameCheck.textContent = "Available.";
-        return;
-      }
-      els.publishNameCheck.append("Not available.");
-      const suggestion = typeof body.suggestion === "string" ? body.suggestion : "";
-      if (validName(suggestion)) {
-        const use = button(suggestion, "secondary suggestion");
-        use.setAttribute("aria-label", "Use " + suggestion);
-        use.addEventListener("click", function () {
-          els.publishName.value = suggestion;
-          nameTouched = true;
-          scheduleNameCheck();
-          els.publishName.focus();
-        });
-        els.publishNameCheck.append(" Try ", use);
-      }
-      return;
-    }
-    if (result.status !== 0 && result.status !== 401) {
-      els.publishNameCheck.textContent = serverMessage(result, "Could not check the name (HTTP " + result.status + ").");
-    }
-  }
-
-  function nameEdited() {
-    // An emptied field may be filled from the next folder's title again.
-    nameTouched = currentName() !== "";
-    scheduleNameCheck();
   }
 
   // A newly picked folder: put its title's name in the field, unless the person typed one.
   function prefillName(files) {
-    if (!canChooseName || nameTouched) {
+    if (!canChooseName || !publishField || publishField.touched) {
       return;
     }
     const index = files.find(function (file) {
       return file.path === "index.html" && file.encoding === "utf8";
     });
     els.publishName.value = index ? nameFromTitle(titleOf(index.content)) : "";
-    scheduleNameCheck();
+    publishField.schedule();
   }
 
   // Publishing a new site
@@ -1109,7 +1148,7 @@
     }
     const request = { files: pendingPublish };
     // An empty field: the server picks the name (from the title, else a random one).
-    const name = canChooseName ? currentName() : "";
+    const name = canChooseName && publishField ? publishField.value() : "";
     if (name) {
       request.name = name;
     }
@@ -1160,6 +1199,105 @@
     askInline(actions, updateButton, text, "Replace site", prepared.skipped, function () {
       updateSite(item, site, prepared.body);
     });
+  }
+
+  // Renaming a site (PATCH /v1/sites/{id}): a small form in place of the card's buttons, with
+  // the same live address and check as the Site name field.
+  function askRename(actions, renameButton, site) {
+    clearMessages();
+    const current = String(site.slug);
+    const n = ++renameForms;
+    const form = document.createElement("form");
+    form.className = "rename-form";
+    form.setAttribute("novalidate", "");
+    const label = document.createElement("label");
+    label.setAttribute("for", "rename-" + n);
+    label.textContent = "New name for " + current;
+    const input = document.createElement("input");
+    input.id = "rename-" + n;
+    input.setAttribute("id", "rename-" + n);
+    input.setAttribute("type", "text");
+    input.setAttribute("maxlength", "30");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "none");
+    input.setAttribute("spellcheck", "false");
+    input.setAttribute("aria-describedby", "rename-" + n + "-address rename-" + n + "-check");
+    input.value = current;
+    const address = document.createElement("p");
+    address.className = "hint";
+    address.setAttribute("id", "rename-" + n + "-address");
+    const check = document.createElement("p");
+    check.className = "status";
+    check.setAttribute("id", "rename-" + n + "-check");
+    check.setAttribute("role", "status");
+    check.setAttribute("aria-live", "polite");
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = "The old address sends visitors to the new one for 90 days.";
+    const save = button("Rename", "primary");
+    save.setAttribute("type", "submit");
+    const cancel = button("Cancel", "secondary");
+    const row = document.createElement("div");
+    row.className = "actions";
+    row.append(save, cancel);
+    form.append(label, input, address, check, note, row);
+
+    const field = nameField(input, address, check, {
+      current: current,
+      onChange: function () {
+        const name = field.value();
+        save.disabled = !validName(name) || name === current;
+      },
+    });
+    input.addEventListener("input", field.edited);
+    cancel.addEventListener("click", function () {
+      field.cancel();
+      form.replaceWith(actions);
+      renameButton.focus();
+    });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!save.disabled) {
+        renameSite(site, field, [input, save, cancel]);
+      }
+    });
+    actions.replaceWith(form);
+    field.schedule();
+    input.focus();
+  }
+
+  async function renameSite(site, field, controls) {
+    const name = field.value();
+    if (!validName(name) || name === String(site.slug) || !signedIn()) {
+      return;
+    }
+    field.cancel();
+    for (const control of controls) {
+      control.disabled = true;
+    }
+    clearMessages();
+    say("Renaming " + String(site.slug) + "…");
+    const result = await settle(
+      fetch(`/v1/sites/${encodeURIComponent(String(site.id))}`, uploadOptions("PATCH", JSON.stringify({ name: name }))),
+    );
+    if (result.status === 401) {
+      showSignedOut(authFailure(result));
+      return;
+    }
+    if (result.status === 200 && result.body) {
+      await loadSites();
+      if (signedIn()) {
+        say("Renamed to " + String(result.body.slug) + ". The old address sends visitors here for 90 days.");
+        els.heading.focus();
+      }
+      return;
+    }
+    say("");
+    fail(result.status === 0 ? UNREACHABLE : serverMessage(result, "Could not rename (HTTP " + result.status + ")."));
+    for (const control of controls) {
+      control.disabled = false;
+    }
+    field.schedule();
   }
 
   async function updateSite(item, site, body) {
@@ -1463,8 +1601,8 @@
   });
   els.publishFolder.addEventListener("change", choosePublish);
   els.publishButton.addEventListener("click", publish);
-  if (els.publishName) {
-    els.publishName.addEventListener("input", nameEdited);
+  if (publishField) {
+    els.publishName.addEventListener("input", publishField.edited);
   }
   els.refresh.addEventListener("click", function () {
     loadSites();

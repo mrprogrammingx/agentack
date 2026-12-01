@@ -36,7 +36,7 @@ from app.api.errors import (
     site_not_found,
     unauthorized,
 )
-from app.api.schemas import CreateIn, UploadFileIn, UploadIn, describe
+from app.api.schemas import CreateIn, RenameIn, UploadFileIn, UploadIn, describe
 from app.storage import db, htmlscan, mime, paths
 from app.trial_rules import TRIAL_EXTENSIONS, TrialLimits, rules_url, size_words
 from app.siteurl import site_url
@@ -66,6 +66,8 @@ class UploadFile:
 # Readable random names tried before falling back to an old-style slug (new_slug), so making
 # a site never fails because of names.
 RANDOM_NAME_TRIES = 8
+# PATCH /v1/sites/{id}: renames per site in any 24 hours (README "Renaming").
+RENAMES_PER_DAY = 5
 
 
 def new_slug() -> str:
@@ -103,6 +105,23 @@ def parse_create(raw: bytes) -> tuple[list[UploadFile], str | None]:
     if name is None:
         raise name_invalid()
     return files, name
+
+
+def parse_rename(raw: bytes) -> str:
+    """PATCH /v1/sites/{id}: the new name, trimmed and lowercased. Anything but {"name": "..."}
+    is a 422; a name that breaks the format, a 400."""
+    try:
+        payload = json.loads(raw, parse_constant=_reject_constant)
+    except (ValueError, RecursionError):
+        raise ApiError(400, "bad_request", "request body is not valid JSON") from None
+    try:
+        body = RenameIn.model_validate(payload)
+    except ValidationError as exc:
+        raise ApiError(422, "validation_error", describe(exc)) from None
+    name = names.normalize(body.name)
+    if name is None:
+        raise name_invalid()
+    return name
 
 
 def _parse(raw: bytes, model: type[UploadIn]) -> tuple[list[UploadFile], Any]:
@@ -500,6 +519,9 @@ class SiteService:
         # then writing the slug file publishes the site.
         self._sync_trial_marker(slug, key)
         self.layout.write_slug(slug, site_id)
+        # The key took back one of its renamed sites' old names: that redirect ends (the
+        # site's own pointer already wins over it).
+        self._drop_moved(slug)
         if key["kind"] == db.KIND_TRIAL:
             logger.info("trial key %d published a site", key_id)
         return {"id": site_id, "slug": slug, "url": self.site_url(slug), "version": 1}
@@ -600,6 +622,8 @@ class SiteService:
                 # delete, to its own key as well (no key_id: held from everyone).
                 owner = None if hold_from_owner else int(row["key_id"])
                 db.release_name(conn, slug, owner, self.now())
+                # The site's old names (renames) stop redirecting; their holds stay.
+                moved = db.forget_moves(conn, site_id, hold_from_owner=hold_from_owner)
                 db.commit(conn)
             except BaseException:
                 # Republish while the lock is still held, then roll back.
@@ -613,6 +637,8 @@ class SiteService:
                 raise
         # The site is gone: no banner marker left behind (the purge's "expired" one stays).
         self._drop_trial_marker(row["slug"])
+        for name in moved:
+            self._drop_moved(name)
         site_dir = self.layout.site_dir(site_id)
         freed = tree_size(site_dir)
         self._cleanup(site_dir)
@@ -698,7 +724,130 @@ class SiteService:
                 raise
         marked = self.layout.is_expired(name)
         self.layout.unmark_expired(name)
-        return held or marked
+        # A renamed site's old name stops redirecting once it is free.
+        moved = self.layout.read_moved(name) is not None
+        self._drop_moved(name)
+        return held or marked or moved
+
+    # Renames (README "Renaming")
+
+    def _hold_end(self, released_at: str) -> str:
+        """When a name released at released_at becomes free: also the end of its redirect."""
+        released = datetime.strptime(released_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        return db.iso(released + timedelta(days=names.RELEASE_DAYS))
+
+    def _hold_start(self) -> str:
+        """Names released after this are still held."""
+        return db.iso(self.clock() - timedelta(days=names.RELEASE_DAYS))
+
+    def _drop_moved(self, name: str) -> None:
+        try:
+            self.layout.remove_moved(name)
+        except OSError:
+            logger.exception("could not remove the redirect of an old site name")
+
+    def rename_site(self, key_id: int, site_id: str, name: str) -> dict[str, Any]:
+        """PATCH /v1/sites/{id}: give the site a new name (already normalized: parse_rename).
+        The same checks as a new site's name; free trial keys can't. The old name is held for
+        this key like a deleted site's, and redirects (301) to the new one until that hold
+        ends. Crash-safe in this order, each step undone if a later one fails before COMMIT,
+        and repaired by startup recovery after it:
+
+        1. the new name's trial or kept marker (or its removal), so a restricted site is
+           never served without it; then its pointer: both names serve the site;
+        2. the old name's redirect, which only answers once the old pointer is gone;
+        3. one transaction: the site's new name, the old one released (held for this key,
+           moved_site set), the rename counted;
+        4. after COMMIT: the site's earlier old names point straight at the new one, then the
+           old pointer and the old marker go.
+        """
+        with self._connect() as conn:
+            db.begin(conn)
+            wrote_new = wrote_moved = False
+            try:
+                key = self._require_active_key(conn, key_id)
+                row = self._owned_site(conn, key_id, site_id)
+                if row is None:
+                    raise site_not_found()
+                if key["kind"] == db.KIND_TRIAL:
+                    raise name_not_allowed()
+                old = row["slug"]
+                if name == old:
+                    db.rollback(conn)
+                    return self._renamed(row, old)
+                if not self._usable(conn, name, key_id):
+                    raise name_unavailable()
+                moment = self.clock()
+                now, day_ago = db.iso(moment), db.iso(moment - timedelta(days=1))
+                count, oldest = db.renames_since(conn, site_id, day_ago)
+                if count >= RENAMES_PER_DAY:
+                    raise self._rename_limit(oldest, moment)
+                # 1.
+                wrote_new = True
+                self._sync_trial_marker(name, key)
+                self.layout.write_slug(name, site_id)
+                # 2.
+                wrote_moved = True
+                self.layout.write_moved(old, name, self._hold_end(now))
+                # 3.
+                db.rename_site(conn, site_id, name)
+                db.claim_name(conn, name)
+                db.release_name(conn, old, key_id, now, moved_site=site_id)
+                db.record_rename(conn, site_id, now, day_ago)
+                earlier = [(r["name"], r["released_at"]) for r in db.moved_from(conn, site_id, self._hold_start())]
+                db.commit(conn)
+            except BaseException:
+                # Undo the files while the lock is still held, then roll back.
+                try:
+                    if wrote_moved:
+                        self._drop_moved(old)
+                    if wrote_new:
+                        if self.layout.read_slug(name) == site_id:
+                            self.layout.remove_slug(name)
+                        self._drop_trial_marker(name)
+                finally:
+                    db.rollback(conn)
+                raise
+        # 4. The rename is done; a failure here only leaves files startup recovery tidies.
+        try:
+            for other, released_at in earlier:
+                if other != old:
+                    self.layout.write_moved(other, name, self._hold_end(released_at))
+            self._drop_moved(name)
+            self.layout.remove_slug(old)
+            self._drop_trial_marker(old)
+        except OSError:
+            logger.exception("site %s: renamed, but its old pointer or redirects weren't updated", site_id)
+        logger.info("site %s renamed", site_id)
+        return self._renamed(row, name)
+
+    def _renamed(self, row: sqlite3.Row, name: str) -> dict[str, Any]:
+        return {"id": row["id"], "slug": name, "url": self.site_url(name), "version": row["version"]}
+
+    @staticmethod
+    def _rename_limit(oldest: str | None, moment: datetime) -> ApiError:
+        wait = 60
+        if oldest is not None:
+            frees = datetime.strptime(oldest, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC) + timedelta(days=1)
+            wait = max(1, int((frees - moment).total_seconds()) + 1)
+        return ApiError(
+            429,
+            "rate_limited",
+            f"This site was renamed {RENAMES_PER_DAY} times in the last 24 hours; try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+
+    def prune_moved(self) -> int:
+        """Remove redirect files whose hold has ended (the sites server already ignores them),
+        and unreadable ones. Returns how many."""
+        now = self.now()
+        removed = 0
+        for name in self.layout.moved_names():
+            moved = self.layout.read_moved(name)
+            if moved is None or moved[1] <= now:
+                self._drop_moved(name)
+                removed += 1
+        return removed
 
     # Operator actions (CLI only)
 
@@ -894,6 +1043,8 @@ class SiteService:
                 for row in rows:
                     self._repair_pointers(row["id"], row["slug"], row["version"])
                     self._sync_trial_marker(row["slug"], row)
+                self._drop_rename_leftovers({r["id"]: r["slug"] for r in rows})
+                self._sync_moved(conn, {r["slug"] for r in rows})
                 orphan_slugs = self._count_orphans(self.layout.slugs_dir, {r["slug"] for r in rows})
                 orphan_sites = self._count_orphans(self.layout.sites_dir, {r["id"] for r in rows})
                 if orphan_slugs or orphan_sites:
@@ -919,6 +1070,39 @@ class SiteService:
         if self.layout.read_slug(slug) != site_id:
             self.layout.write_slug(slug, site_id)
             logger.info("site %s: slug file rewritten", site_id)
+
+    def _drop_rename_leftovers(self, names_by_id: dict[str, str]) -> None:
+        """A rename cut short leaves a second pointer to a site: the new name's before COMMIT,
+        the old name's after. Keep the one the DB names; remove the other and its marker.
+        Pointers to sites the DB doesn't know stay (orphans: maybe a lost DB)."""
+        known = set(names_by_id.values())
+        for entry in os.scandir(self.layout.slugs_dir):
+            name = entry.name
+            if name in known or not names.is_site_label(name):
+                continue
+            site_id = self.layout.read_slug(name)
+            if site_id is not None and site_id in names_by_id:
+                self.layout.remove_slug(name)
+                self.layout.remove_trial(name)
+                logger.info("site %s: removed the pointer of a name it doesn't have", site_id)
+
+    def _sync_moved(self, conn: sqlite3.Connection, live: set[str]) -> None:
+        """Make slugs/moved/ match the DB: one redirect per held old name of a site that
+        still exists, to its current name, ending with the hold. Every other file goes
+        (expired, a rename cut short before COMMIT, a deleted site's)."""
+        wanted = {
+            r["name"]: (r["slug"], self._hold_end(r["released_at"]))
+            for r in db.all_moved(conn, self._hold_start())
+            if r["name"] not in live
+        }
+        for name, (target, until) in wanted.items():
+            if self.layout.read_moved(name) != (target, until):
+                self.layout.write_moved(name, target, until)
+                logger.info("an old site name's redirect was rewritten")
+            self.layout.remove_trial(name)
+        for name in self.layout.moved_names():
+            if name not in wanted:
+                self._drop_moved(name)
 
     @staticmethod
     def _count_orphans(directory: Path, known: set[str]) -> int:

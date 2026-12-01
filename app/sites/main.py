@@ -376,17 +376,34 @@ class SitesApp:
         path and query. The target is built only from the validated slug and the configured
         domain (site_url), never from the request's Host, so it can't point anywhere else.
         No existence check, like the 308 of path mode: the site's host answers 404 or 410."""
+        return self.relocate(scope, f"/s/{slug}", slug)
+
+    def relocate(self, scope: Scope, prefix: str, target: str) -> Response:
+        """301 to the site named target, with the request's path after prefix ("/s/<name>",
+        or "" on a site's own host) and its query. The Location is built from the validated
+        target and the configured addresses (site_url) only, never from the request's Host."""
         raw: bytes = scope.get("raw_path") or scope["path"].encode("utf-8")
-        prefix = f"/s/{slug}".encode()
-        if raw.startswith(prefix):
-            rest = raw[len(prefix) :]
+        start = prefix.encode()
+        if raw.startswith(start):
+            rest = raw[len(start) :]
         else:  # e.g. "/%73/<slug>/": take the decoded path instead
             rest = scope["path"][len(prefix) :].encode("utf-8")
-        location = self.site_url(slug) + quote(rest.removeprefix(b"/"), safe=_PATH_SAFE)
+        location = self.site_url(target) + quote(rest.removeprefix(b"/"), safe=_PATH_SAFE)
         query: bytes = scope.get("query_string") or b""
         if query:
             location += "?" + quote(query, safe=_QUERY_SAFE)
         return Response(status_code=301, headers={"Location": location})
+
+    def moved_to(self, slug: str) -> str | None:
+        """The new name of a renamed site, for a name with no site of its own whose redirect
+        (slugs/moved/<name>) hasn't ended by this server's clock. A live site always wins."""
+        if self.layout.read_slug(slug) is not None:
+            return None
+        moved = self.layout.read_moved(slug)
+        if moved is None:
+            return None
+        target, until = moved
+        return target if until > self.clock().strftime("%Y-%m-%dT%H:%M:%SZ") else None
 
     async def serve_site(self, scope: Scope, slug: str, rel: str, *, own_host: bool = False) -> Response:
         """One file of a site: rel is the path inside it ("" or ".../" mean index.html).
@@ -398,6 +415,11 @@ class SitesApp:
             rel += "index.html"
 
         found = await run_in_threadpool(self.lookup, slug, rel)
+        if found is None:
+            # A renamed site's old name: every path goes to the same path at the new name.
+            target = await run_in_threadpool(self.moved_to, slug)
+            if target is not None:
+                return self.relocate(scope, "" if own_host else f"/s/{slug}", target)
         if found is None and rel == "favicon.ico":
             # A site without its own icon gets the default one instead of a 404. Same
             # answer for every slug, so it reveals nothing about which sites exist.

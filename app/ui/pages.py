@@ -484,6 +484,10 @@ def _names_docs_section(address: str) -> str:
         "name_invalid</code>, and a name from a free trial key <code>403 name_not_allowed</code>. "
         "<code>GET /v1/names/{name}</code> checks a name first and suggests another if it’s taken (at most "
         "30 checks a minute per key).</p>\n"
+        "<p>To rename a site, send <code>PATCH /v1/sites/{id}</code> with "
+        '<code>{"name": "new-name"}</code>: the same rules apply, and free trial keys can’t. The old '
+        "name answers with a redirect (301) to the new one for 90 days, and only your key can take it "
+        "back in that time. A site can be renamed 5 times a day.</p>\n"
         "</section>\n"
     )
 
@@ -514,6 +518,7 @@ def api_landing(
         ("GET", "/v1/sites/{id}", "One site: status, URL, version and files."),
         ("PUT", "/v1/sites/{id}", "Replace the whole site; the version goes up by one."),
         ("DELETE", "/v1/sites/{id}", "Delete the site. Answers 204 No Content."),
+        ("PATCH", "/v1/sites/{id}", "Rename the site; the old name redirects to the new one for 90 days."),
         ("GET", "/v1/names/{name}", "Whether you can give a new site this name, with a suggestion if not."),
         ("GET", "/v1/account", "Your key's kind, limits and usage, and how to get past the limits."),
         ("GET", "/v1/healthz", "Health check: answers while the server is up. No key needed."),

@@ -675,8 +675,9 @@ def name_held(conn: sqlite3.Connection, name: str, key_id: int, since: str) -> b
     return row is not None
 
 
-def release_name(conn: sqlite3.Connection, name: str, key_id: int, now: str) -> None:
-    """Inside the caller's write lock: the site with this name is being deleted."""
+def release_name(conn: sqlite3.Connection, name: str, key_id: int | None, now: str) -> None:
+    """Inside the caller's write lock: the site with this name is being deleted. key_id may
+    take it back early; None holds it from every key (an operator's abuse delete)."""
     conn.execute(
         "INSERT INTO released_names (name, released_at, key_id) VALUES (?, ?, ?)"
         " ON CONFLICT(name) DO UPDATE SET released_at = excluded.released_at, key_id = excluded.key_id",

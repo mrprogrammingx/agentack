@@ -160,15 +160,21 @@ and checks it as you type (`GET /v1/names/{name}`); empty, the server picks.
 plus a few common words in German, French, Spanish and Persian), names that imitate this
 service, AI companies, big brands, banks, couriers and tax offices, and phishing words
 (`login`, `verify`, `account`, `wallet`, …). Matching ignores hyphens and digits after
-mapping look-alikes (`0`→o, `1`→l, `3`→e, `4`→a, `5`→s, `7`→t, `8`→b): terms of 5 or more
-letters block anywhere in the name, shorter ones only as a whole hyphen-separated part, so
-`classroom-notes`, `assistant-guide` and `upsilon-math` pass. A short allow list keeps
-ordinary words such as `therapist` and `basement` usable.
+mapping look-alikes (`0`→o, `1`→l, `3`→e, `4`→a, `5`→s, `7`→t, `8`→b). Every term blocks
+as a whole word or a run of words (`sign-in` is `signin`); terms of 5 or more letters also
+block inside a word, except the phishing words and generic ones like `bank` and `police`
+(marked `=` in the list), which block only as whole words: `my-account` is blocked,
+`accountant-portfolio` isn't. Brands block anywhere, so `apple-support` is blocked while
+`customer-support-guide` passes, and `classroom-notes`, `assistant-guide` and
+`upsilon-math` pass too. A short allow list keeps ordinary words such as `therapist`,
+`basement` and `pineapple` usable.
 
 **Released names.** When a site is deleted (by its owner, the purger or an operator), its
 name goes into the `released_names` table and stays unavailable to every other key for 90
 days, so nobody else can put a site at an address people still have; the key that deleted
-it can take it back. `agentack release-name NAME` frees one early. Taken, reserved, blocked
+it can take it back. After an operator's `delete-site` (an abuse report) the name is held
+from its own key too, so the same site can't come straight back at the same address.
+`agentack release-name NAME` frees one early. Taken, reserved, blocked
 and released names all get the same answer, `409 name_unavailable`, so the API can't be
 used to learn which. The name is checked and inserted in one write transaction, and
 `sites.slug` is `UNIQUE`, so two requests can never get the same name.

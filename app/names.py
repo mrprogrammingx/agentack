@@ -86,7 +86,11 @@ def normalize(raw: str) -> str | None:
 
 @dataclass(frozen=True)
 class _Filter:
+    # Every term, matched as a whole word or a run of whole words ("sign-in" is "signin").
     terms: frozenset[str]
+    # Terms of _ANYWHERE_MIN letters or more that also block inside a word, except those
+    # the list marks "=": ordinary words in phishing ("account", "wallet") would otherwise
+    # block "accountant" and "wallet-art"-like names.
     anywhere: re.Pattern[str] | None
     allowed: tuple[str, ...]
 
@@ -104,6 +108,7 @@ def _letters(text: str, *, mapped: bool) -> str:
 def _filter() -> _Filter:
     terms: set[str] = set()
     unused: set[str] = set()
+    whole_only: set[str] = set()
     allowed: list[str] = []
     for line in BLOCKLIST.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -114,11 +119,13 @@ def _filter() -> _Filter:
             continue
         target = unused if line.startswith("-") else terms
         # Terms are read like names, so "office365" matches "office365" and "0ffice365".
-        term = _letters(line.removeprefix("-"), mapped=True)
+        term = _letters(line.removeprefix("-").removeprefix("="), mapped=True)
         if len(term) >= NAME_MIN:
             target.add(term)
+            if line.startswith("="):
+                whole_only.add(term)
     terms -= unused
-    long_terms = sorted((t for t in terms if len(t) >= _ANYWHERE_MIN), key=len, reverse=True)
+    long_terms = sorted((t for t in terms - whole_only if len(t) >= _ANYWHERE_MIN), key=len, reverse=True)
     anywhere = re.compile("|".join(map(re.escape, long_terms))) if long_terms else None
     # Longest first, so "specialis" goes before any word it contains.
     return _Filter(frozenset(terms), anywhere, tuple(sorted(filter(None, allowed), key=len, reverse=True)))
@@ -130,7 +137,11 @@ def is_blocked(name: str) -> bool:
     if name in RESERVED_LABELS:
         return True
     f = _filter()
-    for text in (name, *name.split("-")):
+    # Every run of whole words: "sign-in-now" holds "signin", "a-s-s" holds "ass", but
+    # "accountant-portfolio" holds no "account". At most 15 words, so at most 120 runs.
+    parts = name.split("-")
+    runs = ("".join(parts[i:j]) for i in range(len(parts)) for j in range(i + 1, len(parts) + 1))
+    for text in runs:
         for mapped in (True, False):
             if _letters(text, mapped=mapped) in f.terms:
                 return True

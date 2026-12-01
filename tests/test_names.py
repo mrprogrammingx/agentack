@@ -100,6 +100,9 @@ def test_the_layout_refuses_reserved_and_invalid_names(tmp_path):
         "anthropic-news", "agentack-help", "sign-in-now", "secure-wallet", "verify-account", "ups",
         "ups-tracking", "irs-refund", "gov-tax-refund", "online-banking", "bank", "scheisse-blog",
         "putain-de-site", "mierda", "koskesh", "metamask-help", "helpdesk-team",
+        # Phishing words block as whole words or runs of them, and brands block anywhere.
+        "my-account", "log-in-here", "pass-word", "bank-login", "apple-support", "paypalsecurity",
+        "agentack-official", "googleupdate", "acc0unt-recovery",
     ],
 )
 def test_blocked_names(name):
@@ -114,6 +117,10 @@ def test_blocked_names(name):
         "peacocks", "raccoons", "hedge-trimming", "thorny-roses", "twinkle-star", "pineapple-cake",
         "girl-on-fire", "hot-chicken", "riverbank", "office-hours", "unique-gifts", "sussex-walks",
         "us-developer-site", "metadata-notes", "first-steps", "laws-of-motion", "bite-size",
+        # Phishing words inside an ordinary word, and the words that only matter with a brand.
+        "accountant-portfolio", "cybersecurity-blog", "daily-updates", "customer-support-guide",
+        "official-fan-club", "wallets-and-bags", "applepie-recipes", "pineapple-farm",
+        "passwordless-auth-notes", "policeman-history", "banker-memoir",
     ],
 )
 def test_ordinary_names_pass(name):
@@ -343,6 +350,20 @@ def test_operators_can_release_a_name_early(api, make_key):
     assert run_cli("release-name", "early-name")[1] == "'early-name' was not held; any key can already take it.\n"
     assert run_cli("release-name", "www")[0] == 1
     assert publish(api, other, "early-name").status_code == 201
+
+
+def test_an_operators_abuse_delete_holds_the_name_from_its_owner_too(api, make_key, data_dir):
+    # Otherwise the same key could put the same site back at the same address at once.
+    key, other = make_key(), make_key("other")
+    publish(api, key, "abuse-name")
+    assert run_cli("delete-site", "abuse-name", "--yes")[0] == 0
+    assert publish(api, key, "abuse-name").status_code == 409
+    assert publish(api, other, "abuse-name").status_code == 409
+    with closing(db.connect(data_dir / "agentpages.db")) as conn:
+        assert conn.execute("SELECT key_id FROM released_names WHERE name = 'abuse-name'").fetchone()["key_id"] is None
+    service = api.app.state.service
+    service.clock = lambda: datetime.now(UTC) + timedelta(days=91)
+    assert publish(api, key, "abuse-name").status_code == 201
 
 
 def test_a_pointer_without_a_row_keeps_its_name(api, make_key, data_dir):

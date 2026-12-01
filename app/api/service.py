@@ -573,9 +573,12 @@ class SiteService:
             raise PurgeRefused(f"key {key_id} has not expired")
         return row
 
-    def _delete(self, key_id: int, site_id: str, check_key: Callable[..., Any], *, mark_expired: bool) -> int:
+    def _delete(
+        self, key_id: int, site_id: str, check_key: Callable[..., Any], *, mark_expired: bool, hold_from_owner: bool = False
+    ) -> int:
         """The one delete path, for DELETE /v1/sites/{id} and for the purge. Returns the
-        bytes of site files removed."""
+        bytes of site files removed. hold_from_owner: the name is held from its own key too
+        (an operator's abuse delete), not only from the others."""
         with self._connect() as conn:
             db.begin(conn)
             slug: str | None = None
@@ -593,8 +596,10 @@ class SiteService:
                 slug = row["slug"]
                 db.delete_site(conn, site_id)
                 # The name stays unavailable to other keys for RELEASE_DAYS, so nobody
-                # else can put a site at an address people still have.
-                db.release_name(conn, slug, int(row["key_id"]), self.now())
+                # else can put a site at an address people still have; after an abuse
+                # delete, to its own key as well (no key_id: held from everyone).
+                owner = None if hold_from_owner else int(row["key_id"])
+                db.release_name(conn, slug, owner, self.now())
                 db.commit(conn)
             except BaseException:
                 # Republish while the lock is still held, then roll back.
@@ -699,12 +704,14 @@ class SiteService:
 
     def operator_delete_site(self, slug: str) -> sqlite3.Row | None:
         """Delete any site by slug, whatever its key (an abuse report). Same delete path as
-        the API; the URL then gives the plain 404. Returns the site's row, or None."""
+        the API; the URL then gives the plain 404. The name is held for RELEASE_DAYS from
+        every key, its owner's too, so the same site can't come straight back at the same
+        address (agentack release-name frees it early). Returns the site's row, or None."""
         with self._connect() as conn:
             row = db.get_site_by_slug(conn, slug)
         if row is None:
             return None
-        self._delete(int(row["key_id"]), row["id"], lambda conn, key_id: None, mark_expired=False)
+        self._delete(int(row["key_id"]), row["id"], lambda conn, key_id: None, mark_expired=False, hold_from_owner=True)
         return row
 
     def upgrade_key(self, key_id: int) -> int:

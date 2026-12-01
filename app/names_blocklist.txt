@@ -2,8 +2,10 @@
 #
 # One entry per line; "#" starts a comment line. Matching ignores case, spaces, hyphens and
 # digits (after mapping look-alikes: 0->o 1->l 3->e 4->a 5->s 7->t 8->b @->a):
-#   term     blocked. 5 or more letters: anywhere in the name; fewer: only as a whole
-#            hyphen-separated part, or as the whole name.
+#   term     blocked. As a whole word, or a run of whole words ("sign-in" is "signin"); with
+#            5 or more letters, also anywhere inside a word.
+#   =term    blocked only as a whole word or run of words, never inside a word: ordinary
+#            words that phishing uses ("account" blocks "my-account", not "accountant").
 #   -term    listed above but not used: upstream entries that would block ordinary names.
 #   !word    an ordinary word that contains a blocked term by accident ("therapist"); it is
 #            taken out of the name before the "anywhere" search, never before the whole-part one.
@@ -455,6 +457,8 @@ zoophilia
 !twinkl
 !snigger
 !pineapple
+!applepie
+!applesauce
 !striped
 !pinstripe
 
@@ -550,39 +554,36 @@ coinbase
 binance
 metamask
 trustwallet
-ledger
+=ledger
 dhl
 fedex
 ups
 usps
 irs
 hmrc
-bank
-banking
-gov
-government
-police
+=bank
+=banking
+=gov
+=government
+=police
 tax refund
 
 # --- Phishing words --------------------------------------------------------------------------
-login
-signin
-sign-in
-logon
-verify
-verification
-account
-secure
-security
-wallet
-password
-recovery
-unlock
-billing
-invoice
-refund
-support
-helpdesk
-official
-update
-confirm
+# Whole words only. "security", "support", "official", "update" and "confirm" are left out:
+# alone they name ordinary sites, and next to a brand the brand already blocks the name.
+=login
+=signin
+=sign-in
+=logon
+=verify
+=verification
+=account
+=secure
+=wallet
+=password
+=recovery
+=unlock
+=billing
+=invoice
+=refund
+=helpdesk

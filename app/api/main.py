@@ -32,6 +32,8 @@ from app.storage.layout import Layout
 from app.ui import Analytics
 from app.ui import seo
 from app.ui.pages import (
+    PRICING_PATH,
+    SECURITY_PATH,
     AGENTACK_FAVICON_LINKS,
     DataFacts,
     ProductFacts,
@@ -46,7 +48,9 @@ from app.ui.pages import (
     api_landing,
     connect_page,
     dashboard_page,
+    pricing_page,
     privacy_page,
+    security_page,
     signed_in_start,
     site_footer,
     terms_page,
@@ -175,6 +179,13 @@ def create_app(
     app.state.about_page = about_page(facts)
     app.state.privacy_page = privacy_page(facts, data_facts(settings, analytics))
     app.state.terms_page = terms_page(facts)
+    # Pricing and Security; security.txt (RFC 9116) only with an abuse address, its Expires
+    # computed now, at startup.
+    app.state.security_txt = seo.security_txt(settings.api_base_url, settings.abuse_email, clock())
+    app.state.pricing_page = pricing_page(facts, seo.PAGE_UPDATED[PRICING_PATH])
+    app.state.security_page = security_page(
+        facts, seo.PAGE_UPDATED[SECURITY_PATH], security_txt=app.state.security_txt is not None
+    )
     # Guides for people, and the MCP server page for developers (only with an MCP URL).
     app.state.personal_page = personal_page(facts)
     app.state.cv_page = cv_page(facts)

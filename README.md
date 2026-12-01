@@ -132,7 +132,7 @@ The sites domain then has three kinds of host, all served by the read-only sites
 | Host | Serves |
 |---|---|
 | `agents.<sites domain>` (`AGENTACK_SITES_BASE_URL`) | the page for developers and agents, `/guest`, and that host's own `sitemap.xml` and `robots.txt` |
-| `<sites domain>` | the people's pages (`app/ui/site_domain.py`): a landing page (hero, how it works, a card per guide, what you get and its limits, questions in FAQPage JSON-LD, a closing call to action) and one guide per AI tool (ChatGPT, Claude, Gemini, Grok, Cursor) plus site names, each with a breadcrumb; in the light look of the product's pages with their own layout (`.ag-sites` in `ui.css`), and their own `sitemap.xml`, `robots.txt` (every crawler welcome) and `llms.txt` |
+| `<sites domain>` | the people's pages (`app/ui/site_domain.py`): a landing page (hero, how it works, a card per guide, what you get and its limits, questions in FAQPage JSON-LD, a closing call to action) and one guide per AI tool (ChatGPT, Claude, Gemini, Grok, Cursor) plus site names, each with a breadcrumb, and `/keep-your-site` (how to keep a guest site, built only with free guest keys and `AGENTACK_KEEP_ENABLED` on); in the light look of the product's pages with their own layout (`.ag-sites` in `ui.css`), and their own `sitemap.xml`, `robots.txt` (every crawler welcome) and `llms.txt` |
 | `<name>.<sites domain>` | users' sites |
 
 The bare domain gets those pages only when it is neither the sites host nor the product
@@ -580,6 +580,9 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 | `http://localhost:8000/agents/docs` | For agents and developers: the API reference (base URL, auth header, endpoints and limits, with a last-updated date). `/docs` redirects here (301). |
 | `http://localhost:8000/agents/login` | For agents and developers: sign in with an API key. The same page as `/agents/dashboard`; the address follows the state (`/agents/login` signed out, `/agents/dashboard` signed in) without a reload. |
 | `http://localhost:8000/agents/dashboard` | For agents and developers: the same dashboard as `/dashboard`, signed in with an API key. Both share the sign-in kept in the tab. |
+| `http://localhost:8000/pricing` | For people: what is free (guest sites, free accounts, with their limits from the trial settings), what a full account adds (the API's limits), and how to get one today: no checkout; an email step only with a contact address, then the operator's `upgrade-key`. No prices or plan names. |
+| `http://localhost:8000/security` | For people: how every site is sandboxed, how keys and sign-in cookies are protected, the name filter, and how to report a site (the abuse address, else the About page). |
+| `http://localhost:8000/.well-known/security.txt` | RFC 9116: `Contact` (`AGENTACK_ABUSE_EMAIL`), `Expires` (computed at startup, 364 days ahead), `Preferred-Languages`, `Canonical` and `Policy` (`/security`). No file (404) without an abuse address. |
 | `http://localhost:8000/admin` | Operator stats, read-only, behind `ADMIN_PASSWORD`; a 404 when it isn't set. See below. |
 
 Pages for people stay at the top (`/`, `/dashboard`); pages for agents and developers live

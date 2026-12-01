@@ -19,12 +19,14 @@ from html import escape
 from urllib.parse import urlsplit
 
 from app.legal import NO_LEGAL, Legal
+from app.trial_rules import EMAIL_LINK_MINUTES, NOT_ALLOWED, size_words
 from app.names import NAME_MAX, NAME_MIN, RELEASE_DAYS, RENAMES_PER_DAY
 from app.ui import NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
 from app.ui.pages import (
     AGENTACK_FAVICON_LINKS,
     APEX_GUIDES,
     APEX_HOME,
+    APEX_KEEP_PATH,
     CONNECT_PATH,
     DASHBOARD_PATH,
     DOCS_PATH,
@@ -38,6 +40,7 @@ from app.ui.pages import (
     TrialInfo,
     _guest_fact,
     duration_words,
+    PRICING_PATH,
     _plural,
     _prompt,
     _section,
@@ -312,7 +315,8 @@ def _home_benefits(c: SiteDomainContext) -> str:
             (ICON_KEY, "Free to try",
              f"Guest sites need no sign-up and stay online for {escape(duration_words(t.ttl_minutes)[0])}. A free account "
              f"keeps up to {escape(_plural(t.limits.max_sites, 'site'))}, of up to {escape(_plural(t.limits.max_files, 'file'))} "
-             "each, with no time limit.")
+             "each, with no time limit."
+             + (f" {_a(c.apex + APEX_KEEP_PATH, 'How to keep a guest site')}." if keep_page(c) else ""))
         )
     cards.append(
         (ICON_UPDATE, "Replace it or rename it",
@@ -321,7 +325,10 @@ def _home_benefits(c: SiteDomainContext) -> str:
     )
     limits = ["Static sites only: HTML, CSS, images and other files. No server code and no database."]
     if c.trial is not None:
-        limits.append("Free sites are plain web pages: no JavaScript and no forms. A full account can use JavaScript.")
+        limits.append(
+            "Free sites are plain web pages: no JavaScript and no forms. "
+            f"{_a(c.api + PRICING_PATH, 'A full account')} can use JavaScript."
+        )
     limits.append(f"Every site lives under {escape(c.domain)}: your own domain isn't supported yet.")
     items = "".join(
         f'<li class="sd-card">\n<span class="sd-icon">{icon}</span>\n<h3>{title}</h3>\n<p>{text}</p>\n</li>\n'
@@ -728,13 +735,88 @@ def _names(c: SiteDomainContext) -> _Page:
     )
 
 
+def _keep(c: SiteDomainContext) -> _Page:
+    """How to keep a guest site. Built only with free guest keys and "Keep my sites" on."""
+    assert c.trial is not None
+    t = c.trial
+    lasting = duration_words(t.ttl_minutes)[0]
+    not_allowed = ", ".join(NOT_ALLOWED[:-1]) + " or " + NOT_ALLOWED[-1]
+    steps = (
+        f"In the {_a(c.api + DASHBOARD_PATH, 'dashboard')} tab where you published with your guest key, choose "
+        "<strong>Keep my sites</strong>. The button shows only while that tab has a guest key.",
+        "Enter your email. AgenTack sends you a link.",
+        f"Open the link in the same browser within {EMAIL_LINK_MINUTES} minutes and choose <strong>Keep my "
+        "sites</strong>. The link works once.",
+        "Your sites move into a free account under that email, and you're signed in to the dashboard. If the email "
+        "already has an account, the sites join it.",
+    )
+    inner = (
+        _section(
+            "how",
+            "How to keep it",
+            '<ol class="guide-steps">\n' + "".join(f"<li>{step}</li>\n" for step in steps) + "</ol>\n"
+            "<p>Do it before your guest time ends: once it has run out, the sites are removed and confirming the "
+            "link changes nothing.</p>\n",
+        )
+        + _section(
+            "changes",
+            "What changes, and what doesn't",
+            _ul(
+                (
+                    "The sites stay online with no time limit, and the small \u201cDemo site\u201d bar goes away.",
+                    "Their addresses stay the same, and you can rename them in the dashboard.",
+                    f"The free limits stay: up to {escape(_plural(t.limits.max_sites, 'site'))}, "
+                    f"{escape(_plural(t.limits.max_files, 'file'))} and {escape(size_words(t.limits.max_site_bytes))} per site, "
+                    f"and no {escape(not_allowed)}.",
+                    "Free sites stay out of search engines, so share the link yourself.",
+                    "Keeping costs nothing.",
+                )
+            ),
+        )
+        + _section(
+            "more",
+            "Need more than a free account?",
+            f"<p>{_a(c.api + PRICING_PATH, 'What a full account adds')}, and how to get one.</p>\n",
+        )
+        + _section("guides", "Publishing from your AI tool", _guide_links(c))
+    )
+    faq = (
+        (
+            "How long does a guest site stay online?",
+            f"{lasting[0].upper()}{lasting[1:]} from when you got your guest key. Keep it with your email before then "
+            "and it stays online with no time limit.",
+        ),
+        ("Does keeping my site cost anything?", "No. Kept sites live in a free account."),
+        (
+            "The email link didn't work. Why?",
+            f"It works once, for {EMAIL_LINK_MINUTES} minutes, in the browser where you asked for it. Ask for a new "
+            "one from the dashboard if the guest time isn't up yet.",
+        ),
+        (
+            "Can I keep sites I made with different guest keys?",
+            "Yes, one key at a time: keep each one with the same email and its sites join the same account.",
+        ),
+    )
+    return _Page(
+        APEX_KEEP_PATH,
+        "Keep Your Free Guest Website Online · AgenTack",
+        f"Guest sites on AgenTack stay online for {lasting}. Add your email before then and they stay up for free, "
+        "at the same address, with no time limit.",
+        "Keep your guest site online",
+        f"A guest site stays online for {escape(lasting)}. Add your email before then and it stays, free, at the "
+        "same address.",
+        inner,
+        faq,
+    )
+
+
 _BUILDERS = (_home, _chatgpt, _claude, _gemini, _grok, _cursor, _names)
 
 
 # Rendering
 
 
-_CRUMBS = dict(APEX_GUIDES)
+_CRUMBS = {**dict(APEX_GUIDES), APEX_KEEP_PATH: "Keep your site"}
 
 
 def _json_ld(c: SiteDomainContext, page: _Page) -> tuple[dict, ...]:
@@ -823,6 +905,11 @@ def _render(c: SiteDomainContext, page: _Page) -> bytes:
     ).encode("utf-8")
 
 
+def keep_page(c: SiteDomainContext) -> bool:
+    """/keep-your-site exists only with free guest keys and "Keep my sites" on."""
+    return c.trial is not None and c.trial.keep_enabled
+
+
 @dataclass(frozen=True)
 class SiteDomainPages:
     """Everything the sites server answers at the bare sites domain."""
@@ -835,8 +922,11 @@ class SiteDomainPages:
 
 def build(c: SiteDomainContext) -> SiteDomainPages:
     built = [builder(c) for builder in _BUILDERS]
+    if keep_page(c):
+        built.append(_keep(c))
     paths = [p.path for p in built]
-    if len(set(paths)) != len(paths) or set(paths) != {APEX_HOME, *(p for p, _ in APEX_GUIDES)}:
+    expected = {APEX_HOME, *(p for p, _ in APEX_GUIDES), *((APEX_KEEP_PATH,) if keep_page(c) else ())}
+    if len(set(paths)) != len(paths) or set(paths) != expected:
         raise ValueError("the pages and APEX_GUIDES disagree")
     urls = "".join(f"<url><loc>{escape(c.apex + path)}</loc><lastmod>{UPDATED}</lastmod></url>\n" for path in paths)
     sitemap = (

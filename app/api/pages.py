@@ -36,6 +36,9 @@ from app.ui.pages import (
     LOGIN_PATH,
     MCP_PAGE_PATH,
     PERSONAL_PATH,
+    PRICING_PATH,
+    SECURITY_PATH,
+    SECURITY_TXT_PATH,
     WAYS_PATH,
 )
 
@@ -127,6 +130,8 @@ for _path, _attr in (
     (PERSONAL_PATH, "personal_page"),
     (CV_PATH, "cv_page"),
     (WAYS_PATH, "ways_page"),
+    (PRICING_PATH, "pricing_page"),
+    (SECURITY_PATH, "security_page"),
     (MCP_PAGE_PATH, "mcp_page"),
 ):
     _public_page(_path, _attr)
@@ -181,6 +186,15 @@ _text_route("/robots.txt", "robots_txt", TEXT)
 _text_route("/sitemap.xml", "sitemap_xml", XML)
 _text_route("/llms.txt", "llms_txt", TEXT)
 _text_route("/llms-full.txt", "llms_full_txt", TEXT)
+
+
+# security.txt (RFC 9116): only with an abuse address (app.state.security_txt is None: 404).
+@router.api_route(SECURITY_TXT_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def security_txt(request: Request) -> Response:
+    body = request.app.state.security_txt
+    if body is None:
+        raise HTTPException(404)
+    return static_response(request, body.encode(), TEXT, cache=PUBLIC_TEXT_CACHE)
 
 
 @router.api_route(OG_IMAGE_PATH, methods=["GET", "HEAD"], include_in_schema=False)

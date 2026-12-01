@@ -9,6 +9,7 @@ and speaks to people first, then to developers and agents.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from xml.sax.saxutils import escape as xml_escape
 
 from app.legal import ABOUT_PATH, LEGAL_VERSION, PRIVACY_PATH, TERMS_PATH
@@ -20,6 +21,9 @@ from app.ui.pages import (
     LOGIN_PATH,
     MCP_PAGE_PATH,
     PERSONAL_PATH,
+    PRICING_PATH,
+    SECURITY_PATH,
+    SECURITY_TXT_PATH,
     WAYS_PATH,
     ProductFacts,
     _mib,
@@ -49,6 +53,8 @@ PAGE_UPDATED = {
     PERSONAL_PATH: "2026-12-01",
     CV_PATH: "2026-12-01",
     WAYS_PATH: "2026-12-01",
+    PRICING_PATH: "2026-12-02",
+    SECURITY_PATH: "2026-12-02",
     ABOUT_PATH: "2026-12-01",
     PRIVACY_PATH: LEGAL_VERSION,
     TERMS_PATH: LEGAL_VERSION,
@@ -122,7 +128,7 @@ SITE_ROBOTS_TXT = (
 def sitemap_paths(connect: bool = False) -> tuple[str, ...]:
     """Every indexable page on the product host, in sitemap order."""
     mcp = (CONNECT_PATH, MCP_PAGE_PATH) if connect else ()
-    return ("/", DOCS_PATH, *mcp, PERSONAL_PATH, CV_PATH, WAYS_PATH, ABOUT_PATH, PRIVACY_PATH, TERMS_PATH)
+    return ("/", DOCS_PATH, *mcp, PERSONAL_PATH, CV_PATH, WAYS_PATH, PRICING_PATH, SECURITY_PATH, ABOUT_PATH, PRIVACY_PATH, TERMS_PATH)
 
 
 def sitemap_xml(api_base_url: str, connect: bool = False) -> str:
@@ -220,6 +226,8 @@ def llms_txt(facts: ProductFacts) -> str:
         + f"- [Make a personal website with AI]({facts.api}{PERSONAL_PATH})\n"
         f"- [Turn your CV into a portfolio website]({facts.api}{CV_PATH})\n"
         f"- [Ways to put an AI-made website online]({facts.api}{WAYS_PATH})\n"
+        f"- [Pricing]({facts.api}{PRICING_PATH}): what is free, what a full account adds, and how to get one\n"
+        f"- [Security]({facts.api}{SECURITY_PATH}): how sites are kept apart, and how to report one\n"
         f"- [API reference]({facts.api}{DOCS_PATH}): endpoints, upload format, limits\n"
         + (f"- [MCP server guide]({facts.api}{MCP_PAGE_PATH}): the create_website tool\n" if facts.mcp_url else "")
         + f"- [About]({facts.api}{ABOUT_PATH}), [Privacy Policy]({facts.api}{PRIVACY_PATH}), "
@@ -258,4 +266,25 @@ def llms_full_txt(facts: ProductFacts) -> str:
         "Allowed extensions: " + ", ".join(facts.extensions) + "\n\n"
         "## FAQ\n\n" + faq
         + f"Last updated: {DOCS_UPDATED}\n"
+    )
+
+
+# security.txt (RFC 9116) on the product host. "Expires" is required and must be in the
+# future: it is computed when the server starts, this many days ahead (under a year, as the
+# RFC recommends), so a running server always serves a valid file and never a typed date.
+SECURITY_TXT_DAYS = 364
+
+
+def security_txt(api_base_url: str, abuse_email: str, now: datetime) -> str | None:
+    """The file, or None without an abuse address (then there is no file at all)."""
+    if not abuse_email:
+        return None
+    api = api_base_url.rstrip("/")
+    expires = (now.astimezone(UTC) + timedelta(days=SECURITY_TXT_DAYS)).replace(microsecond=0)
+    return (
+        f"Contact: mailto:{abuse_email}\n"
+        f"Expires: {expires.strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
+        "Preferred-Languages: en\n"
+        f"Canonical: {api}{SECURITY_TXT_PATH}\n"
+        f"Policy: {api}{SECURITY_PATH}\n"
     )

@@ -134,6 +134,23 @@ def test_nothing_else_lives_at_the_bare_domain(web, sites_app, make_key):
     assert asgi_get(sites_app, f"https://{site['slug']}.{DOMAIN}/").status == 200
 
 
+def test_the_mcp_pages_show_the_setup_only_with_an_mcp_url(split, clock, web):
+    # docker-compose.yml once passed AGENTACK_MCP_URL to the api only, and these pages fell
+    # back silently; test_compose pins the setting, this pins what the pages do with it.
+    with_mcp = create_sites(split, clock=clock)
+    without = create_sites(replace(split, mcp_url=""), clock=clock)
+    setup = {
+        "/from-claude": "claude mcp add --transport http agentack " + MCP,
+        "/from-gemini": "&quot;httpUrl&quot;: &quot;" + MCP + "&quot;",
+        "/from-cursor": "&quot;url&quot;: &quot;" + MCP + "&quot;",
+    }
+    for path, snippet in setup.items():
+        shown = asgi_get(with_mcp, f"{APEX}{path}").body.decode()
+        fallback = asgi_get(without, f"{APEX}{path}").body.decode()
+        assert snippet in shown and "one HTTPS request" not in shown, path
+        assert MCP not in fallback and "one HTTPS request" in fallback, path
+
+
 def test_each_domains_guides_link_to_the_others(web, sites_app):
     product_home = web.get("/").text
     for path, _ in APEX_GUIDES:

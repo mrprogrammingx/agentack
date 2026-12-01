@@ -75,8 +75,16 @@ def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_tri
         "AGENTACK_CLARITY_ID",
         "AGENTACK_PRIVACY_URL",
         "AGENTACK_INDEX_USER_SITES",
+        "AGENTACK_MCP_URL",
     }
     assert env["AGENTACK_DATA_DIR"] == "/data"
+
+
+def test_the_mcp_url_reaches_api_and_sites_alike():
+    # The sites server's people's pages show the MCP setup only when it has the URL; a
+    # sites service without it silently shows the fallback (the bug this pins).
+    for service in ("api", "sites"):
+        assert _environment(service)["AGENTACK_MCP_URL"] == interp("AGENTACK_MCP_URL", ""), service
 
 
 TRIAL_ENV = {

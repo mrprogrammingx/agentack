@@ -19,6 +19,7 @@ from html import escape
 from urllib.parse import urlsplit
 
 from app.legal import NO_LEGAL, Legal
+from app.names import NAME_MAX, NAME_MIN, RELEASE_DAYS, RENAMES_PER_DAY
 from app.ui import NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
 from app.ui.pages import (
     AGENTACK_FAVICON_LINKS,
@@ -27,11 +28,17 @@ from app.ui.pages import (
     CONNECT_PATH,
     DASHBOARD_PATH,
     DOCS_PATH,
+    ICON_FOLDER,
+    ICON_KEY,
+    ICON_PUBLISH,
+    ICON_SERVE,
+    ICON_UPDATE,
     LOGIN_PATH,
     MCP_PAGE_PATH,
     TrialInfo,
     _guest_fact,
-    _hero_block,
+    duration_words,
+    _plural,
     _prompt,
     _section,
     _ul,
@@ -41,8 +48,11 @@ from app.ui.pages import (
 
 # When these pages last changed in substance: the sitemap's lastmod and the JSON-LD's
 # dateModified. Bump it by hand when the copy changes.
-UPDATED = "2026-12-01"
+UPDATED = "2026-12-02"
 SITE_NAME = "AgenTack Sites"
+# The body class of every page here: the light AgenTack look (.ag-home, .ag-app) plus this
+# domain's own landing-page layout (.ag-sites in ui.css), so the product's pages don't change.
+BODY_CLASS = "ag-home ag-app ag-sites"
 
 
 @dataclass(frozen=True)
@@ -72,8 +82,9 @@ class _Page:
     title: str
     description: str
     h1: str
-    sub: str  # trusted HTML, under the heading
-    inner: str  # trusted HTML: everything dynamic in it is escaped where it is built
+    sub: str  # trusted HTML, under the heading (the guides; the home page builds its own hero)
+    inner: str  # trusted HTML: everything dynamic in it is escaped where it is built. The home
+    # page's is its whole body; a guide's goes in its article, under its hero.
     faq: tuple[tuple[str, str], ...]  # plain text, escaped when written
     kind: str = "TechArticle"
 
@@ -157,61 +168,268 @@ def _search_answer(c: SiteDomainContext) -> str:
 # The pages
 
 
-def _home(c: SiteDomainContext) -> _Page:
-    inner = (
-        _section(
-            "address",
-            "Every site gets its own address",
-            f"<p>Each site lives at <code>{escape(c.example('name'))}</code>. Choose the name yourself, or let "
-            "AgenTack take it from the page's title. Because every site has its own address, links like "
-            "<code>/style.css</code> work the way they do on any website. "
-            f"{_a(c.apex + '/site-names', 'How site names work')}.</p>\n",
-        )
-        + _section(
-            "ways",
-            "Three ways to publish",
-            _ul(
-                (
-                    "<strong>From the dashboard.</strong> Save what your AI wrote in a folder with an "
-                    f"<code>index.html</code> and publish the folder from the {_a(c.api + DASHBOARD_PATH, 'dashboard')}. "
-                    "Works with every AI tool.",
-                    "<strong>Let your AI publish it.</strong> Connect AgenTack's MCP server and the AI gets one tool, "
-                    "<code>create_website</code>, that puts the page online and returns its link.",
-                    f"<strong>From code.</strong> One HTTPS request publishes a site; the {_a(c.api + DOCS_PATH, 'API docs')} "
-                    "show it.",
-                )
-            )
-            + (f"<p>{escape(_guest_fact(c.trial))}</p>\n" if c.trial is not None else ""),
-        )
-        + _section("tools", "Step by step, for your AI tool", _guide_links(c))
-        + _section("good-to-know", "Good to know", _limits(c))
-        + _section(
-            "developers",
-            "For developers and agents",
-            f"<p>The API, the MCP server and every limit are on the {_a(c.developers + '/', 'page for developers and agents')} "
-            f"and in the {_a(c.api + DOCS_PATH, 'API docs')}.</p>\n",
-        )
+# The home page: a landing page for people whose AI made a web page and who want it online.
+# It is about where AI-made sites live; the product's home page sells AgenTack itself.
+
+
+def _guide_cards(c: SiteDomainContext) -> tuple[tuple[str, str, str], ...]:
+    """(path, title, one line) for each guide, in APEX_GUIDES order. Each line says what that
+    guide gets you, true for this server: the MCP route only when there is an MCP URL."""
+    mcp = bool(c.mcp_url)
+    lines = {
+        "/from-chatgpt": "What to ask ChatGPT for, and how to turn its answer into a site with a link.",
+        "/from-claude": (
+            "Let Claude publish the page itself, or publish an artifact from the dashboard."
+            if mcp
+            else "Publish a Claude artifact or a Claude Code folder from the dashboard."
+        ),
+        "/from-gemini": (
+            "From the Gemini app through the dashboard, or straight from Gemini CLI."
+            if mcp
+            else "Save what the Gemini app wrote and publish it from the dashboard."
+        ),
+        "/from-grok": "Grok writes the page in one code block: here is how that block becomes a website.",
+        "/from-cursor": (
+            "Let Cursor's agent publish the folder it built, without leaving the editor."
+            if mcp
+            else "Publish the folder Cursor built from the dashboard, or with one request."
+        ),
+        "/site-names": "The naming rules, what happens if you skip it, and how renaming works.",
+    }
+    titles = {
+        "/from-chatgpt": "Made with ChatGPT",
+        "/from-claude": "Made with Claude",
+        "/from-gemini": "Made with Gemini",
+        "/from-grok": "Made with Grok",
+        "/from-cursor": "Built in Cursor",
+        "/site-names": "Choosing a site name",
+    }
+    return tuple((path, titles[path], lines[path]) for path, _ in APEX_GUIDES)
+
+
+def _buttons(c: SiteDomainContext, where: str) -> str:
+    start = "Start free" if c.trial is not None else "Sign in"
+    return (
+        '<div class="sd-actions">\n'
+        f'<a class="sd-btn sd-btn-primary" href="{escape(c.api)}{LOGIN_PATH}" data-track="{where}_start_click">{start}</a>\n'
+        f'<a class="sd-btn sd-btn-ghost" href="{escape(c.api)}{DASHBOARD_PATH}" data-track="open_dashboard_click">Open the dashboard</a>\n'
+        "</div>\n"
     )
-    faq = (
-        ("Do I need an account?", _account_answer(c)),
+
+
+def _address_card(c: SiteDomainContext) -> str:
+    """A browser window drawn in CSS, its address bar showing an example address built from
+    the settings. An illustration: aria-hidden, the address itself is said in the text."""
+    return (
+        '<div class="sd-window" aria-hidden="true">\n'
+        '<div class="sd-window-bar"><span class="sd-dots"><i></i><i></i><i></i></span>'
+        f'<span class="sd-url">{escape(c.example("my-portfolio"))}</span></div>\n'
+        '<div class="sd-window-page">\n'
+        '<span class="sd-line sd-line-title"></span><span class="sd-line"></span><span class="sd-line sd-line-short"></span>\n'
+        '<span class="sd-tiles"><i></i><i></i><i></i></span>\n'
+        "</div>\n"
+        '<p class="sd-window-live"><span class="sd-live-dot"></span>Live</p>\n'
+        "</div>\n"
+    )
+
+
+def _home_hero(c: SiteDomainContext) -> str:
+    free = c.trial is not None
+    eyebrow = "Free hosting for AI-made websites" if free else "Hosting for AI-made websites"
+    sub = (
+        "You asked ChatGPT, Claude, Gemini, Grok or Cursor for a website and it wrote one. AgenTack gives that "
+        f"page its own address, like <strong>{escape(c.example('my-portfolio'))}</strong>, live the moment you "
+        "publish it. No server to set up, nothing to install."
+    )
+    return (
+        '<section class="sd-hero" aria-labelledby="sd-hero-title">\n'
+        '<div class="sd-hero-text">\n'
+        f'<p class="sd-eyebrow">{eyebrow}</p>\n'
+        '<h1 id="sd-hero-title">Your AI made the website. Put it online in a minute.</h1>\n'
+        f'<p class="sd-lead">{sub}</p>\n'
+        + _buttons(c, "hero")
+        + (f'<p class="sd-note">{escape(_guest_fact(c.trial))}</p>\n' if free else "")
+        + "</div>\n"
+        + _address_card(c)
+        + "</section>\n"
+    )
+
+
+def _home_steps(c: SiteDomainContext) -> str:
+    second = (
+        f"Save it in a folder and publish the folder from the {_a(c.api + DASHBOARD_PATH, 'dashboard')}, or connect "
+        "AgenTack's MCP server and let the AI publish it for you."
+        if c.mcp_url
+        else f"Save it in a folder and publish the folder from the {_a(c.api + DASHBOARD_PATH, 'dashboard')}, or "
+        f"send it in one HTTPS request (the {_a(c.api + DOCS_PATH, 'API docs')} show how)."
+    )
+    steps = (
+        ("Ask your AI for the page", "Ask for one complete <code>index.html</code> with the CSS inside it, or a few "
+         "files that link to each other by name."),
+        ("Publish it", second),
+        ("Share the link", f"The site is live at once at its own address, like <code>{escape(c.example('my-site'))}</code>. "
+         "Send it to anyone."),
+    )
+    items = "".join(
+        f'<li class="sd-step"><span class="sd-step-n" aria-hidden="true">{n}</span>\n<h3>{title}</h3>\n<p>{text}</p>\n</li>\n'
+        for n, (title, text) in enumerate(steps, 1)
+    )
+    return (
+        '<section class="sd-section" id="how-it-works" aria-labelledby="how-it-works-title">\n'
+        '<h2 id="how-it-works-title">How it works</h2>\n'
+        '<p class="sd-section-lead">Three steps from an answer in a chat to a website people can visit.</p>\n'
+        f'<ol class="sd-steps">\n{items}</ol>\n'
+        "</section>\n"
+    )
+
+
+def _home_guides(c: SiteDomainContext) -> str:
+    cards = "".join(
+        f'<li class="sd-card sd-card-link">\n<h3><a href="{escape(c.apex + path)}">{escape(title)}</a></h3>\n'
+        f"<p>{escape(line)}</p>\n</li>\n"
+        for path, title, line in _guide_cards(c)
+    )
+    return (
+        '<section class="sd-section" id="guides" aria-labelledby="guides-title">\n'
+        '<h2 id="guides-title">Step by step, for the AI you used</h2>\n'
+        '<p class="sd-section-lead">Each guide covers what to ask for, how to save the result and how to publish it.</p>\n'
+        f'<ul class="sd-cards sd-cards-guides">\n{cards}</ul>\n'
+        "</section>\n"
+    )
+
+
+def _home_benefits(c: SiteDomainContext) -> str:
+    cards = [
+        (ICON_SERVE, "Your own address for every site",
+         f"Each site lives at <code>{escape(c.example('name'))}</code>, so links like <code>/style.css</code> "
+         "work the way they do on any website."),
+        (ICON_PUBLISH, "Live at once",
+         "There is no build to wait for and no server to configure: the address works as soon as the site is published."),
+    ]
+    if c.trial is not None:
+        t = c.trial
+        cards.append(
+            (ICON_KEY, "Free to try",
+             f"Guest sites need no sign-up and stay online for {escape(duration_words(t.ttl_minutes)[0])}. A free account "
+             f"keeps up to {escape(_plural(t.limits.max_sites, 'site'))}, of up to {escape(_plural(t.limits.max_files, 'file'))} "
+             "each, with no time limit.")
+        )
+    cards.append(
+        (ICON_UPDATE, "Replace it or rename it",
+         "Upload a new version and the site keeps its address. Sites in an account can also be renamed: the old "
+         f"address sends visitors to the new one for {RELEASE_DAYS} days.")
+    )
+    limits = ["Static sites only: HTML, CSS, images and other files. No server code and no database."]
+    if c.trial is not None:
+        limits.append("Free sites are plain web pages: no JavaScript and no forms. A full account can use JavaScript.")
+    limits.append(f"Every site lives under {escape(c.domain)}: your own domain isn't supported yet.")
+    items = "".join(
+        f'<li class="sd-card">\n<span class="sd-icon">{icon}</span>\n<h3>{title}</h3>\n<p>{text}</p>\n</li>\n'
+        for icon, title, text in cards
+    )
+    items += (
+        f'<li class="sd-card sd-card-limits">\n<span class="sd-icon">{ICON_FOLDER}</span>\n'
+        f"<h3>What it doesn't do</h3>\n{_ul(limits)}</li>\n"
+    )
+    return (
+        '<section class="sd-section" id="what-you-get" aria-labelledby="what-you-get-title">\n'
+        '<h2 id="what-you-get-title">What you get</h2>\n'
+        f'<ul class="sd-cards sd-cards-benefits">\n{items}</ul>\n'
+        "</section>\n"
+    )
+
+
+def _home_faq(c: SiteDomainContext) -> tuple[tuple[str, str], ...]:
+    if c.trial is not None:
+        t = c.trial
+        free = (
+            "Yes. You can publish without signing up: guest sites stay online for "
+            f"{duration_words(t.ttl_minutes)[0]}. A free account, made with just your email, keeps up to "
+            f"{_plural(t.limits.max_sites, 'site')} online with no time limit. Free sites are plain HTML and CSS "
+            "pages, without JavaScript or forms."
+        )
+    else:
+        free = "There is no sign-up or checkout yet: to get an account, contact us."
+    if c.mcp_url:
+        direct = (
+            "Claude Code, Cursor and Gemini CLI can publish directly through AgenTack's MCP server, and the Claude "
+            "app through its connector. ChatGPT and Grok can add MCP connectors too, but haven't been tested with "
+            "AgenTack yet: with them, save the page and publish it from the dashboard."
+        )
+    else:
+        direct = (
+            "An AI that can run commands, like Claude Code or Cursor's agent, can publish with one HTTPS request. "
+            "Any other AI: save the page it wrote and publish it from the dashboard."
+        )
+    return (
+        ("Is there free hosting for a website made with AI?", free),
+        (
+            "How do I put a website I made with ChatGPT online?",
+            "Ask ChatGPT for the whole page as one index.html file, save it in an empty folder, and publish the "
+            "folder from the AgenTack dashboard. The site gets its own address at once.",
+        ),
+        (
+            "Do I need to know how to code?",
+            "No. You save what the AI wrote as a file named index.html and choose its folder in the dashboard. "
+            "There is no server to set up and nothing to install.",
+        ),
+        ("Can my AI publish the website by itself?", direct),
+        (
+            "Can I change my site after it's online?",
+            "Yes. Publish a new version and the site keeps its address. Sites in an account can also be renamed, "
+            f"up to {RENAMES_PER_DAY} times a day, and the old address redirects to the new one for {RELEASE_DAYS} days.",
+        ),
+        (
+            "What kind of website can I host?",
+            "Static websites: HTML, CSS, images and other files, one site per address. There is no server code or "
+            "database, so shops, logins and forms that store data need another host.",
+        ),
         ("Can I use my own domain?", f"Not yet: every site lives at its own name under {c.domain}."),
         ("Will my site show up on Google?", _search_answer(c)),
-        (
-            "Which AI tools does it work with?",
-            "All of them through the dashboard: save the page the AI wrote and publish the folder. Claude Code, "
-            "Cursor and Gemini CLI can also publish directly through AgenTack's MCP server.",
-        ),
     )
+
+
+def _faq_section(faq: tuple[tuple[str, str], ...], heading: str = "Questions") -> str:
+    items = "".join(
+        f'<div class="sd-faq-item">\n<h3>{escape(q)}</h3>\n<p>{escape(a)}</p>\n</div>\n' for q, a in faq
+    )
+    return (
+        '<section class="sd-section sd-faq" id="questions" aria-labelledby="questions-title">\n'
+        f'<h2 id="questions-title">{heading}</h2>\n{items}</section>\n'
+    )
+
+
+def _closing(c: SiteDomainContext, heading: str) -> str:
+    return (
+        '<section class="sd-closing" aria-labelledby="closing-title">\n'
+        f'<h2 id="closing-title">{heading}</h2>\n'
+        "<p>Publish it from the dashboard and share the link in a minute.</p>\n"
+        + _buttons(c, "closing")
+        + f'<p class="sd-closing-dev">Publishing from code or an agent? See the {_a(c.developers + "/", "page for developers and agents")} '
+        f"and the {_a(c.api + DOCS_PATH, 'API docs')}.</p>\n"
+        "</section>\n"
+    )
+
+
+def _home(c: SiteDomainContext) -> _Page:
+    faq = _home_faq(c)
+    body = (
+        _home_hero(c)
+        + _home_steps(c)
+        + _home_guides(c)
+        + _home_benefits(c)
+        + _faq_section(faq, "Questions people ask")
+        + _closing(c, "Your page is written. Give it an address.")
+    )
+    free = c.trial is not None
     return _Page(
         APEX_HOME,
-        "Free Hosting for Websites Made With AI · AgenTack",
-        "Your AI wrote the web page; AgenTack puts it online at its own address. Publish what ChatGPT, "
-        "Claude, Gemini, Grok or Cursor made, from the dashboard or straight from the AI.",
-        "A home for the websites your AI makes",
-        "ChatGPT, Claude, Gemini and Grok can write a whole web page in seconds. Putting it online is the part "
-        "they can't do on their own. AgenTack gives the page its own address, like "
-        f"<code>{escape(c.example('my-portfolio'))}</code>, live the moment it's published.",
-        inner,
+        ("Free Hosting for Websites Made With AI · AgenTack" if free else "Hosting for Websites Made With AI · AgenTack"),
+        "Put the website ChatGPT, Claude, Gemini, Grok or Cursor made online at its own address. "
+        + ("Free to try, live at once, nothing to install." if free else "Live at once, nothing to install."),
+        "Your AI made the website. Put it online in a minute.",
+        "",
+        body,
         faq,
         kind="WebPage",
     )
@@ -451,7 +669,7 @@ def _names(c: SiteDomainContext) -> _Page:
             "The rules",
             _ul(
                 (
-                    "3 to 30 characters: lowercase letters, digits and hyphens.",
+                    f"{NAME_MIN} to {NAME_MAX} characters: lowercase letters, digits and hyphens.",
                     "It starts with a letter and ends with a letter or a digit.",
                     "No two hyphens in a row.",
                 )
@@ -470,14 +688,18 @@ def _names(c: SiteDomainContext) -> _Page:
         + _section(
             "deleted",
             "When a site is deleted",
-            "<p>Its name stays reserved for 90 days, so nobody else can put a different site at an address people "
-            "still have. The account that deleted it can use the name again.</p>\n",
+            f"<p>Its name stays reserved for {RELEASE_DAYS} days, so nobody else can put a different site at an address "
+            "people still have. The account that deleted it can use the name again.</p>\n",
         )
         + _section(
             "change",
             "Changing a name",
-            "<p>A name can't be changed after publishing yet. To move a site to a new name, publish it again with "
-            "that name and delete the old one.</p>\n",
+            f"<p>Sites in an account can be renamed: choose <strong>Rename</strong> next to the site in the "
+            f"{_a(c.api + DASHBOARD_PATH, 'dashboard')}, and the new name is checked as you type. A site can be renamed "
+            f"up to {RENAMES_PER_DAY} times in any 24 hours.</p>\n"
+            f"<p>For {RELEASE_DAYS} days, the old address sends visitors to the new one, path and all, and nobody else "
+            "can take the old name. You can take it back in that time.</p>\n"
+            + ("<p>Guest sites keep their random name.</p>\n" if c.trial is not None else ""),
         )
         + _section("more", "Publishing from your AI tool", _guide_links(c, skip="/site-names"))
     )
@@ -488,12 +710,16 @@ def _names(c: SiteDomainContext) -> _Page:
             "it's taken.",
         ),
         ("Can I use capital letters or spaces?", "No: names are lowercase letters, digits and hyphens only."),
+        (
+            "Do old links still work after I rename a site?",
+            f"Yes, for {RELEASE_DAYS} days: every link to the old name redirects to the same page at the new name.",
+        ),
     )
     return _Page(
         "/site-names",
         "Choosing Your Website's Name and Address · AgenTack",
-        f"How site names work on {c.domain}: the rules, what happens when you don't pick one, and how long a "
-        "deleted site's name stays reserved.",
+        f"How site names work on {c.domain}: the rules, what happens when you don't pick one, how renaming "
+        "works and how long an old name stays reserved.",
         "Choosing your website's name",
         f"A site's name is the first part of its address: <code>{escape(c.example('my-portfolio'))}</code> is "
         "named <code>my-portfolio</code>.",
@@ -506,6 +732,9 @@ _BUILDERS = (_home, _chatgpt, _claude, _gemini, _grok, _cursor, _names)
 
 
 # Rendering
+
+
+_CRUMBS = dict(APEX_GUIDES)
 
 
 def _json_ld(c: SiteDomainContext, page: _Page) -> tuple[dict, ...]:
@@ -525,13 +754,27 @@ def _json_ld(c: SiteDomainContext, page: _Page) -> tuple[dict, ...]:
         "@type": "FAQPage",
         "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in page.faq],
     }
-    return (article, faq)
+    if page.path == APEX_HOME:
+        return (article, faq)
+    crumbs = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": SITE_NAME, "item": f"{c.apex}/"},
+            {"@type": "ListItem", "position": 2, "name": _CRUMBS[page.path], "item": f"{c.apex}{page.path}"},
+        ],
+    }
+    return (article, faq, crumbs)
 
 
 def _header(c: SiteDomainContext) -> str:
     return (
         '<header class="ag-header">\n'
         f'<a class="ag-logo" href="{escape(c.apex)}/"><img src="/agentack-logo.svg" alt="AgenTack" width="124" height="36"></a>\n'
+        '<nav class="ag-nav" aria-label="Main">\n'
+        f'<a href="{escape(c.apex)}/#how-it-works">How it works</a>\n'
+        f'<a href="{escape(c.apex)}/#guides">Guides</a>\n'
+        "</nav>\n"
         '<div class="ag-cta">\n'
         f'<a class="ag-pill ag-pill-outline" href="{escape(c.api)}{DASHBOARD_PATH}" data-track="open_dashboard_click">Dashboard</a>\n'
         f'<a class="ag-pill ag-pill-navy" href="{escape(c.api)}{LOGIN_PATH}">Start free</a>\n'
@@ -540,15 +783,32 @@ def _header(c: SiteDomainContext) -> str:
     )
 
 
-def _render(c: SiteDomainContext, page: _Page) -> bytes:
-    faq_html = "".join(f"<h3>{escape(q)}</h3>\n<p>{escape(a)}</p>\n" for q, a in page.faq)
-    body = (
-        _hero_block(escape(page.h1), page.sub)
-        + '<article class="legal guide">\n'
-        + page.inner
-        + _section("questions", "Questions", faq_html)
-        + "</article>\n"
+def _guide_hero(c: SiteDomainContext, page: _Page) -> str:
+    return (
+        '<section class="sd-hero sd-hero-guide" aria-labelledby="sd-hero-title">\n'
+        '<div class="sd-hero-text">\n'
+        '<nav class="sd-crumbs" aria-label="Breadcrumb"><ol>'
+        f'<li><a href="{escape(c.apex)}/">{SITE_NAME}</a></li>'
+        f'<li aria-current="page">{escape(_CRUMBS[page.path])}</li></ol></nav>\n'
+        f'<h1 id="sd-hero-title">{escape(page.h1)}</h1>\n'
+        f'<p class="sd-lead">{page.sub}</p>\n'
+        "</div>\n"
+        "</section>\n"
     )
+
+
+def _render(c: SiteDomainContext, page: _Page) -> bytes:
+    if page.path == APEX_HOME:
+        body = page.inner
+    else:
+        body = (
+            _guide_hero(c, page)
+            + '<article class="legal guide sd-guide">\n'
+            + page.inner
+            + _faq_section(page.faq)
+            + "</article>\n"
+            + _closing(c, "Ready to put your page online?")
+        )
     seo = Seo(page.title, page.description, f"{c.apex}{page.path}", f"{c.api}{OG_IMAGE_PATH}", json_ld=_json_ld(c, page))
     return render_page(
         page.h1,
@@ -559,7 +819,7 @@ def _render(c: SiteDomainContext, page: _Page) -> bytes:
         seo=seo,
         header_html=_header(c),
         favicon_links=AGENTACK_FAVICON_LINKS,
-        body_class="ag-home ag-app",
+        body_class=BODY_CLASS,
     ).encode("utf-8")
 
 

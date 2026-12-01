@@ -1672,18 +1672,21 @@ TERMS_DESCRIPTION = (
 
 
 def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None, apex: str = "") -> str:
-    """The one footer on AgenTack's own pages (never on users' sites): a row of guides (the
-    people's how-to pages, linked from every page so visitors and search engines find them),
-    then About, Terms, Privacy, Contact (with an email) and For developers, then the
-    copyright line. base makes the links absolute (the sites home page links to the API
-    host). apex (siteurl.sites_apex_url) adds the guides at the bare sites domain, so each
-    domain's pages link to the other's. Privacy goes to AGENTACK_PRIVACY_URL when it is set,
-    else to /privacy."""
+    """The one footer on AgenTack's own pages (never on users' sites): labeled groups of links,
+    side by side on wide screens and stacked on phones. "Guides" (the people's how-to pages,
+    linked from every page so visitors and search engines find them); "Publish from your AI
+    tool" (the guides at the bare sites domain, only with an apex, so each domain's pages link
+    to the other's); "AgenTack" (About, Terms, Privacy, Contact with an email, For
+    developers); then the copyright line. base makes the links absolute (the sites home page
+    links to the API host). Privacy goes to AGENTACK_PRIVACY_URL when it is set, else to
+    /privacy."""
     b = escape(base.rstrip("/"))
     a = escape(apex.rstrip("/"))
-    guides = "\n".join(f'<a href="{b}{path}">{escape(label)}</a>' for path, label in FOOTER_GUIDES)
+    groups = [("guides", "Guides", [f'<a href="{b}{path}">{escape(label)}</a>' for path, label in FOOTER_GUIDES])]
     if apex:
-        guides += "\n" + "\n".join(f'<a href="{a}{path}">{escape(label)}</a>' for path, label in APEX_GUIDES)
+        groups.append(
+            ("tools", "Publish from your AI tool", [f'<a href="{a}{path}">{escape(label)}</a>' for path, label in APEX_GUIDES])
+        )
     items = [
         f'<a href="{b}{ABOUT_PATH}">About</a>',
         f'<a href="{b}{TERMS_PATH}">Terms</a>',
@@ -1692,12 +1695,17 @@ def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None
     if legal.contact_email:
         items.append(f'<a href="mailto:{escape(legal.contact_email)}">Contact</a>')
     items.append(f'<a href="{b}{DOCS_PATH}" {DEVELOPERS}>For developers</a>')
+    groups.append(("about", "AgenTack", items))
     owner = f" · {escape(legal.operator_name)}" if legal.operator_name else ""
+    navs = "".join(
+        f'<nav class="footer-group" aria-labelledby="footer-{key}">\n'
+        f'<p class="footer-label" id="footer-{key}">{escape(label)}</p>\n'
+        '<ul class="footer-links">\n' + "".join(f"<li>{link}</li>\n" for link in links) + "</ul>\n</nav>\n"
+        for key, label, links in groups
+    )
     return (
         '<footer class="site-footer">\n'
-        '<nav class="footer-links footer-guides" aria-label="Guides">\n'
-        f'<span class="footer-label">Guides</span>\n{guides}\n</nav>\n'
-        '<nav class="footer-links" aria-label="Footer">\n' + "\n".join(items) + "\n</nav>\n"
+        f'<div class="footer-groups">\n{navs}</div>\n'
         f'<p class="footer-copy">© {year or date.today().year} AgenTack{owner}</p>\n'
         "</footer>\n"
     )

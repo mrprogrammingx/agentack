@@ -21,7 +21,7 @@ from app.api.pages import PAGE_HEADERS, PUBLIC_PAGE_CACHE
 from app.legal import LEGAL_VERSION, Legal, accepted
 from app.sites.main import create_app as create_sites
 from app.storage import db
-from app.ui.pages import FOOTER_GUIDES, GUIDE_PATHS, site_footer
+from app.ui.pages import APEX_GUIDES, FOOTER_GUIDES, GUIDE_PATHS, site_footer
 
 API = "http://localhost:8000"
 SITES = "http://localhost:8001"
@@ -230,10 +230,14 @@ def test_the_footer_links_and_names_the_operator():
         "/personal-website", "/cv-portfolio", "/publish-ai-website",
         "/about", "/terms", "/privacy", "mailto:hello@example.org", "/agents/docs",
     ]
-    # The guides: their own labeled row, first.
-    assert ('<nav class="footer-links footer-guides" aria-label="Guides">\n<span class="footer-label">Guides</span>\n'
-            '<a href="/personal-website">Personal website with AI</a>\n<a href="/cv-portfolio">CV to portfolio</a>\n'
-            '<a href="/publish-ai-website">Ways to publish an AI website</a>\n</nav>') in footer
+    # Labeled groups, the guides first; no apex, so no "Publish from your AI tool" group.
+    assert re.findall(r'<p class="footer-label" id="footer-(\w+)">([^<]+)</p>', footer) == [
+        ("guides", "Guides"), ("about", "AgenTack"),
+    ]
+    assert ('<nav class="footer-group" aria-labelledby="footer-guides">\n<p class="footer-label" id="footer-guides">Guides</p>\n'
+            '<ul class="footer-links">\n<li><a href="/personal-website">Personal website with AI</a></li>\n'
+            '<li><a href="/cv-portfolio">CV to portfolio</a></li>\n'
+            '<li><a href="/publish-ai-website">Ways to publish an AI website</a></li>\n</ul>\n</nav>') in footer
     assert '<a href="/agents/docs" data-audience="developers">For developers</a>' in footer
     assert '<p class="footer-copy">© 2031 AgenTack · Example Operator</p>' in footer
     bare = site_footer(Legal(), year=2031)
@@ -244,6 +248,17 @@ def test_the_footer_links_and_names_the_operator():
     absolute = site_footer(Legal(), base=API + "/")
     assert f'<a href="{API}/about">About</a>' in absolute and f'<a href="{API}/privacy">Privacy</a>' in absolute
     assert f'<a href="{API}/personal-website">Personal website with AI</a>' in absolute
+
+
+def test_the_footer_groups_the_bare_domains_guides_under_their_own_label():
+    # With an apex, its guides get a group of their own between the product's guides and the
+    # links about AgenTack, so nine guide links never run together on one wrapping row.
+    footer = site_footer(Legal(), base=API, apex="https://example.com", year=2031)
+    labels = re.findall(r'<p class="footer-label" id="footer-(\w+)">([^<]+)</p>', footer)
+    assert labels == [("guides", "Guides"), ("tools", "Publish from your AI tool"), ("about", "AgenTack")]
+    tools = re.search(r'aria-labelledby="footer-tools">(.*?)</nav>', footer, re.S).group(1)
+    assert re.findall(r'<a href="([^"]+)">', tools) == [f"https://example.com{path}" for path, _ in APEX_GUIDES]
+    assert footer.count('<nav class="footer-group"') == 3 and footer.count("<footer") == 1
 
 
 def test_the_footer_lists_every_guide_in_order():
@@ -286,12 +301,14 @@ def test_users_sites_never_get_the_footer(settings, make_key):
         assert missing.status_code == 404 and "<footer" not in missing.text
 
 
-def test_the_footer_css_wraps_on_phones():
+def test_the_footer_css_stacks_its_groups_on_phones():
     from app.ui import UI_CSS
 
-    footer = re.search(r"\.site-footer \{(.*?)\}", UI_CSS.split("The one footer", 1)[1], re.S).group(1)
-    assert "flex-wrap: wrap;" in footer
-    assert "flex-wrap: wrap;" in re.search(r"\.footer-links \{(.*?)\}", UI_CSS, re.S).group(1)
+    css = UI_CSS.split("The one footer", 1)[1]
+    groups = re.search(r"\.footer-groups \{(.*?)\}", css, re.S).group(1)
+    # Columns that fill the width and drop to one on narrow screens, with no media query.
+    assert "grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));" in groups
+    assert "list-style: none;" in re.search(r"\.footer-links \{(.*?)\}", css, re.S).group(1)
 
 
 # "I agree": the forms, the guest line and the agent line

@@ -67,7 +67,7 @@ class UploadFile:
 # a site never fails because of names.
 RANDOM_NAME_TRIES = 8
 # PATCH /v1/sites/{id}: renames per site in any 24 hours (README "Renaming").
-RENAMES_PER_DAY = 5
+RENAMES_PER_DAY = names.RENAMES_PER_DAY
 
 
 def new_slug() -> str:

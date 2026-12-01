@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import replace
+from html import unescape
 
 import pytest
 from helpers import asgi_get, auth, site_payload
@@ -19,10 +20,11 @@ from test_trial_keys import (  # noqa: F401 (fixtures)
 )
 
 from app.api.main import create_app as create_api
-from app.names import RESERVED_LABELS
+from app.names import NAME_MAX, NAME_MIN, RELEASE_DAYS, RENAMES_PER_DAY, RESERVED_LABELS
 from app.sites.main import create_app as create_sites
 from app.siteurl import sites_apex_url
 from app.ui.pages import APEX_GUIDES, APEX_HOME
+from app.ui.site_domain import BODY_CLASS
 
 PRODUCT = "https://app.example.org"
 AGENTS = "https://agents.example.com"
@@ -82,7 +84,11 @@ def test_every_peoples_page_is_served_indexable_with_its_own_canonical(sites_app
     page = r.body.decode()
     assert 'name="robots"' not in page and "x-robots-tag" not in r.headers
     assert f'<link rel="canonical" href="{APEX}{path}">' in page
-    assert 'class="ag-home ag-app"' in page and page.count("<h1") == 1
+    assert f'<body class="{BODY_CLASS}">' in page and page.count("<h1") == 1
+    # The strict CSP: no inline script or style attribute, no image from anywhere else.
+    assert "<script>" not in page and " style=" not in page and "<img" not in page.replace(
+        '<img src="/agentack-logo.svg"', ""
+    )
     for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, flags=re.S):
         json.loads(block)
     # Its own strict CSP, never the sandbox, and no Turnstile (these pages have no form).
@@ -157,3 +163,105 @@ def test_each_domains_guides_link_to_the_others(web, sites_app):
         assert f'href="{APEX}{path}"' in product_home, path
     apex_home = asgi_get(sites_app, f"{APEX}/").body.decode()
     assert f'href="{PRODUCT}/personal-website"' in apex_home
+
+
+# The home page: a landing page for people whose AI made a web page
+
+
+def _ld(page: str) -> list[dict]:
+    return [json.loads(b) for b in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, flags=re.S)]
+
+
+def _text(html: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
+
+
+def test_the_home_page_is_a_landing_page_with_two_calls_to_action(sites_app):
+    page = asgi_get(sites_app, f"{APEX}/").body.decode()
+    hero = re.search(r'<section class="sd-hero".*?</section>', page, re.S).group(0)
+    assert "<h1" in hero and "Put it online" in hero
+    # Start free goes to the product's sign-in, the second button to its dashboard.
+    assert f'class="sd-btn sd-btn-primary" href="{PRODUCT}/login"' in hero and ">Start free<" in hero
+    assert f'class="sd-btn sd-btn-ghost" href="{PRODUCT}/dashboard"' in hero and ">Open the dashboard<" in hero
+    # The example address is built from the settings.
+    assert f"https://my-portfolio.{DOMAIN}/" in hero and "example.org" not in hero.split("sd-btn")[0]
+    # Three numbered steps, a card per guide, what you get, and a closing call to action.
+    assert page.count('<li class="sd-step">') == 3
+    cards = re.search(r'<ul class="sd-cards sd-cards-guides">(.*?)</ul>', page, re.S).group(1)
+    assert re.findall(r'<a href="([^"]+)">', cards) == [f"{APEX}{path}" for path, _ in APEX_GUIDES]
+    assert all(line.strip() for line in re.findall(r"<p>(.*?)</p>", cards)) and cards.count("<p>") == len(APEX_GUIDES)
+    assert 'id="what-you-get"' in page and "What it doesn't do" in page
+    closing = re.search(r'<section class="sd-closing".*?</section>', page, re.S).group(0)
+    assert f'href="{PRODUCT}/login"' in closing and f'href="{PRODUCT}/dashboard"' in closing
+
+
+def test_the_home_faq_is_visible_and_in_its_faqpage_json_ld(sites_app):
+    page = asgi_get(sites_app, f"{APEX}/").body.decode()
+    blocks = _ld(page)
+    assert [b["@type"] for b in blocks] == ["WebPage", "FAQPage"]
+    faq = blocks[1]["mainEntity"]
+    assert 5 <= len(faq) <= 8
+    shown = re.findall(r'<div class="sd-faq-item">\n<h3>(.*?)</h3>\n<p>(.*?)</p>', page)
+    assert [(unescape(q), unescape(a)) for q, a in shown] == [(e["name"], e["acceptedAnswer"]["text"]) for e in faq]
+    questions = [e["name"] for e in faq]
+    assert "Is there free hosting for a website made with AI?" in questions
+    assert "How do I put a website I made with ChatGPT online?" in questions
+    assert not any(t in json.dumps(blocks) for t in ("Review", "AggregateRating", "ratingValue"))
+
+
+def test_the_home_page_quotes_the_free_limits_from_settings(split, clock, web):
+    custom = replace(split, trial_key_ttl_minutes=90, trial_max_sites=7, trial_max_files=11)
+    page = _text(asgi_get(create_sites(custom, clock=clock), f"{APEX}/").body.decode())
+    assert "stay online for 90 minutes" in page and "up to 7 sites" in page and "up to 11 files each" in page
+    assert "1 hour" not in page and "3 sites" not in page
+
+
+def test_without_free_keys_the_bare_domain_promises_nothing_free(split, clock, web):
+    sites = create_sites(replace(split, turnstile_site_key=""), clock=clock)
+    for path in PATHS:
+        page = asgi_get(sites, f"{APEX}{path}").body.decode()
+        title = re.search(r"<title>(.*?)</title>", page).group(1)
+        assert "Free" not in title and "guest sites" not in page and "Free sites" not in page, path
+    home = asgi_get(sites, f"{APEX}/").body.decode()
+    assert "Hosting for AI-made websites" in home and "Free hosting" not in home and ">Sign in<" in home
+    assert "There is no sign-up or checkout yet" in home
+
+
+def test_the_home_page_is_not_a_copy_of_the_products_home_page(web, sites_app):
+    product = web.get("/").text
+    apex = asgi_get(sites_app, f"{APEX}/").body.decode()
+    assert re.search(r"<title>(.*?)</title>", product).group(1) != re.search(r"<title>(.*?)</title>", apex).group(1)
+    assert re.search(r"<h1[^>]*>(.*?)</h1>", product, re.S).group(1) != re.search(r"<h1[^>]*>(.*?)</h1>", apex, re.S).group(1)
+    # No sentence of the apex's FAQ answers is lifted from the product's page.
+    for block in _ld(apex):
+        for entry in block.get("mainEntity", []):
+            assert entry["acceptedAnswer"]["text"] not in product
+    # The product's own pages keep their look: the landing-page layout is only here.
+    assert "ag-sites" not in product and 'class="sd-' not in product
+
+
+def test_the_guides_have_a_breadcrumb_and_keep_their_content(sites_app):
+    for path, label in APEX_GUIDES:
+        page = asgi_get(sites_app, f"{APEX}{path}").body.decode()
+        crumbs = next(b for b in _ld(page) if b["@type"] == "BreadcrumbList")["itemListElement"]
+        assert [(c["name"], c["item"]) for c in crumbs] == [("AgenTack Sites", f"{APEX}/"), (label, f"{APEX}{path}")]
+        assert f'<li aria-current="page">{label}</li>' in page, path
+        assert '<article class="legal guide sd-guide">' in page and 'class="sd-closing"' in page, path
+        assert 'id="questions"' in page, path
+        # Every guide still links to the others.
+        others = [p for p, _ in APEX_GUIDES if p != path]
+        assert all(f'href="{APEX}{p}"' in page for p in others), path
+
+
+def test_the_site_names_guide_explains_renaming_from_the_constants(sites_app):
+    page = _text(asgi_get(sites_app, f"{APEX}/site-names").body.decode())
+    assert "can't be changed" not in page and "can’t be changed" not in page
+    assert f"up to {RENAMES_PER_DAY} times in any 24 hours" in page
+    assert f"For {RELEASE_DAYS} days, the old address sends visitors to the new one" in page
+    assert f"{NAME_MIN} to {NAME_MAX} characters" in page and "Guest sites keep their random name" in page
+
+
+def test_titles_fit_search_results(sites_app):
+    for path in PATHS:
+        page = asgi_get(sites_app, f"{APEX}{path}").body.decode()
+        assert len(unescape(re.search(r"<title>(.*?)</title>", page).group(1))) <= 60, path

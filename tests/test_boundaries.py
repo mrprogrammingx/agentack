@@ -1,7 +1,7 @@
 """Exact boundaries that mutation testing showed were unpinned."""
 
 import pytest
-from helpers import asgi_get, auth, error_code
+from helpers import SITE_MODES, asgi_get, auth, error_code, site_at
 
 LIMIT = 5 * 1024 * 1024  # 5,242,880 bytes
 BASE = b'{"files":[{"path":"index.html","content":"x"}]}'
@@ -33,6 +33,7 @@ def test_body_size_boundary(api, make_key, mode, size, status, code):
     ],
 )
 def test_slug_shape(sites, slug, status):
+    # Path mode: /s/<slug> (test_site_addresses.py has the same for <slug>.<domain>).
     r = asgi_get(sites.app, f"/s/{slug}")
     assert r.status == status
     if status == 308:
@@ -50,7 +51,8 @@ def test_slug_shape(sites, slug, status):
         ("8f14e45f-ceea-467f-a8b9-0d5c3b1f2a6e", 200),  # control: a real lowercase UUIDv4
     ],
 )
-def test_pointer_file_id_shape(sites, data_dir, site_id, status):
+@SITE_MODES
+def test_pointer_file_id_shape(sites, data_dir, settings, site_id, status):
     slug = "k3vq7m2xw4tpa5re"
     version_dir = data_dir / "sites" / site_id / "v1"
     version_dir.mkdir(parents=True)
@@ -58,6 +60,6 @@ def test_pointer_file_id_shape(sites, data_dir, site_id, status):
     (data_dir / "sites" / site_id / "current").write_text("v1")
     (data_dir / "slugs").mkdir(parents=True, exist_ok=True)
     (data_dir / "slugs" / slug).write_text(site_id)
-    r = asgi_get(sites.app, f"/s/{slug}/")
+    r = asgi_get(sites.app, site_at(settings, slug))
     assert r.status == status
     assert (b"LEAK" in r.body) == (status == 200)

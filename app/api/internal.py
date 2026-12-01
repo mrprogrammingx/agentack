@@ -91,7 +91,7 @@ class AccountKeys:
             logger.info("account key %d rotated with %d sites", new_id, len(slugs))
         else:
             logger.info("account key %d created", new_id)
-        sites = [f"{self.service.sites_base_url}/s/{slug}/" for slug in slugs]
+        sites = [self.service.site_url(slug) for slug in slugs]
         return status, {"key": key, "kind": kind, "sites": sites}
 
 
@@ -116,7 +116,12 @@ def create_internal_app(settings: Settings, *, clock: Clock = system_clock) -> F
     check_secret(settings)
     secret = settings.internal_secret.encode("utf-8")
     service = SiteService(
-        Layout(settings.data_dir), settings.sites_base_url, clock, trial_rules.limits_from(settings), settings.contact_email
+        Layout(settings.data_dir),
+        settings.sites_base_url,
+        clock,
+        trial_rules.limits_from(settings),
+        settings.contact_email,
+        sites_domain=settings.sites_domain,
     )
     accounts = AccountKeys(service)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)

@@ -191,6 +191,7 @@ def test_prod_env_example_has_placeholders_only():
         "COMPOSE_FILE",
         "AGENTACK_API_BASE_URL",
         "AGENTACK_SITES_BASE_URL",
+        "AGENTACK_SITES_DOMAIN",
         "CLOUDFLARED_VERSION",
         "TUNNEL_TOKEN",
         "TURNSTILE_SITE_KEY",

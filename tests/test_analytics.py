@@ -207,27 +207,27 @@ def test_users_sites_never_get_analytics(api_on, sites_on, sites_off, make_key, 
 
     for app in (sites_on, sites_off):
         for rel in ("", "index.html", "a.css", "a.js", "a.json", "a.txt"):
-            _assert_clean(asgi_get(app, f"/s/{standard['slug']}/{rel}"), sandbox)
-        missing = asgi_get(app, f"/s/{standard['slug']}/nope.html")
+            _assert_clean(asgi_get(app, f"{standard['url']}{rel}"), sandbox)
+        missing = asgi_get(app, f"{standard['url']}nope.html")
         assert missing.status == 404 and missing.body == SITES_404
         _assert_clean(missing, sandbox)
         _assert_clean(asgi_get(app, "/s/zzzzzzzzzzzzzzzz/"), sandbox)
         _assert_clean(asgi_get(app, "/s/"), sandbox)
-        _assert_clean(asgi_get(app, f"/s/{standard['slug']}/", method="POST"), sandbox)  # 405
+        _assert_clean(asgi_get(app, standard["url"], method="POST"), sandbox)  # 405
         _assert_clean(asgi_get(app, "/nowhere"), sandbox)
-        _assert_clean(asgi_get(app, f"/s/{trial_site['slug']}/"), TRIAL_CSP)
+        _assert_clean(asgi_get(app, trial_site["url"]), TRIAL_CSP)
 
     # A kept site.
     kept = keep(api_on, trial)
     assert kept.status_code == 201
     for app in (sites_on, sites_off):
-        _assert_clean(asgi_get(app, f"/s/{trial_site['slug']}/"), TRIAL_CSP)
+        _assert_clean(asgi_get(app, trial_site["url"]), TRIAL_CSP)
 
     # The expired page.
     other = create_site(api_on, trial_key(api_on, ip="198.51.100.9"), **{"index.html": PAGE})
     clock.advance(minutes=24 * 60)
     for app in (sites_on, sites_off):
-        expired = asgi_get(app, f"/s/{other['slug']}/")
+        expired = asgi_get(app, other["url"])
         assert expired.body == SITES_EXPIRED
         _assert_clean(expired, sandbox)
 

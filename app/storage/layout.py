@@ -22,6 +22,10 @@ import tempfile
 from pathlib import Path
 
 SLUG_RE = re.compile(r"[a-z2-7]{16}")
+# Hostnames a site may never have when sites live at <slug>.<domain> (app/siteurl.py).
+# No slug can be one (they are 16 characters), but slug generation and the sites server
+# both check, so a later change to SLUG_RE can't hand a site the name of a service.
+RESERVED_LABELS = frozenset({"www", "api", "mcp", "sites", "admin", "app", "mail", "static", "status"})
 SITE_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 VERSION_RE = re.compile(r"v[1-9][0-9]*")
 # Inside slugs/, so the sites server (which mounts only slugs/ and sites/, read-only) can

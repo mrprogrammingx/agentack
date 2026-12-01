@@ -52,7 +52,7 @@ def test_no_key_or_authorization_in_logs_or_output(api, sites, make_key, monkeyp
     api.get("/v1/sites/nope", headers=auth(key))
     api.post("/v1/sites", headers=auth(key), json={"files": None})
     api.get("/v1/sites", headers=auth(key[:-1] + ("A" if key[-1] != "A" else "B")))
-    sites.get(f"/s/{site['slug']}/")
+    sites.get(site["url"])
     monkeypatch.setattr(SiteService, "list_sites", _boom)
     assert api.get("/v1/sites", headers=auth(key)).status_code == 500
     monkeypatch.undo()

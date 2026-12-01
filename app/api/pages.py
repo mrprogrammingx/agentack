@@ -23,7 +23,7 @@ from app.ui import (
     Analytics,
     analytics_sources,
 )
-from app.api.email_login import SESSION_COOKIE
+from app.api.email_login import session_cookie
 from app.founder import PHOTO_PATH_PREFIX
 from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
 from app.ui.pages import (
@@ -201,7 +201,7 @@ async def dashboard(request: Request) -> Response:
     # With email sign-in, a session cookie (checked by dashboard.js, not here) means the page
     # starts on the sites instead of flashing the sign-in. The cookie is SameSite=Lax, so it
     # comes with a reload and with a link from an email or another site alike.
-    session = state.email_login is not None and bool(request.cookies.get(SESSION_COOKIE))
+    session = state.email_login is not None and bool(session_cookie(request)[0])
     page = state.dashboard_page_session if session else state.dashboard_page
     response = static_response(request, page, HTML, state.dashboard_csp)
     response.headers["Vary"] = "Cookie"

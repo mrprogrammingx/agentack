@@ -33,7 +33,7 @@ const SITES = [
   {
     id: "11111111-1111-4111-8111-111111111111",
     slug: "aaaaaaaaaaaaaaaa",
-    url: "http://localhost:8001/s/aaaaaaaaaaaaaaaa/",
+    url: "http://aaaaaaaaaaaaaaaa.localhost:8001/",
     version: 2,
     created_at: "2026-10-22T08:00:00Z",
     updated_at: "2026-10-22T09:00:00Z",
@@ -587,7 +587,7 @@ async function publishAndUpdateFromFolders() {
   }
   check("picking a folder sends nothing", page.calls.length === 1);
 
-  const published = { id: "44444444-4444-4444-8444-444444444444", slug: "dddddddddddddddd", url: "http://localhost:8001/s/dddddddddddddddd/", version: 1 };
+  const published = { id: "44444444-4444-4444-8444-444444444444", slug: "dddddddddddddddd", url: "http://dddddddddddddddd.localhost:8001/", version: 1 };
   page.reply(
     { status: 201, body: published },
     { status: 200, body: { sites: [{ ...published, created_at: "2026-10-22T08:00:00Z", updated_at: "2026-10-22T08:00:00Z" }] } },

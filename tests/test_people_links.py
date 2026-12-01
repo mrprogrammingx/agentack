@@ -104,7 +104,7 @@ def people_pages(settings: config.Settings, request) -> Iterator[dict[str, str]]
             "/": api.get("/").text,
             "/login": api.get("/login").text,
             "/dashboard": api.get("/dashboard").text,
-            "/dashboard (session)": api.get("/dashboard", headers={"Cookie": "agentack_session=x"}).text,
+            "/dashboard (session)": api.get("/dashboard", headers={"Cookie": "__Host-agentack_session=x"}).text,
             **{path: api.get(path).text for path in LEGAL + GUIDES},
         }
         r = api.get("/connect")

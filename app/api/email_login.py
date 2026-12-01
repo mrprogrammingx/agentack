@@ -27,6 +27,12 @@
    doesn't flash the sign-in), while other sites' background requests still never carry it.
 6. POST /auth/logout ends the session on the server and clears the cookie.
 
+Both cookies are __Host- cookies: Secure, Path=/ and no Domain, so only this exact host can
+set or read them, never a sibling such as a user's site at <slug>.<domain> (README "Site
+addresses"). Browsers count http://localhost as secure, so they work in local development
+too; any other plain-http API address can't keep a session. The session cookie's old name
+(OLD_SESSION_COOKIE) is still read, never written, for one release: see session_cookie().
+
 No email address or link is ever logged.
 """
 
@@ -68,8 +74,13 @@ RENEW_EVERY = timedelta(days=1)
 LINKS_PER_EMAIL_PER_HOUR = 3
 LINKS_PER_IP_PER_HOUR = 10
 HOUR = timedelta(hours=1)
-BROWSER_COOKIE = "agentack_signin"
-SESSION_COOKIE = "agentack_session"
+BROWSER_COOKIE = "__Host-agentack_signin"
+SESSION_COOKIE = "__Host-agentack_session"
+# The session cookie's name before sites moved to subdomains. Read for one release, so a
+# browser signed in before that deploy stays signed in; never written. Its first use on GET
+# /v1/account (the dashboard's first call) writes the new cookie. Remove it in the release
+# after (SESSION_TTL later every old cookie has expired anyway).
+OLD_SESSION_COOKIE = "agentack_session"
 MAX_EMAIL_BODY_BYTES = 2 * 1024
 MAX_FORM_BYTES = 1024
 TOKEN_BYTES = 32
@@ -123,6 +134,16 @@ def same_origin(request: Request, origin: str) -> bool:
     return sent is not None and sent.lower() == origin
 
 
+def session_cookie(request: Request) -> tuple[str, bool]:
+    """The session cookie's value ("" for none), and whether it came under
+    OLD_SESSION_COOKIE. The new name wins when a browser sends both."""
+    value = request.cookies.get(SESSION_COOKIE, "")
+    if value:
+        return value, False
+    old = request.cookies.get(OLD_SESSION_COOKIE, "")
+    return old, bool(old)
+
+
 def make_mailer(settings: Settings) -> Mailer | None:
     """Resend when both settings are there; the log on a localhost API URL; else None."""
     if settings.resend_api_key and settings.mail_from:
@@ -143,7 +164,6 @@ class EmailLogin:
         self.mailer = mailer
         self.api_base_url = settings.api_base_url.rstrip("/")
         self.origin = origin_of(self.api_base_url)
-        self.secure = self.api_base_url.lower().startswith("https://")
         self.ip_header = settings.client_ip_header
         self.keep_enabled = settings.keep_enabled
         # Named in the people's notices ("contact us at ..."); empty: just "contact us".
@@ -158,20 +178,22 @@ class EmailLogin:
     def ip_hash(self, request: Request) -> str:
         return self._mac("ip", client_ip(request, self.ip_header) or "unknown")
 
+    # __Host- cookies: always Secure and Path=/, never a Domain (a browser refuses them otherwise).
+
     def set_browser_cookie(self, response: Response, value: str) -> None:
         response.set_cookie(
-            BROWSER_COOKIE, value, max_age=int(HOUR.total_seconds()), path="/auth",
-            httponly=True, samesite="lax", secure=self.secure,
+            BROWSER_COOKIE, value, max_age=int(HOUR.total_seconds()), path="/",
+            httponly=True, samesite="lax", secure=True,
         )
 
     def set_session_cookie(self, response: Response, value: str) -> None:
         response.set_cookie(
             SESSION_COOKIE, value, max_age=int(SESSION_TTL.total_seconds()), path="/",
-            httponly=True, samesite="lax", secure=self.secure,
+            httponly=True, samesite="lax", secure=True,
         )
 
     def clear_session_cookie(self, response: Response) -> None:
-        response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=self.secure)
+        response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=True)
 
     # 1. The link
 
@@ -591,6 +613,9 @@ async def logout(request: Request) -> Response:
         return response
     if not same_origin(request, login.origin):
         return error_response(403, "forbidden", "cross-origin request")
-    await run_in_threadpool(login.end_session, request.cookies.get(SESSION_COOKIE, ""))
+    # Both names: a browser may still send the old one (OLD_SESSION_COOKIE), whose session
+    # then ends too, so that cookie is left dead and expires by itself.
+    for name in (SESSION_COOKIE, OLD_SESSION_COOKIE):
+        await run_in_threadpool(login.end_session, request.cookies.get(name, ""))
     login.clear_session_cookie(response)
     return response

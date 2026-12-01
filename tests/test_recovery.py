@@ -21,10 +21,10 @@ def test_current_pointing_at_a_stray_version_is_reset(sites, one_site, restart_a
     (site_dir / "v2").mkdir()
     (site_dir / "v2" / "index.html").write_text("stray")
     (site_dir / "current").write_text("v2")  # a crash between PUT steps 3 and 4
-    assert sites.get(f"/s/{site['slug']}/").text == "stray"
+    assert sites.get(site["url"]).text == "stray"
     restart_api()
     assert (site_dir / "current").read_text() == "v1"
-    assert sites.get(f"/s/{site['slug']}/").text == "v1"
+    assert sites.get(site["url"]).text == "v1"
 
 
 @pytest.mark.parametrize("state", ["missing", "v9", "garbage\n"])
@@ -34,10 +34,10 @@ def test_bad_current_is_repaired(sites, one_site, restart_api, state):
         (site_dir / "current").unlink()
     else:
         (site_dir / "current").write_text(state)
-    assert sites.get(f"/s/{site['slug']}/").status_code == 404
+    assert sites.get(site["url"]).status_code == 404
     restart_api()
     assert (site_dir / "current").read_text() == "v1"
-    assert sites.get(f"/s/{site['slug']}/").text == "v1"
+    assert sites.get(site["url"]).text == "v1"
 
 
 @pytest.mark.parametrize("state", ["missing", "other id"])
@@ -50,7 +50,7 @@ def test_bad_slug_file_is_repaired(sites, one_site, data_dir, restart_api, state
         slug_file.write_text("00000000-0000-4000-8000-000000000000")
     restart_api()
     assert slug_file.read_text() == site["id"]
-    assert sites.get(f"/s/{site['slug']}/").text == "v1"
+    assert sites.get(site["url"]).text == "v1"
 
 
 def test_stray_next_version_survives_restart_and_is_cleared_by_the_next_put(api, sites, one_site, restart_api):
@@ -59,12 +59,12 @@ def test_stray_next_version_survives_restart_and_is_cleared_by_the_next_put(api,
     (site_dir / "v2" / "half.html").write_text("partial")  # a crash mid PUT step 2
     restart_api()
     assert sorted(p.name for p in site_dir.iterdir()) == ["current", "v1", "v2"]
-    assert sites.get(f"/s/{site['slug']}/").text == "v1"
+    assert sites.get(site["url"]).text == "v1"
     r = api.put(f"/v1/sites/{site['id']}", headers=auth(key), json=site_payload(**{"index.html": "new"}))
     assert (r.status_code, r.json()["version"]) == (200, 2)
     assert sorted(p.name for p in site_dir.iterdir()) == ["current", "v2"]
     assert not (site_dir / "v2" / "half.html").exists()
-    assert sites.get(f"/s/{site['slug']}/").text == "new"
+    assert sites.get(site["url"]).text == "new"
 
 
 def test_old_version_left_after_commit_is_cleared_by_the_next_put(api, one_site):
@@ -109,7 +109,7 @@ def test_db_loss_deletes_nothing(api, sites, make_key, data_dir, restart_api):
         else:
             restart_api()
         assert {name: _tree(data_dir / name) for name in ("sites", "slugs")} == before
-        assert sites.get(f"/s/{first['slug']}/").text == "one"  # the orphan is still served
+        assert sites.get(first["url"]).text == "one"  # the orphan is still served
     # The new DB knows nothing about the old sites.
     new_key = make_key("new")
     assert api.get("/v1/sites", headers=auth(new_key)).json() == {"sites": []}
@@ -128,9 +128,9 @@ def test_restored_backup_points_at_a_deleted_version_until_the_next_put(api, sit
     shutil.copy(backup, data_dir / "agentpages.db")
     restart_api()
     assert (site_dir / "current").read_text() == "v1"  # the backup's version, already deleted
-    assert sites.get(f"/s/{site['slug']}/").status_code == 404
+    assert sites.get(site["url"]).status_code == 404
 
     r = api.put(f"/v1/sites/{site['id']}", headers=auth(key), json=site_payload(**{"index.html": "fixed"}))
     assert (r.status_code, r.json()["version"]) == (200, 2)
-    assert sites.get(f"/s/{site['slug']}/").text == "fixed"
+    assert sites.get(site["url"]).text == "fixed"
     assert sorted(p.name for p in site_dir.iterdir()) == ["current", "v2"]

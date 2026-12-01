@@ -2,7 +2,7 @@
 
 import re
 
-from helpers import auth, create_site, error_code, site_payload
+from helpers import SITE_MODES, auth, create_site, error_code, site_at, site_payload
 
 # A 1x1 transparent PNG.
 PNG = bytes.fromhex(
@@ -12,27 +12,28 @@ PNG = bytes.fromhex(
 TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 
-def test_create_serve_update_delete(api, sites, make_key, data_dir):
+@SITE_MODES
+def test_create_serve_update_delete(api, sites, make_key, data_dir, settings):
     key = make_key()
     r = api.post("/v1/sites", headers=auth(key), json=site_payload(**{"index.html": "<h1>v1</h1>", "style.css": "h1{}"}))
     assert r.status_code == 201
     site = r.json()
     assert set(site) == {"id", "slug", "url", "version"}
     assert site["version"] == 1
-    assert site["url"] == f"http://localhost:8001/s/{site['slug']}/"
-    sid, slug = site["id"], site["slug"]
+    assert site["url"] == site_at(settings, site["slug"])
+    sid, slug, url = site["id"], site["slug"], site["url"]
 
-    page = sites.get(f"/s/{slug}/")
+    page = sites.get(url)
     assert page.status_code == 200
     assert page.text == "<h1>v1</h1>"
     assert page.headers["content-type"] == "text/html; charset=utf-8"
-    assert sites.get(f"/s/{slug}/style.css").status_code == 200
+    assert sites.get(f"{url}style.css").status_code == 200
 
     r = api.put(f"/v1/sites/{sid}", headers=auth(key), json=site_payload(**{"index.html": "<h1>v2</h1>"}))
     assert r.status_code == 200
     assert r.json() == {**site, "version": 2}
-    assert sites.get(f"/s/{slug}/").text == "<h1>v2</h1>"
-    assert sites.get(f"/s/{slug}/style.css").status_code == 404
+    assert sites.get(url).text == "<h1>v2</h1>"
+    assert sites.get(f"{url}style.css").status_code == 404
     site_dir = data_dir / "sites" / sid
     assert sorted(p.name for p in site_dir.iterdir()) == ["current", "v2"]
     assert (site_dir / "current").read_text() == "v2"
@@ -40,7 +41,7 @@ def test_create_serve_update_delete(api, sites, make_key, data_dir):
     r = api.delete(f"/v1/sites/{sid}", headers=auth(key))
     assert r.status_code == 204
     assert r.content == b""
-    assert sites.get(f"/s/{slug}/").status_code == 404
+    assert sites.get(url).status_code == 404
     assert not site_dir.exists()
     assert not (data_dir / "slugs" / slug).exists()
     r = api.get(f"/v1/sites/{sid}", headers=auth(key))
@@ -72,10 +73,11 @@ def test_list_and_get_shapes(api, make_key):
     ]
 
 
+@SITE_MODES
 def test_base64_png_round_trip(api, sites, make_key):
     key = make_key()
     site = create_site(api, key, **{"index.html": "<img src=logo.png>", "logo.png": PNG})
-    r = sites.get(f"/s/{site['slug']}/logo.png")
+    r = sites.get(f"{site['url']}logo.png")
     assert r.status_code == 200
     assert r.content == PNG
     assert r.headers["content-type"] == "image/png"

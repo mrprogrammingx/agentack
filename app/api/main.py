@@ -84,7 +84,14 @@ def create_app(
     settings = settings or get_settings()
     show_app_logs()
     limits = trial_rules.limits_from(settings)
-    service = SiteService(Layout(settings.data_dir), settings.sites_base_url, clock, limits, settings.contact_email)
+    service = SiteService(
+        Layout(settings.data_dir),
+        settings.sites_base_url,
+        clock,
+        limits,
+        settings.contact_email,
+        sites_domain=settings.sites_domain,
+    )
     trial_keys = None
     if settings.turnstile_secret_key:
         verifier = turnstile or TurnstileVerifier(settings.turnstile_secret_key)
@@ -142,6 +149,7 @@ def create_app(
         analytics=analytics,
         mcp_url=settings.mcp_url,
         legal=legal,
+        sites_domain=settings.sites_domain,
     )
     facts = ProductFacts(
         settings.api_base_url,
@@ -157,6 +165,7 @@ def create_app(
         github_url=settings.github_url,
         legal=legal,
         founder=founder.from_settings(settings),
+        sites_domain=settings.sites_domain,
     )
     # The founder's photo, read once above; served from memory at /about/founder.<ext>.
     app.state.founder_photo = facts.founder.photo if facts.founder is not None else None

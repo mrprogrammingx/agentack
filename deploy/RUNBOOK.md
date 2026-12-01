@@ -352,7 +352,8 @@ ap_…
 ```
 
 Browser flow: sign in to the dashboard with that key ("You have 0 sites."), publish a
-folder that has an `index.html`, open the published URL (`$AP_SITES/s/…/`), copy its URL,
+folder that has an `index.html`, open the published URL (`https://<slug>.$AP_ZONE/` after
+step l3, `$AP_SITES/s/…/` before it), copy its URL,
 update it from a folder, delete it, and sign out.
 
 Then the demo, from the Mac. Set both URLs explicitly: otherwise `demo.sh` reads them from
@@ -565,7 +566,8 @@ from one IP lock that IP out for 15 minutes; a restart of the api signs everyone
 ### Abuse reports
 
 If someone reports a trial site (phishing, malware, spam), take the slug from the URL
-(the part after `/s/`) and, VPS:
+(the first label of `https://<slug>.<zone>/`, or the part after `/s/` in an old link) and,
+VPS:
 
 ```sh
 cd /opt/agentack
@@ -803,6 +805,55 @@ configs don't break.
    `http.host eq "<api-hostname>" and http.request.method eq "GET" and http.request.uri.path in {"/" "/docs" "/dashboard"}`
    → 301 to `concat("https://<brand-hostname>", http.request.uri.path)`.
 6. Search Console: add `<brand-hostname>` as a property and submit its `/sitemap.xml`.
+
+## l3. Serving users' sites from their own subdomains
+
+Moves every site from `$AP_SITES/s/<slug>/` to `https://<slug>.<zone>/` (README "Site
+addresses"). Old links keep working: the sites hostname answers them with a 301. The code
+ships first with `AGENTACK_SITES_DOMAIN` empty, which changes nothing; this section then
+turns it on. Below, `<zone>` is `$AP_ZONE` and `<sites-hostname>` the host part of
+`$AP_SITES`.
+
+1. Cloudflare → the zone → **DNS** → **Records** → **Add record**: type `CNAME`, name `*`,
+   target the tunnel's `<tunnel id>.cfargotunnel.com` (copy it from the existing
+   `<sites-hostname>` record), proxy status **Proxied**. Specific records (the apex,
+   `www`, the sites, API and MCP hostnames) still win over the wildcard in DNS.
+2. **Zero Trust** → **Networks** → **Tunnels** → `agentack` → **Public hostnames**
+   (published application routes) → **Add**: subdomain `*`, domain `<zone>`, path empty,
+   service type **HTTP**, URL `sites:8001`. The tunnel checks its routes from the top and
+   the first match wins, so the wildcard must be the **last** route, below every specific
+   hostname of the zone (the apex, `www`, `<sites-hostname>`, the API and MCP hostnames).
+   Move it down if the dashboard placed it higher. The dashboard doesn't create a DNS
+   record for a wildcard route; step 1 did.
+3. Certificate: **SSL/TLS** → **Edge Certificates**: the Universal certificate's hosts
+   must list `*.<zone>` as well as `<zone>` (it covers one level below the zone, which is
+   exactly `<slug>.<zone>`). Check from the Mac:
+
+   ```sh
+   openssl s_client -connect "k3vq7m2xw4tpa5re.$AP_ZONE:443" -servername "k3vq7m2xw4tpa5re.$AP_ZONE" </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
+   curl -sS -o /dev/null -w '%{http_code}\n' "https://k3vq7m2xw4tpa5re.$AP_ZONE/"
+   curl -sS -o /dev/null -w '%{http_code}\n' "$AP_SITES/"
+   curl -sS -o /dev/null -w '%{http_code}\n' "$AP_API/v1/healthz"
+   ```
+
+   Expected: `DNS:*.<zone>` among the names; `200` three times (with the setting still
+   empty, the sites server ignores the hostname and answers its home page), which proves
+   the wildcard reaches the sites service without taking over the specific hostnames. A
+   TLS error means the certificate doesn't cover the name yet: wait a few minutes.
+4. On the VPS, in `/opt/agentack/.env`, add `AGENTACK_SITES_DOMAIN=<zone>` and recreate
+   both apps (both read it: the API for the URLs it returns, the sites server to route):
+
+   ```bash
+   docker compose up -d --force-recreate --wait api sites
+   ```
+
+5. Check from the Mac: publish a site (dashboard or API) and open the `url` it returns,
+   `https://<slug>.<zone>/`; its old address `$AP_SITES/s/<slug>/` answers `301` with
+   `Location: https://<slug>.<zone>/`; `https://k3vq7m2xw4tpa5re.$AP_ZONE/` (no such site)
+   is now the plain 404.
+
+To undo: remove the line from `.env` and recreate both apps; sites are under `/s/` again
+(addresses handed out meanwhile stop working until it is turned back on).
 
 ## m. Watching the free trial (first week: daily; then weekly)
 

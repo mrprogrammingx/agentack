@@ -25,6 +25,10 @@ class Settings:
     sites_port: int
     api_base_url: str
     sites_base_url: str
+    # Where users' sites live (README "Site addresses"): "example.com" puts each site at
+    # <scheme>://<slug>.example.com/ (scheme from sites_base_url); "localhost:8001" does the
+    # same locally. Empty (default): the old path mode, <sites_base_url>/s/<slug>/.
+    sites_domain: str = ""
     # Free trial keys ("Try it free" on the sites home page). The API issues them only
     # when TURNSTILE_SECRET_KEY is set (and then IP_HASH_SALT is required); the sites page
     # shows the button only when TURNSTILE_SITE_KEY is set. The secret and the salt are
@@ -157,6 +161,22 @@ def _env_text(name: str, limit: int) -> str:
     return value
 
 
+# One or more DNS labels, lowercase, and an optional port: "example.com", "localhost:8001".
+_SITES_DOMAIN_RE = re.compile(
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::[0-9]{1,5})?"
+)
+
+
+def _env_sites_domain() -> str:
+    value = _env("AGENTACK_SITES_DOMAIN", "").strip().lower()
+    if value and not _SITES_DOMAIN_RE.fullmatch(value):
+        raise ValueError(
+            "AGENTACK_SITES_DOMAIN must be a domain name with an optional port, like example.com "
+            f"or localhost:8001 (no scheme, no slash), got {value!r}"
+        )
+    return value
+
+
 def load_settings() -> Settings:
     return Settings(
         data_dir=Path(_env("AGENTACK_DATA_DIR", "./data")).expanduser().resolve(),
@@ -166,6 +186,7 @@ def load_settings() -> Settings:
         sites_port=_env_int("AGENTACK_SITES_PORT", 8001),
         api_base_url=_env("AGENTACK_API_BASE_URL", "http://localhost:8000").rstrip("/"),
         sites_base_url=_env("AGENTACK_SITES_BASE_URL", "http://localhost:8001").rstrip("/"),
+        sites_domain=_env_sites_domain(),
         turnstile_site_key=_env("TURNSTILE_SITE_KEY", "").strip(),
         turnstile_secret_key=_env("TURNSTILE_SECRET_KEY", "").strip(),
         trial_key_ttl_minutes=_env_positive_int("TRIAL_KEY_TTL_MINUTES", 60),

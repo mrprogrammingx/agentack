@@ -13,8 +13,9 @@ the server.
  agent / curl ──Bearer key──▶  API   :8000  /v1/...      SQLite + writes site files
                                       │                    (data/agentpages.db, data/sites, data/slugs)
                                       ▼ writes
- browser ────────────────────▶ sites :8001  /s/{slug}/   read-only: data/sites + data/slugs only,
-                                                         never the DB; CSP sandbox on every response
+ browser ────────────────────▶ sites :8001  {slug}.<AGENTACK_SITES_DOMAIN>/ (or /s/{slug}/)
+                                             read-only: data/sites + data/slugs only,
+                                             never the DB; CSP sandbox on every response
 ```
 
 ## How it works in 12 seconds
@@ -89,6 +90,41 @@ make api      # terminal 1
 make sites    # terminal 2
 CREATE_KEY_CMD="uv run agentack create-key --name demo" ./examples/demo.sh   # terminal 3
 ```
+
+### Site addresses
+
+`AGENTACK_SITES_DOMAIN` decides where users' sites live. Every address is built by one
+function, `site_url()` in `app/siteurl.py`: the API's `url`, the internal key endpoint, the
+trial bar's report link, the dashboards (they show the API's `url`), llms.txt, the docs and
+the home page demo.
+
+- **Set** (production: the zone, e.g. `example.com`): each site lives at
+  `<scheme>://<slug>.<domain>/`, the scheme taken from `AGENTACK_SITES_BASE_URL`. Every
+  site is its own origin, so root-absolute links (`href="/style.css"`) work. The sites
+  server routes by `Host`: exactly one label that is a slug (`[a-z2-7]{16}`, compared in
+  lowercase, any port ignored on both sides) directly under the domain serves that site at
+  `/`; the host of `AGENTACK_SITES_BASE_URL` keeps the sites home page, `/guest`, static
+  files and `robots.txt`, and answers every old `/s/<slug>/<path>?<query>` with a 301 to the
+  site's own address (built only from the validated slug and the configured domain, never
+  from the request). Every other host gets the plain 404; `/healthz` answers on any
+  host that isn't a site, for the container health check. A site without its own
+  `robots.txt` gets one that lets search engines read its noindex and keeps AI training
+  crawlers out. Needs a wildcard DNS record and proxy route for `*.<domain>`
+  (deploy/RUNBOOK.md, step l3).
+- **Empty** (the default): sites stay at `AGENTACK_SITES_BASE_URL/s/<slug>/` and the
+  sites server ignores `Host`, exactly as before.
+
+Both the api and sites services need the same value (docker-compose.yml passes it to
+both). Locally, browsers resolve every `*.localhost` name to this machine, so
+`AGENTACK_SITES_DOMAIN=localhost:8001` puts a site at `http://<slug>.localhost:8001/`
+with no DNS setup.
+
+To move users' sites to a separate registrable domain later (the stronger setup: the
+browser then treats them as other sites, not as subdomains of the product), point a
+wildcard DNS record and proxy route for `*.<new domain>` at the sites service, set
+`AGENTACK_SITES_DOMAIN=<new domain>` and restart both apps. Nothing else changes: links
+under `/s/` keep redirecting, now to the new domain, and the old subdomains would need a
+redirect of their own at the proxy.
 
 Standard keys are managed only with the CLI, inside the API container (or with
 `uv run agentack` locally). There is no signup endpoint; the only other way to get a key
@@ -287,9 +323,12 @@ page built at startup, never user content) gets a strict CSP instead: `script-sr
 https://challenges.cloudflare.com`, `frame-src https://challenges.cloudflare.com`,
 `connect-src` the API origin only, its one inline `<style>` by hash, and `frame-ancestors
 'none'`. Its only script is `/home.js`; Turnstile's script loads only when the visitor
-clicks the button. Uploaded sites under `/s/` stay sandboxed, so they run in an opaque
-origin and can't reach the home page. `POST /v1/trial-keys` answers CORS for exactly the
-sites origin; no other API route answers CORS. The key goes to the dashboard in the URL
+clicks the button. Uploaded sites stay sandboxed, so they run in an opaque origin and
+can't reach the home page. Only the home page and `/guest` that the sites server itself
+answers on the sites host get these headers; `/` on a site's own host is that site, and
+keeps the sandbox. `POST /v1/trial-keys` answers CORS for exactly the
+sites home origin (never a site's own subdomain, never with credentials); no other API
+route answers CORS. The key goes to the dashboard in the URL
 fragment (`/dashboard#key=…`), which browsers never send to a server; the dashboard reads
 it once and removes it from the address bar and history.
 
@@ -324,6 +363,18 @@ the log for local testing. It also needs `IP_HASH_SALT`.
   must also come from this origin (`Sec-Fetch-Site` or `Origin`). `POST /auth/logout` ends it.
   Lax, not Strict, so a link from an email or another site arrives signed in; other sites'
   background requests never carry it.
+- Both cookies are `__Host-` cookies (`__Host-agentack_session`, `__Host-agentack_signin`):
+  `Secure`, `Path=/` and no `Domain`, so only the API's exact host can set or read them,
+  never a sibling subdomain such as a user's site. Browsers treat `http://localhost` as
+  secure, so they work in local development; any other plain-http API address can't keep a
+  session. Users' sites on subdomains of the same domain are "same-site" to the API, so
+  SameSite alone doesn't separate them: the same-origin check on every write does (a site's
+  origin, `https://<slug>.<domain>`, or the `null` origin of its sandbox, is refused).
+- For one release the session is also read from its old name, `agentack_session`, so a
+  browser signed in before the move to `__Host-` names stays signed in; the server never
+  writes that name, and the dashboard's first `GET /v1/account` sets the new cookie.
+  `POST /auth/logout` ends the session under either name. Remove `OLD_SESSION_COOKIE` in
+  `app/api/email_login.py` in the release after (it can't outlive 30 days anyway).
 - A request for `/login` or `/dashboard` that carries the session cookie gets a page that
   starts on "Loading your sites…" instead of the sign-in card (`Vary: Cookie`), so a reload
   doesn't flash the sign-in. dashboard.js still checks the session and shows the sign-in on a 401.
@@ -356,6 +407,7 @@ AUTH="Authorization: Bearer $KEY"
 curl -s -X POST http://localhost:8000/v1/sites -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"files":[{"path":"index.html","content":"<h1>Hello</h1>"}]}'
 # {"id":"8f14e45f-…","slug":"k3vq7m2xw4tpa5re","url":"http://localhost:8001/s/k3vq7m2xw4tpa5re/","version":1}
+# (With AGENTACK_SITES_DOMAIN=localhost:8001: "url":"http://k3vq7m2xw4tpa5re.localhost:8001/".)
 # Set ID and SLUG from that response for the commands below.
 
 curl -s http://localhost:8000/v1/sites -H "$AUTH"
@@ -365,7 +417,7 @@ curl -s -X PUT http://localhost:8000/v1/sites/$ID -H "$AUTH" -H 'Content-Type: a
 curl -s -o /dev/null -w '%{http_code}\n' -X DELETE http://localhost:8000/v1/sites/$ID -H "$AUTH"
 curl -s http://localhost:8000/v1/healthz
 
-# The published site:
+# The published site (its "url"):
 curl -i http://localhost:8001/s/$SLUG/
 ```
 
@@ -429,7 +481,7 @@ on it, `/v1` included, stays JSON as before.
 Google Analytics 4 and Microsoft Clarity from one same-origin file, `/static/analytics.js`,
 which reads the ids from data attributes on its own `<script>` tag. It runs on the sites
 home page and the API home page (GA4 + Clarity) and on `/dashboard` (GA4 page views only:
-`<body data-analytics="ga-only">`); never on users' sites under `/s/`, their error pages or
+`<body data-analytics="ga-only">`); never on users' sites, their error pages or
 the expired page, whose sandbox CSP is unchanged. Only those three pages' CSPs gain the
 analytics hosts; there is no inline script. Every element that shows or takes an API key or
 an email carries `data-clarity-mask="True"`. Events are fixed names with fixed reasons only
@@ -634,7 +686,8 @@ The full threat model is in [docs/DESIGN.md](docs/DESIGN.md).
 | Threat | Mitigation |
 |---|---|
 | Path traversal and symlinks | Strict path rules on upload and serving; resolved paths must stay in the site folder; symlinks are never followed. |
-| Uploaded JS attacking the API or other sites | Separate origin; `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox` gives every page an opaque origin; no cookies anywhere. |
+| Uploaded JS attacking the API or other sites | Separate origin (each site its own host with `AGENTACK_SITES_DOMAIN`); `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox` gives every page an opaque origin; the sites server sends no cookies. |
+| A user's site on a sibling subdomain of the API | Session cookies are `__Host-` (no `Domain`, never sent to or set by a subdomain); every state-changing request must come from the API's own origin; no CORS for any site origin. |
 | MIME sniffing | Content-Type from an extension allowlist, plus `X-Content-Type-Options: nosniff`. |
 | Cross-tenant access, id enumeration | Every query filters by key; another key's site is a byte-identical 404; random UUIDv4 ids and 80-bit slugs. |
 | Oversized uploads, zip bombs | JSON uploads only; streamed byte count; per-file and per-site limits; file count checked first. |
@@ -691,8 +744,12 @@ It sends only GET requests, needs no key and prints PASS or FAIL per check
 - Sandboxed pages have an opaque origin: no localStorage, sessionStorage, IndexedDB or
   cookies, and no `fetch()` of the site's own files or `<script type="module">`. Sites
   must use classic `<script src>` and inline data.
-- Sites are path-based (`/s/{slug}/`), not subdomains; isolation between sites relies on
-  the CSP sandbox. Root-relative links (`/style.css`) break.
+- With `AGENTACK_SITES_DOMAIN` set, sites are subdomains of the product's own domain, not
+  a separate registrable domain (not on the Public Suffix List), so a site and the API are
+  "same-site" to a browser. `__Host-` cookies, the same-origin checks and the sandbox cover
+  that; a separate domain later is one setting and DNS ("Site addresses"). Isolation
+  between sites relies on the CSP sandbox as well as separate hosts. Without the setting,
+  sites are path-based (`/s/{slug}/`) and root-relative links (`/style.css`) break.
 - uvicorn has no header or body read timeout, so a slow client can hold a connection
   open. Any public deploy needs a reverse proxy with read timeouts in front (Cloudflare
   Tunnel, or nginx `client_header_timeout` / `client_body_timeout` of 10s). Locally both

@@ -13,9 +13,10 @@ import re
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 import pytest
-from helpers import asgi_get, auth, create_site, error_code, run_cli, site_payload
+from helpers import SITE_MODES, asgi_get, auth, create_site, error_code, run_cli, site_payload
 from test_trial_keys import (  # noqa: F401 (fixtures)
     clock,
     db_rows,
@@ -30,10 +31,13 @@ from app.api.purge import purge_expired
 from app.sites import banner
 from app.sites.main import SECURITY_HEADERS, TRIAL_CSP
 from app.sites.main import create_app as create_sites
+from app.sites.main import error_pages
 from app.storage import htmlscan
-from app.ui.pages import SITES_404, SITES_EXPIRED
 
 PAGE = "<!doctype html><html><head><title>t</title></head><body><h1>Hi</h1></body></html>"
+
+# Every test here runs with sites under /s/ and on their own subdomains.
+pytestmark = SITE_MODES
 
 
 @pytest.fixture
@@ -64,7 +68,7 @@ def test_trial_csp_blocks_everything_but_the_banner_script():
 
 def test_script_hash_matches_the_script_in_the_page(trial_api, sites_app):
     site = create_site(trial_api, trial_key(trial_api), **{"index.html": PAGE})
-    body = asgi_get(sites_app, f"/s/{site['slug']}/").body.decode()
+    body = asgi_get(sites_app, site["url"]).body.decode()
     [script] = re.findall(r"<script>(.*?)</script>", body, flags=re.S)
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     assert f"'sha256-{digest}'" in TRIAL_CSP
@@ -74,20 +78,20 @@ def test_script_hash_matches_the_script_in_the_page(trial_api, sites_app):
 def test_csp_on_every_trial_response_including_304(trial_api, sites_app, path):
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==")
     site = create_site(trial_api, trial_key(trial_api), **{"index.html": PAGE, "style.css": "h1{}", "dot.png": png})
-    r = asgi_get(sites_app, f"/s/{site['slug']}/{path}")
+    r = asgi_get(sites_app, f"{site['url']}{path}")
     assert r.headers["content-security-policy"] == TRIAL_CSP
     if path:
-        again = asgi_get(sites_app, f"/s/{site['slug']}/{path}", headers={"If-None-Match": r.headers["etag"]})
+        again = asgi_get(sites_app, f"{site['url']}{path}", headers={"If-None-Match": r.headers["etag"]})
         assert again.status == 304
         assert again.headers["content-security-policy"] == TRIAL_CSP
         assert again.headers["x-robots-tag"] == "noindex, nofollow"
-    head = asgi_get(sites_app, f"/s/{site['slug']}/{path}", method="HEAD")
+    head = asgi_get(sites_app, f"{site['url']}{path}", method="HEAD")
     assert head.headers == r.headers
 
 
 def test_standard_sites_keep_the_plain_sandbox(trial_api, sites_app, make_key):
     site = create_site(trial_api, make_key(), **{"index.html": "<form><input type=password></form><script>1</script>"})
-    r = asgi_get(sites_app, f"/s/{site['slug']}/")
+    r = asgi_get(sites_app, site["url"])
     assert r.headers["content-security-policy"] == SECURITY_HEADERS["Content-Security-Policy"]
     assert b"agentack-demo" not in r.body
 
@@ -125,24 +129,24 @@ def test_banner_goes_after_head_when_there_is_no_body():
 
 def test_report_link_when_an_abuse_address_is_set(trial_api, sites_app, trial_settings, clock):
     site = create_site(trial_api, trial_key(trial_api), **{"index.html": PAGE})
-    body = asgi_get(sites_app, f"/s/{site['slug']}/").body.decode()
+    body = asgi_get(sites_app, site["url"]).body.decode()
     assert "Report abuse" in body
-    assert f"mailto:abuse@example.org?subject=Abuse%20report%3A%20http%3A//localhost%3A8001/s/{site['slug']}/" in body
+    assert f"mailto:abuse@example.org?subject=Abuse%20report%3A%20{quote(site['url'])}" in body
     plain = create_sites(trial_settings, clock=clock)
-    assert "Report abuse" not in asgi_get(plain, f"/s/{site['slug']}/").body.decode()
+    assert "Report abuse" not in asgi_get(plain, site["url"]).body.decode()
 
 
 # 3. Expired by time
 
 
-def test_expired_page_is_served_before_the_purger_runs(trial_api, sites_app, clock, data_dir):
+def test_expired_page_is_served_before_the_purger_runs(trial_api, sites_app, clock, data_dir, trial_settings):
     site = create_site(trial_api, trial_key(trial_api), **{"index.html": PAGE, "style.css": "h1{}"})
     clock.advance(minutes=59, seconds=59)
-    assert asgi_get(sites_app, f"/s/{site['slug']}/").status == 200
+    assert asgi_get(sites_app, site["url"]).status == 200
     clock.advance(seconds=1)
     for path in ("", "style.css"):
-        r = asgi_get(sites_app, f"/s/{site['slug']}/{path}")
-        assert (r.status, r.body) == (410, SITES_EXPIRED)
+        r = asgi_get(sites_app, f"{site['url']}{path}")
+        assert (r.status, r.body) == (410, error_pages(trial_settings).expired)
     assert (data_dir / "sites" / site["id"]).exists()  # the purger still deletes the files
     purge_expired(trial_api.app.state.service)
     assert not (data_dir / "sites" / site["id"]).exists()
@@ -261,7 +265,9 @@ def test_tokenizer_rules(html, reasons):
 # 5. Operator tools
 
 
-def test_trial_disable_takes_trial_sites_down_at_once(trial_api, sites_app, make_key, data_dir, clock, monkeypatch):
+def test_trial_disable_takes_trial_sites_down_at_once(
+    trial_api, sites_app, make_key, data_dir, clock, monkeypatch, trial_settings
+):
     # The CLI builds its own service on the real clock; give it the test's fake clock too,
     # so the trial key is still valid when trial-disable runs, whatever the real time is.
     real = cli._purge_service
@@ -276,17 +282,17 @@ def test_trial_disable_takes_trial_sites_down_at_once(trial_api, sites_app, make
     standard = make_key()
     standard_site = create_site(trial_api, standard)
     assert run_cli("trial-disable")[0] == 2  # needs --yes
-    assert asgi_get(sites_app, f"/s/{trial_site['slug']}/").status == 200
+    assert asgi_get(sites_app, trial_site["url"]).status == 200
 
     code, out, _ = run_cli("trial-disable", "--yes")
     assert code == 0 and out.startswith("Revoked 1 trial keys; 1 sites now show as expired.")
     # The sites server's clock is the fake one (12:00); the marker now says 12:00 too.
-    assert asgi_get(sites_app, f"/s/{trial_site['slug']}/").body == SITES_EXPIRED
-    assert asgi_get(sites_app, f"/s/{standard_site['slug']}/").status == 200
+    assert asgi_get(sites_app, trial_site["url"]).body == error_pages(trial_settings).expired
+    assert asgi_get(sites_app, standard_site["url"]).status == 200
     assert trial_api.get("/v1/sites", headers=auth(standard)).status_code == 200
 
 
-def test_site_info_and_delete_site(trial_api, sites_app):
+def test_site_info_and_delete_site(trial_api, sites_app, trial_settings):
     key = trial_key(trial_api)
     site = create_site(trial_api, key, **{"index.html": PAGE})
     code, out, _ = run_cli("site-info", site["slug"])
@@ -294,7 +300,7 @@ def test_site_info_and_delete_site(trial_api, sites_app):
     assert run_cli("delete-site", site["slug"])[0] == 2  # needs --yes
     code, out, _ = run_cli("delete-site", site["slug"], "--yes")
     assert code == 0 and "agentack revoke-key 1" in out
-    assert asgi_get(sites_app, f"/s/{site['slug']}/").body == SITES_404
+    assert asgi_get(sites_app, site["url"]).body == error_pages(trial_settings).not_found
     assert run_cli("site-info", site["slug"])[0] == 1
 
 

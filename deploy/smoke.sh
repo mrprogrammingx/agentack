@@ -61,7 +61,8 @@ echo
 expect_200 "API health" "$API/v1/healthz" '"status":"ok"'
 expect_200 "Sites health" "$SITES/healthz"
 expect_200 "API home page" "$API/"
-expect_200 "API docs page" "$API/docs"
+# DOCS_PATH in app/ui/pages.py; the old /docs only answers 301 for links shared before the move.
+expect_200 "API docs page" "$API/agents/docs"
 expect_200 "Sites home page" "$SITES/"
 # The server's own AGENTACK_API_BASE_URL is written into robots.txt: this fails when the
 # server was started with a different API URL than the one checked here.

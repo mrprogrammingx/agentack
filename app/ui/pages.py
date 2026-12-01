@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 
 from app import trial_rules
 from app.founder import PHOTO_SIZE, Founder, site_label
-from app.siteurl import SLUG_PLACEHOLDER, site_url
+from app.siteurl import SLUG_PLACEHOLDER, site_url, sites_apex_url
 from app.legal import ABOUT_PATH, LEGAL_VERSION, NO_LEGAL, PRIVACY_PATH, TERMS_PATH, Legal
 from app.trial_rules import TrialLimits
 from app.ui import CLIENT_LOGOS, NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
@@ -1036,6 +1036,11 @@ class ProductFacts:
     def sites(self) -> str:
         return self.sites_base_url.rstrip("/")
 
+    @property
+    def apex(self) -> str:
+        """The bare sites domain's own pages (siteurl.sites_apex_url), or "" if it has none."""
+        return sites_apex_url(self.sites_base_url, self.api_base_url, self.sites_domain)
+
     def site_url(self, slug: str) -> str:
         return site_url(slug, self.sites_base_url, self.sites_domain)
 
@@ -1569,7 +1574,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         json_ld=home_json_ld(facts),
     )
     return render_page(
-        "Home", body, "link", analytics=analytics, footer=site_footer(facts.legal), seo=seo,
+        "Home", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex), seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
     ).encode("utf-8")
 
@@ -1637,7 +1642,7 @@ def connect_page(
         f"{facts.api}{OG_IMAGE_PATH}",
     )
     return render_page(
-        "Connect", body, "link", analytics=analytics, footer=site_footer(facts.legal), seo=seo,
+        "Connect", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex), seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
     ).encode("utf-8")
 
@@ -1661,14 +1666,19 @@ TERMS_DESCRIPTION = (
 )
 
 
-def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None) -> str:
+def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None, apex: str = "") -> str:
     """The one footer on AgenTack's own pages (never on users' sites): a row of guides (the
     people's how-to pages, linked from every page so visitors and search engines find them),
     then About, Terms, Privacy, Contact (with an email) and For developers, then the
     copyright line. base makes the links absolute (the sites home page links to the API
-    host). Privacy goes to AGENTACK_PRIVACY_URL when it is set, else to /privacy."""
+    host). apex (siteurl.sites_apex_url) adds the guides at the bare sites domain, so each
+    domain's pages link to the other's. Privacy goes to AGENTACK_PRIVACY_URL when it is set,
+    else to /privacy."""
     b = escape(base.rstrip("/"))
+    a = escape(apex.rstrip("/"))
     guides = "\n".join(f'<a href="{b}{path}">{escape(label)}</a>' for path, label in FOOTER_GUIDES)
+    if apex:
+        guides += "\n" + "\n".join(f'<a href="{a}{path}">{escape(label)}</a>' for path, label in APEX_GUIDES)
     items = [
         f'<a href="{b}{ABOUT_PATH}">About</a>',
         f'<a href="{b}{TERMS_PATH}">Terms</a>',
@@ -1717,7 +1727,7 @@ class DataFacts:
 def _legal_page(facts: ProductFacts, title: str, seo: Seo, body: str) -> bytes:
     """A people's page with no script at all: the light header, the text, the footer."""
     return render_page(
-        title, body, "link", seo=seo, footer=site_footer(facts.legal),
+        title, body, "link", seo=seo, footer=site_footer(facts.legal, apex=facts.apex),
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
     ).encode("utf-8")
 
@@ -2133,6 +2143,19 @@ FOOTER_GUIDES = (
     (WAYS_PATH, "Ways to publish an AI website"),
 )
 
+# The people's pages the sites server serves at the bare sites domain (app/ui/site_domain.py),
+# when that domain is free for them (siteurl.sites_apex_url). Every page answers a different
+# question, one AI tool each, so none is a near-copy of another or of a product page.
+APEX_HOME = "/"
+APEX_GUIDES = (
+    ("/from-chatgpt", "From ChatGPT"),
+    ("/from-claude", "From Claude"),
+    ("/from-gemini", "From Gemini"),
+    ("/from-grok", "From Grok"),
+    ("/from-cursor", "From Cursor"),
+    ("/site-names", "Choosing a site name"),
+)
+
 PERSONAL_TITLE = "Make a Personal Website With AI and Get a Live Link"
 PERSONAL_DESCRIPTION = (
     "Ask Claude or another AI agent to write your personal website from what it knows about "
@@ -2430,7 +2453,7 @@ def mcp_page(facts: ProductFacts) -> bytes:
         + agree_line(facts.legal)
     )
     seo = _seo(facts, MCP_PAGE_TITLE, MCP_PAGE_DESCRIPTION, MCP_PAGE_PATH)
-    return render_page("MCP server", body, "link", seo=seo, footer=site_footer(facts.legal)).encode("utf-8")
+    return render_page("MCP server", body, "link", seo=seo, footer=site_footer(facts.legal, apex=facts.apex)).encode("utf-8")
 
 
 # --- The guest hop: sites.agentack.site/guest ---------------------------------------------

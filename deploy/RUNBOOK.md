@@ -960,6 +960,46 @@ and send only its page views on (step l2, point 5), and keep the old MCP hostnam
    `301`, preserve the query string. In GA4, list both domains under the Google tag's
    **Configure your domains**, so a visit that crosses them stays one session.
 
+## l5. The page for developers on its own host, the people's pages on the bare domain
+
+After step l4 the sites home (the page for developers and agents) is the bare
+`<sites-domain>`. This moves it to `agents.<sites-domain>` and gives the bare domain the
+people's pages (README "Site addresses"), each with its own sitemap. Ship the code first
+(step j); `agent` and `agents` are reserved site names from that version on.
+
+1. **Zero Trust** → **Networks** → **Tunnels** → `agentack` → routes → **Add route**:
+   subdomain `agents`, domain `<sites-domain>`, service `http://sites:8001`. Move it
+   **above** `*.<sites-domain>`. The bare `<sites-domain>` route stays on `sites:8001`.
+2. Redirect Rule of step l4, point 9: take `"/llms.txt"` out of its path list (the bare
+   domain now has its own). Its other paths don't clash with the people's pages.
+3. VPS, in `/opt/agentack/.env`, change the line in place (no second copy):
+
+   ```
+   AGENTACK_SITES_BASE_URL=https://agents.<sites-domain>
+   ```
+
+   ```sh
+   cd /opt/agentack
+   grep -oE '^[A-Z_]+=' .env | sort | uniq -d
+   docker compose up -d --force-recreate --wait api sites
+   ```
+
+   The first command must print nothing.
+4. Mac: set `AP_SITES` in `deploy/local/vars.zsh` to the new URL, then (a query string
+   skips a browser's cached copy of an older robots.txt or sitemap):
+
+   ```sh
+   source deploy/local/vars.zsh
+   for u in "https://$AP_ZONE/?x=1" "https://$AP_ZONE/from-chatgpt" "https://$AP_ZONE/sitemap.xml?x=1" "https://$AP_ZONE/llms.txt?x=1" "$AP_SITES/" "$AP_SITES/sitemap.xml?x=1" "$AP_SITES/guest"; do curl -sS -o /dev/null -w "%{http_code}  $u\n" "$u"; done
+   make smoke AGENTACK_API_BASE_URL=$AP_API AGENTACK_SITES_BASE_URL=$AP_SITES
+   ```
+
+   Expected: `200` seven times; every smoke check `PASS`.
+5. Search Console, the `<sites-domain>` property: keep `https://<sites-domain>/sitemap.xml`
+   (it now lists the people's pages) and add `https://agents.<sites-domain>/sitemap.xml`.
+   Request indexing for the bare domain's home page. Turnstile needs no change: a hostname
+   covers its subdomains.
+
 ## m. Watching the free trial (first week: daily; then weekly)
 
 The admin page (see "Admin page") shows most of this at a glance. VPS, in

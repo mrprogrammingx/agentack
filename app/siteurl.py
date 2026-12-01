@@ -46,6 +46,20 @@ def host_name(host: str) -> str:
     return name if colon and port.isdigit() else host
 
 
+def sites_apex_url(sites_base_url: str, api_base_url: str, sites_domain: str) -> str:
+    """https://<sites domain> (no trailing slash) when the sites server serves its own pages
+    for people there: sites on their own subdomains, and the bare domain neither the sites
+    host (AGENTACK_SITES_BASE_URL) nor the product (AGENTACK_API_BASE_URL). Else ""."""
+    if not sites_domain:
+        return ""
+    apex = host_name(sites_domain)
+    taken = {host_name(urlsplit(url).netloc) for url in (sites_base_url, api_base_url) if url}
+    if apex in taken:
+        return ""
+    scheme = urlsplit(sites_base_url).scheme or "https"
+    return f"{scheme}://{sites_domain.strip().lower()}"
+
+
 def slug_for_host(host: str, sites_domain: str) -> str | None:
     """The site name a request's Host names, or None: exactly one label that is a valid site
     name (an old slug or a chosen name), directly under the sites domain ("<name>.example.com").

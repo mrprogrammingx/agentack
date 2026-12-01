@@ -14,6 +14,10 @@ TRIAL_EXTENSIONS = frozenset({"html", "css", "png", "jpg", "jpeg", "webp", "ico"
 # What the upload rules and the trial CSP refuse, in the words the pages use.
 NOT_ALLOWED = ("JavaScript", "forms", "password fields", "redirects", "iframes", "SVG files")
 
+# How long an emailed link (sign-in, "Keep my sites") works: app.api.email_login enforces it,
+# and the pages that explain keeping a guest site quote it.
+EMAIL_LINK_MINUTES = 15
+
 # Where the pages explain the rules; trial upload errors link here.
 RULES_ANCHOR = "trial-rules"
 

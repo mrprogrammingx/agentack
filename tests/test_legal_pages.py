@@ -228,7 +228,7 @@ def test_the_footer_links_and_names_the_operator():
     footer = site_footer(legal, year=2031)
     assert [m for m in re.findall(r'<a href="([^"]+)"', footer)] == [
         "/personal-website", "/cv-portfolio", "/publish-ai-website",
-        "/about", "/terms", "/privacy", "mailto:hello@example.org", "/agents/docs",
+        "/pricing", "/security", "/about", "/terms", "/privacy", "mailto:hello@example.org", "/agents/docs",
     ]
     # Labeled groups, the guides first; no apex, so no "Publish from your AI tool" group.
     assert re.findall(r'<p class="footer-label" id="footer-(\w+)">([^<]+)</p>', footer) == [

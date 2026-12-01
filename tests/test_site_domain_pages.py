@@ -23,7 +23,7 @@ from app.api.main import create_app as create_api
 from app.names import NAME_MAX, NAME_MIN, RELEASE_DAYS, RENAMES_PER_DAY, RESERVED_LABELS
 from app.sites.main import create_app as create_sites
 from app.siteurl import sites_apex_url
-from app.ui.pages import APEX_GUIDES, APEX_HOME
+from app.ui.pages import APEX_GUIDES, APEX_HOME, APEX_KEEP_PATH
 from app.ui.site_domain import BODY_CLASS
 
 PRODUCT = "https://app.example.org"
@@ -111,13 +111,14 @@ def test_titles_and_descriptions_are_all_different(sites_app):
 def test_the_bare_domain_has_its_own_sitemap_robots_and_llms_txt(sites_app):
     sitemap = asgi_get(sites_app, f"{APEX}/sitemap.xml")
     assert sitemap.status == 200 and sitemap.headers["content-type"].startswith("application/xml")
-    assert re.findall(r"<loc>(.*?)</loc>", sitemap.body.decode()) == [f"{APEX}{path}" for path in PATHS]
+    # trial_settings has free guest keys and "Keep my sites" on, so /keep-your-site is listed too.
+    assert re.findall(r"<loc>(.*?)</loc>", sitemap.body.decode()) == [f"{APEX}{path}" for path in (*PATHS, APEX_KEEP_PATH)]
     robots = asgi_get(sites_app, f"{APEX}/robots.txt").body.decode()
     assert "User-agent: *\nAllow: /\n" in robots and robots.endswith(f"Sitemap: {APEX}/sitemap.xml\n")
     assert "Disallow" not in robots
     llms = asgi_get(sites_app, f"{APEX}/llms.txt")
     assert llms.status == 200 and llms.headers["content-type"] == "text/plain; charset=utf-8"
-    assert all(f"({APEX}{path})" in llms.body.decode() for path in PATHS)
+    assert all(f"({APEX}{path})" in llms.body.decode() for path in (*PATHS, APEX_KEEP_PATH))
 
 
 def test_the_agents_host_keeps_the_page_for_developers_and_its_own_sitemap(sites_app):
@@ -265,3 +266,36 @@ def test_titles_fit_search_results(sites_app):
     for path in PATHS:
         page = asgi_get(sites_app, f"{APEX}{path}").body.decode()
         assert len(unescape(re.search(r"<title>(.*?)</title>", page).group(1))) <= 60, path
+
+
+
+# /keep-your-site: only with free guest keys and "Keep my sites" on
+
+
+def test_the_keep_page_quotes_the_settings_and_the_email_link_lifetime(split, clock, web):
+    from app.api import email_login
+    from app.trial_rules import EMAIL_LINK_MINUTES
+
+    assert email_login.LINK_TTL.total_seconds() == EMAIL_LINK_MINUTES * 60
+    custom = replace(split, trial_key_ttl_minutes=90, trial_max_sites=7, trial_max_files=11)
+    r = asgi_get(create_sites(custom, clock=clock), f"{APEX}{APEX_KEEP_PATH}")
+    assert r.status == 200 and "sandbox" not in r.headers["content-security-policy"]
+    page = r.body.decode()
+    text = _text(page)
+    assert "stays online for 90 minutes" in text and "up to 7 sites, 11 files" in text
+    assert f"within {EMAIL_LINK_MINUTES} minutes" in text and "1 hour" not in text
+    assert f'<link rel="canonical" href="{APEX}{APEX_KEEP_PATH}">' in page and page.count("<h1") == 1
+    assert f'href="{PRODUCT}/dashboard"' in page and f'href="{PRODUCT}/pricing"' in page
+    blocks = _ld(page)
+    assert [b["@type"] for b in blocks] == ["TechArticle", "FAQPage", "BreadcrumbList"]
+    # Linked from the home page.
+    assert f'href="{APEX}{APEX_KEEP_PATH}"' in asgi_get(create_sites(custom, clock=clock), f"{APEX}/").body.decode()
+
+
+@pytest.mark.parametrize("change", [{"turnstile_site_key": ""}, {"keep_enabled": False}])
+def test_without_guest_keys_or_keeping_there_is_no_keep_page(split, clock, web, change):
+    sites = create_sites(replace(split, **change), clock=clock)
+    assert asgi_get(sites, f"{APEX}{APEX_KEEP_PATH}").status == 404
+    for crawler_file in ("/sitemap.xml", "/llms.txt"):
+        assert APEX_KEEP_PATH not in asgi_get(sites, f"{APEX}{crawler_file}").body.decode(), crawler_file
+    assert f'href="{APEX}{APEX_KEEP_PATH}"' not in asgi_get(sites, f"{APEX}/").body.decode()

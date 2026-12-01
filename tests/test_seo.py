@@ -255,7 +255,8 @@ def test_sitemap_lists_only_public_product_pages(api):
     locs = [u.find("s:loc", ns).text for u in root.findall("s:url", ns)]
     assert locs == [
         f"{API}/", f"{API}/agents/docs", f"{API}/personal-website", f"{API}/cv-portfolio",
-        f"{API}/publish-ai-website", f"{API}/about", f"{API}/privacy", f"{API}/terms",
+        f"{API}/publish-ai-website", f"{API}/pricing", f"{API}/security", f"{API}/about", f"{API}/privacy",
+        f"{API}/terms",
     ]
     lastmods = {u.find("s:loc", ns).text: u.find("s:lastmod", ns).text for u in root.findall("s:url", ns)}
     assert lastmods[f"{API}/privacy"] == lastmods[f"{API}/terms"] == LEGAL_VERSION

@@ -3382,3 +3382,36 @@ td {
     border: 1px solid CanvasText;
   }
 }
+
+/* /pricing: the account levels as cards inside the guides' column (.legal sets list padding
+   and spacing for its own lists; the cards undo it). */
+.legal .sd-cards {
+  padding: 0;
+}
+
+.legal .sd-cards > li + li {
+  margin-top: 0;
+}
+
+/* Three account levels side by side on wide screens: the grid steps out of the text column,
+   centred on it, so no card is left alone on a row. */
+@media (min-width: 44rem) {
+  .sd-cards-pricing {
+    position: relative;
+    left: 50%;
+    width: min(66rem, calc(100vw - 2 * var(--gutter)));
+    transform: translateX(-50%);
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  }
+}
+
+.sd-cards-pricing .sd-card h3 {
+  margin-bottom: 0.25rem;
+}
+
+.sd-price {
+  margin: 0 0 0.75rem;
+  color: var(--ag-teal-ink, var(--link));
+  font-size: 1.25rem;
+  font-weight: 800;
+}

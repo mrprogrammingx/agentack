@@ -1676,8 +1676,8 @@ def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None
     side by side on wide screens and stacked on phones. "Guides" (the people's how-to pages,
     linked from every page so visitors and search engines find them); "Publish from your AI
     tool" (the guides at the bare sites domain, only with an apex, so each domain's pages link
-    to the other's); "AgenTack" (About, Terms, Privacy, Contact with an email, For
-    developers); then the copyright line. base makes the links absolute (the sites home page
+    to the other's); "AgenTack" (Pricing, Security, About, Terms, Privacy, Contact with
+    an email, For developers); then the copyright line. base makes the links absolute (the sites home page
     links to the API host). Privacy goes to AGENTACK_PRIVACY_URL when it is set, else to
     /privacy."""
     b = escape(base.rstrip("/"))
@@ -1688,6 +1688,8 @@ def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None
             ("tools", "Publish from your AI tool", [f'<a href="{a}{path}">{escape(label)}</a>' for path, label in APEX_GUIDES])
         )
     items = [
+        f'<a href="{b}{PRICING_PATH}">Pricing</a>',
+        f'<a href="{b}{SECURITY_PATH}">Security</a>',
         f'<a href="{b}{ABOUT_PATH}">About</a>',
         f'<a href="{b}{TERMS_PATH}">Terms</a>',
         f'<a href="{escape(legal.privacy_url) if legal.privacy_url else b + PRIVACY_PATH}">Privacy</a>',
@@ -2147,6 +2149,9 @@ PERSONAL_PATH = "/personal-website"
 CV_PATH = "/cv-portfolio"
 WAYS_PATH = "/publish-ai-website"
 MCP_PAGE_PATH = "/agents/mcp"
+PRICING_PATH = "/pricing"
+SECURITY_PATH = "/security"
+SECURITY_TXT_PATH = "/.well-known/security.txt"
 # Every indexable people's guide, in the order the home page and /connect list them.
 GUIDE_PATHS = (PERSONAL_PATH, CV_PATH, WAYS_PATH)
 # The footer's short names for the guides (site_footer), in the same order.
@@ -2168,6 +2173,8 @@ APEX_GUIDES = (
     ("/from-cursor", "From Cursor"),
     ("/site-names", "Choosing a site name"),
 )
+# Only with free guest keys and "Keep my sites" on: how to keep a guest site (site_domain.py).
+APEX_KEEP_PATH = "/keep-your-site"
 
 PERSONAL_TITLE = "Make a Personal Website With AI and Get a Live Link"
 PERSONAL_DESCRIPTION = (
@@ -2467,6 +2474,308 @@ def mcp_page(facts: ProductFacts) -> bytes:
     )
     seo = _seo(facts, MCP_PAGE_TITLE, MCP_PAGE_DESCRIPTION, MCP_PAGE_PATH)
     return render_page("MCP server", body, "link", seo=seo, footer=site_footer(facts.legal, apex=facts.apex)).encode("utf-8")
+
+
+# --- Pricing and Security: what it costs, and how sites are kept apart -------------------
+
+PRICING_TITLE = "AgenTack Pricing: What's Free and What a Full Account Adds"
+PRICING_TITLE_NO_GUEST = "AgenTack Pricing: Accounts, Limits and How to Get One"
+PRICING_DESCRIPTION = (
+    "What AgenTack costs: guest sites and free accounts with their limits, what a full account adds, and how "
+    "to get one today. No checkout, no card, no hidden plans."
+)
+PRICING_DESCRIPTION_NO_GUEST = (
+    "What an AgenTack account includes, its limits for sites, files and sizes, and how accounts are set up "
+    "today. There is no checkout and no card to enter."
+)
+SECURITY_TITLE = "AgenTack Security: How Sites Are Kept Apart and Reported"
+SECURITY_DESCRIPTION = (
+    "How AgenTack keeps every published site in a sandbox, protects your account and API keys, blocks "
+    "look-alike names, and how to report a harmful site."
+)
+
+
+def _answer_page(
+    facts: ProductFacts,
+    path: str,
+    title: str,
+    description: str,
+    h1: str,
+    sub: str,
+    inner: str,
+    faq: tuple[tuple[str, str], ...],
+    updated: str,
+) -> bytes:
+    """A people's page that answers one question: the guides' layout, plus its questions shown
+    and in FAQPage JSON-LD (the same text), and a WebPage with its date."""
+    faq_html = "".join(f"<h3>{escape(q)}</h3>\n<p>{escape(a)}</p>\n" for q, a in faq)
+    body = (
+        _hero_block(h1, sub)
+        + '<article class="legal guide">\n'
+        + inner
+        + _section("questions", "Questions", faq_html)
+        + "</article>\n"
+    )
+    json_ld = (
+        {
+            "@context": "https://schema.org",
+            "@type": "WebPage",
+            "name": h1,
+            "description": description,
+            "url": f"{facts.api}{path}",
+            "inLanguage": "en",
+            "dateModified": updated,
+            "publisher": _org(facts.api),
+        },
+        {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            "mainEntity": [
+                {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq
+            ],
+        },
+    )
+    seo = Seo(title, description, f"{facts.api}{path}", f"{facts.api}{OG_IMAGE_PATH}", json_ld=json_ld, og_type="article")
+    return _legal_page(facts, h1, seo, body)
+
+
+def _not_allowed_words() -> str:
+    words = trial_rules.NOT_ALLOWED
+    return ", ".join(words[:-1]) + " or " + words[-1]
+
+
+def pricing_page(facts: ProductFacts, updated: str) -> bytes:
+    """/pricing: what is free, what a full account adds, and how to get one today. Every number
+    comes from TrialInfo and the API's limits; there are no prices or plan names because there
+    are none. The email step only with a contact address."""
+    t = facts.trial
+    contact = facts.legal.contact_email
+    full = _ul(
+        (
+            f"Up to {facts.max_sites_per_key} sites of up to {facts.max_files} files; one upload up to "
+            f"{_mib(facts.max_body_bytes)}, one file up to {_mib(facts.max_file_bytes)}.",
+            f'Every file type in the <a href="{DOCS_PATH}#reference">API reference</a>, JavaScript and forms '
+            "included. Pages still run in a sandbox.",
+            "Can show up in search engines." if facts.index_user_sites else "Kept out of search engines, like every site here: share the link yourself.",
+            "No time limit and no demo bar.",
+        )
+    )
+    cards = ""
+    if t is not None:
+        lim = t.limits
+        lasting = duration_words(t.ttl_minutes)[0]
+        sizes = (
+            f"Up to {_plural(lim.max_sites, 'site')}, {_plural(lim.max_files, 'file')} and "
+            f"{trial_rules.size_words(lim.max_site_bytes)} per site ({trial_rules.size_words(lim.max_file_bytes)} per file)."
+        )
+        guest = _ul(
+            (
+                "No sign-up.",
+                sizes,
+                f"Plain HTML and CSS: no {escape(_not_allowed_words())}.",
+                f"A small “Demo site” bar on top. The sites are removed after {lasting} unless you keep them.",
+                f"Up to {_plural(t.keys_per_day, 'guest key')} a day.",
+            )
+        )
+        keep = (
+            f' (<a href="{escape(facts.apex)}{APEX_KEEP_PATH}">how to keep a guest site</a>)'
+            if facts.apex and t.keep_enabled
+            else ""
+        )
+        free = _ul(
+            (
+                "Made by signing in with your email"
+                + (f", or by keeping your guest sites{keep}." if t.keep_enabled else "."),
+                "The same limits as a guest, with no time limit and no demo bar.",
+                "Sites can be renamed and replaced, keeping their address.",
+                "Kept out of search engines: share the link yourself.",
+            )
+        )
+        cards += (
+            f'<li class="sd-card">\n<h3>As a guest</h3>\n<p class="sd-price">Free</p>\n{guest}</li>\n'
+            f'<li class="sd-card">\n<h3>With a free account</h3>\n<p class="sd-price">Free</p>\n{free}</li>\n'
+        )
+    cards += f'<li class="sd-card">\n<h3>With a full account</h3>\n<p class="sd-price">On request</p>\n{full}</li>\n'
+    lifted = (
+        "When an account is upgraded, the free limits come off it and off every site already in it, at the same "
+        "addresses, with the same key."
+    )
+    if contact:
+        how = (
+            f"<p>There is no checkout yet. Email {_mailto(contact)} with the address your account uses and what you "
+            "need, for example JavaScript or more sites. AgenTack's operator upgrades the account by hand.</p>\n"
+            f"<p>{lifted}</p>\n"
+        )
+    else:
+        how = (
+            "<p>There is no checkout yet: full accounts are set up by AgenTack's operator by hand.</p>\n"
+            f"<p>{lifted}</p>\n"
+        )
+    inner = (
+        _section("compare", "What each account includes", f'<ul class="sd-cards sd-cards-pricing">\n{cards}</ul>\n')
+        + _section("full", "Getting a full account", how)
+        + _section(
+            "more",
+            "More details",
+            _ul(
+                (
+                    f'Every limit and error, for developers: the <a href="{DOCS_PATH}#limits-title">API reference</a>.',
+                    f'How sites are kept apart and how to report one: <a href="{SECURITY_PATH}">Security</a>.',
+                    f'The rules for using AgenTack: the <a href="{TERMS_PATH}">Terms</a>.',
+                )
+            ),
+        )
+    )
+    if t is not None:
+        lasting = duration_words(t.ttl_minutes)[0]
+        sub = (
+            f"Publishing is free to start: guest sites need no sign-up and stay online for {escape(lasting)}, and a "
+            "free account keeps them with no time limit. There are no prices and no checkout: full accounts are set "
+            "up on request."
+            if contact
+            else f"Publishing is free to start: guest sites need no sign-up and stay online for {escape(lasting)}, and "
+            "a free account keeps them with no time limit. There are no prices and no checkout: full accounts are set "
+            "up by AgenTack's operator."
+        )
+        is_free = (
+            f"Yes, to start. Guest sites need no sign-up and stay online for {lasting}; a free account keeps up to "
+            f"{_plural(t.limits.max_sites, 'site')} with no time limit. There is no checkout and no published price "
+            "for full accounts."
+        )
+        title, description = PRICING_TITLE, PRICING_DESCRIPTION
+    else:
+        sub = "There are no prices and no checkout: accounts are set up by AgenTack's operator."
+        is_free = "There is no sign-up or checkout yet: accounts are set up by AgenTack's operator."
+        title, description = PRICING_TITLE_NO_GUEST, PRICING_DESCRIPTION_NO_GUEST
+    faq = [
+        ("Is AgenTack free?", is_free),
+        ("Do I need a credit card?", "No. AgenTack takes no payment details: there is no checkout."),
+        (
+            "What does a full account add?",
+            f"Up to {facts.max_sites_per_key} sites of up to {facts.max_files} files, larger uploads, and JavaScript "
+            "and forms, with no time limit.",
+        ),
+        (
+            "Do my sites keep their addresses when my account is upgraded?",
+            "Yes. The upgrade changes the account's limits, not its sites or their addresses.",
+        ),
+    ]
+    if t is not None:
+        faq.append(
+            (
+                "What happens when the guest time ends?",
+                f"Guest sites are removed {duration_words(t.ttl_minutes)[0]} after the guest key was made"
+                + (", unless you keep them with your email first." if t.keep_enabled else "."),
+            )
+        )
+    return _answer_page(
+        facts, PRICING_PATH, title, description, "Pricing", sub, inner, tuple(faq), updated
+    )
+
+
+def security_page(facts: ProductFacts, updated: str, security_txt: bool = False) -> bytes:
+    """/security: how sites are kept apart from AgenTack and from each other, how accounts and
+    keys are protected, and how to report a site. Each claim is enforced by the code (the
+    sites server's sandbox CSP, the key hashes, __Host- cookies, the name filter)."""
+    from app.names import RELEASE_DAYS
+
+    t = facts.trial
+    sandbox = (
+        "<p>Every file of a published site is served with a <code>sandbox</code> Content Security Policy. Its "
+        "pages run in an opaque origin: they can't read cookies or browser storage, and they can't reach AgenTack "
+        "or other sites as themselves.</p>\n"
+    )
+    if facts.sites_domain:
+        sandbox += (
+            f"<p>Each site also has its own address under <code>{escape(facts.sites_domain)}</code>, so every site is "
+            "its own origin in the browser.</p>\n"
+        )
+    sandbox += (
+        "<p>The server that shows sites can only read their files. It never sees the database or your account.</p>\n"
+    )
+    account = (
+        "<p>API keys are stored only as SHA-256 hashes and never written to logs. A key is shown once, when it's "
+        "made: AgenTack can't show it again.</p>\n"
+        "<p>Sign-in cookies use the <code>__Host-</code> prefix, so they belong to AgenTack's own address alone, "
+        "and every change to your account or sites must come from AgenTack's own pages.</p>\n"
+    )
+    inner = _section("sandbox", "Every site runs in a sandbox", sandbox) + _section(
+        "account", "Your account and keys", account
+    )
+    if t is not None:
+        inner += _section(
+            "free",
+            "Free sites follow stricter rules",
+            f"<p>Free sites can't use {escape(_not_allowed_words())}. Uploads that contain them are refused, and "
+            "the browser is told to block them as well. Free sites carry a small “Demo site” bar and stay "
+            "out of search engines.</p>\n",
+        )
+    inner += _section(
+        "names",
+        "Names that imitate others are blocked",
+        "<p>Every new site name is checked against a list of brands, banks, sign-in and payment words and "
+        "offensive terms, with look-alike digits read as letters. A deleted site's name is held for "
+        f"{RELEASE_DAYS} days, so nobody else can put a different site at an address people still have.</p>\n",
+    )
+    abuse = facts.legal.abuse_email
+    if abuse:
+        report = (
+            f"<p>Email {_mailto(abuse)} with the site's address and what's wrong with it. AgenTack's operator can "
+            "take a site down at once; its name is then held from its owner too, so the same site can't come "
+            "straight back at the same address.</p>\n"
+            "<p>Found a security problem in AgenTack itself? Write to the same address"
+            + (f', also listed in <a href="{SECURITY_TXT_PATH}">security.txt</a>' if security_txt else "")
+            + ".</p>\n"
+        )
+        how_report = f"Email {abuse} with the site's address and what's wrong with it."
+    else:
+        report = (
+            f'<p>Contact AgenTack\'s operator through the <a href="{ABOUT_PATH}">About</a> page with the site\'s '
+            "address and what's wrong with it. The operator can take a site down at once.</p>\n"
+        )
+        how_report = "Contact AgenTack's operator through the About page with the site's address."
+    inner += _section("report", "Report a site or a security problem", report)
+    inner += _section(
+        "more",
+        "More details",
+        _ul(
+            (
+                f'What AgenTack collects and why: the <a href="{PRIVACY_PATH}">Privacy Policy</a>.',
+                f'What may be published: the <a href="{TERMS_PATH}">Terms</a>.',
+                f'What each account can do: <a href="{PRICING_PATH}">Pricing</a>.',
+            )
+        ),
+    )
+    faq = (
+        (
+            "Can a site published on AgenTack read my AgenTack sign-in?",
+            "No. Sites run in a sandbox with no access to cookies, and AgenTack's sign-in cookies belong to "
+            "AgenTack's own address alone.",
+        ),
+        (
+            "Can a site run JavaScript?",
+            "Sites in full accounts can, inside the sandbox. Free sites can't."
+            if t is not None
+            else "Yes, inside the sandbox, which keeps it away from AgenTack and from other sites.",
+        ),
+        ("How do I report a phishing site?", how_report),
+        (
+            "Can AgenTack see my API key?",
+            "Only while a request uses it. AgenTack keeps a hash of each key, never the key, and never logs it.",
+        ),
+    )
+    return _answer_page(
+        facts,
+        SECURITY_PATH,
+        SECURITY_TITLE,
+        SECURITY_DESCRIPTION,
+        "Security at AgenTack",
+        "Anyone can publish a site here, so every site is kept apart from AgenTack and from the others, and a "
+        "harmful one can be reported and taken down.",
+        inner,
+        faq,
+        updated,
+    )
 
 
 # --- The guest hop: sites.agentack.site/guest ---------------------------------------------

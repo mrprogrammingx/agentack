@@ -58,6 +58,7 @@ from app.api.routes import read_json_body
 from app.api.schemas import describe
 from app.api.service import SiteService
 from app.api.trial import MIN_SALT_LENGTH, client_ip, normalize_email, origin_of
+from app import trial_rules
 from app.config import Settings
 from app.legal import LEGAL_VERSION, accepted
 from app.storage import db
@@ -66,7 +67,7 @@ from app.ui import render_page
 
 logger = logging.getLogger("agentack.api")
 
-LINK_TTL = timedelta(minutes=15)
+LINK_TTL = timedelta(minutes=trial_rules.EMAIL_LINK_MINUTES)
 # Link records (with their salted email and IP hashes) are deleted once this old.
 LINK_RECORDS_KEPT = timedelta(days=1)
 SESSION_TTL = timedelta(days=30)

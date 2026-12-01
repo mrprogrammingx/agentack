@@ -99,11 +99,21 @@ CREATE INDEX IF NOT EXISTS sessions_email ON sessions(email);
 -- Names of deleted sites (README "Site names"): unavailable to every key but key_id until
 -- released_at is RELEASE_DAYS old. Old 16-character slugs land here too, harmlessly. No
 -- foreign key: the row outlives a deleted key, whose id is never reused (AUTOINCREMENT).
+-- moved_site: the name was a site's before a rename (README "Renaming"); while it is held,
+-- data/slugs/moved/{name} sends it to that site's current name.
 CREATE TABLE IF NOT EXISTS released_names (
     name         TEXT PRIMARY KEY,
     released_at  TEXT NOT NULL,
-    key_id       INTEGER
+    key_id       INTEGER,
+    moved_site   TEXT
 );
+-- One row per rename, for the per-site daily limit. Rows older than a day are dropped at the
+-- site's next rename, and all of a site's rows when it is deleted.
+CREATE TABLE IF NOT EXISTS site_renames (
+    site_id     TEXT NOT NULL,
+    renamed_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS site_renames_site ON site_renames(site_id, renamed_at);
 """
 )
 
@@ -129,12 +139,15 @@ _ADDED_COLUMNS = (
     ("keys", "terms_accepted_at", "TEXT"),
     ("login_links", "terms_version", "TEXT"),
     ("login_links", "terms_accepted_at", "TEXT"),
+    # Renames (README "Renaming"): the site an old name redirects to.
+    ("released_names", "moved_site", "TEXT"),
 )
 # Indexes on added columns, created once the columns surely exist.
 _INDEXES = """
 CREATE INDEX IF NOT EXISTS keys_trial_ip ON keys(created_ip_hash, created_at) WHERE kind = 'trial';
 CREATE INDEX IF NOT EXISTS sites_key_kind ON sites(key_kind);
 CREATE INDEX IF NOT EXISTS keys_email ON keys(email) WHERE email IS NOT NULL;
+CREATE INDEX IF NOT EXISTS released_names_moved ON released_names(moved_site) WHERE moved_site IS NOT NULL;
 """
 
 
@@ -656,6 +669,7 @@ def set_site_version(conn: sqlite3.Connection, site_id: str, version: int, now: 
 
 def delete_site(conn: sqlite3.Connection, site_id: str) -> None:
     conn.execute("DELETE FROM sites WHERE id = ?", (site_id,))
+    conn.execute("DELETE FROM site_renames WHERE site_id = ?", (site_id,))
 
 
 # Site names (app/names.py). Taken: a site has it. Held: a site that had it was deleted less
@@ -675,13 +689,17 @@ def name_held(conn: sqlite3.Connection, name: str, key_id: int, since: str) -> b
     return row is not None
 
 
-def release_name(conn: sqlite3.Connection, name: str, key_id: int | None, now: str) -> None:
-    """Inside the caller's write lock: the site with this name is being deleted. key_id may
-    take it back early; None holds it from every key (an operator's abuse delete)."""
+def release_name(
+    conn: sqlite3.Connection, name: str, key_id: int | None, now: str, moved_site: str | None = None
+) -> None:
+    """Inside the caller's write lock: the site with this name is being deleted, or renamed
+    (moved_site: its id). key_id may take it back early; None holds it from every key (an
+    operator's abuse delete)."""
     conn.execute(
-        "INSERT INTO released_names (name, released_at, key_id) VALUES (?, ?, ?)"
-        " ON CONFLICT(name) DO UPDATE SET released_at = excluded.released_at, key_id = excluded.key_id",
-        (name, now, key_id),
+        "INSERT INTO released_names (name, released_at, key_id, moved_site) VALUES (?, ?, ?, ?)"
+        " ON CONFLICT(name) DO UPDATE SET released_at = excluded.released_at, key_id = excluded.key_id,"
+        " moved_site = excluded.moved_site",
+        (name, now, key_id, moved_site),
     )
 
 
@@ -699,3 +717,66 @@ def move_released_names(conn: sqlite3.Connection, old_id: int, new_id: int) -> N
     """Inside the caller's write lock: the names old_id released go with its sites to new_id,
     so the account can still take them back."""
     conn.execute("UPDATE released_names SET key_id = ? WHERE key_id = ?", (new_id, old_id))
+
+
+# Renames (README "Renaming")
+
+
+def rename_site(conn: sqlite3.Connection, site_id: str, name: str) -> None:
+    """Inside the caller's write lock. sites.slug is UNIQUE, so a taken name fails here too."""
+    conn.execute("UPDATE sites SET slug = ? WHERE id = ?", (name, site_id))
+
+
+def renames_since(conn: sqlite3.Connection, site_id: str, since: str) -> tuple[int, str | None]:
+    """How many times the site was renamed after `since`, and when the oldest of those was."""
+    row = conn.execute(
+        "SELECT COUNT(*) AS n, MIN(renamed_at) AS oldest FROM site_renames WHERE site_id = ? AND renamed_at > ?",
+        (site_id, since),
+    ).fetchone()
+    return int(row["n"]), row["oldest"]
+
+
+def record_rename(conn: sqlite3.Connection, site_id: str, now: str, forget_before: str) -> None:
+    """Inside the caller's write lock: count this rename, and forget the site's renames from
+    before forget_before (the limit only looks back one day)."""
+    conn.execute("DELETE FROM site_renames WHERE site_id = ? AND renamed_at <= ?", (site_id, forget_before))
+    conn.execute("INSERT INTO site_renames (site_id, renamed_at) VALUES (?, ?)", (site_id, now))
+
+
+def moved_from(conn: sqlite3.Connection, site_id: str, since: str) -> list[sqlite3.Row]:
+    """The site's old names still held (released after `since`): (name, released_at)."""
+    return conn.execute(
+        "SELECT name, released_at FROM released_names WHERE moved_site = ? AND released_at > ? ORDER BY name",
+        (site_id, since),
+    ).fetchall()
+
+
+def all_moved(conn: sqlite3.Connection, since: str) -> list[sqlite3.Row]:
+    """Every old name still held (released after `since`) of a site that still exists, with
+    the site's current name: (name, released_at, slug). For startup recovery."""
+    return conn.execute(
+        "SELECT r.name, r.released_at, s.slug FROM released_names r JOIN sites s ON s.id = r.moved_site"
+        " WHERE r.released_at > ? ORDER BY r.name",
+        (since,),
+    ).fetchall()
+
+
+def forget_moves(conn: sqlite3.Connection, site_id: str, *, hold_from_owner: bool = False) -> list[str]:
+    """Inside the caller's write lock: the site is being deleted, so its old names stop
+    redirecting (their holds stay). hold_from_owner: they are held from its key too (an
+    operator's abuse delete). Returns the names."""
+    names = [row["name"] for row in conn.execute("SELECT name FROM released_names WHERE moved_site = ?", (site_id,))]
+    if hold_from_owner:
+        conn.execute("UPDATE released_names SET moved_site = NULL, key_id = NULL WHERE moved_site = ?", (site_id,))
+    else:
+        conn.execute("UPDATE released_names SET moved_site = NULL WHERE moved_site = ?", (site_id,))
+    return names
+
+
+def moved_to(conn: sqlite3.Connection, name: str, since: str) -> sqlite3.Row | None:
+    """For operators (CLI): the site an old name moved to, if it is still held."""
+    return conn.execute(
+        "SELECT s.slug, r.released_at FROM released_names r JOIN sites s ON s.id = r.moved_site"
+        " WHERE r.name = ? AND r.released_at > ?",
+        (name, since),
+    ).fetchone()

@@ -454,7 +454,9 @@ async function signInListCopyDelete() {
   check("the Open link points at the site's URL", open !== null && open.getAttribute("href") === SITES[0].url);
   check("[d] the Open link opens a new tab with rel noopener and noreferrer", opensSafely(open), describeLink(open));
   const buttons = [...items[1].walk()].filter((n) => n.tagName === "BUTTON").map((n) => n.textContent);
-  check("a javascript: URL gets no Open link and no Copy button", items[1].querySelector("a") === null && buttons.join("|") === "Update from folder|Delete");
+  check("a javascript: URL gets no Open link and no Copy button", items[1].querySelector("a") === null && buttons.join("|") === "Update from folder|Rename|Delete");
+  const renameHidden = [...items[0].walk()].find((n) => n.tagName === "BUTTON" && n.textContent === "Rename");
+  check("Rename stays hidden until /v1/account says the key may choose names", renameHidden && renameHidden.hidden === true);
   const time = [...items[0].walk()].find((n) => n.tagName === "TIME");
   check(
     "times: ISO in title and datetime, local time as text",
@@ -1517,11 +1519,79 @@ async function guestsCantChooseNames() {
   check("names: a guest's publish sends no name", post && !("name" in bodyOf(post)));
 }
 
+async function renameASite() {
+  const page = boot();
+  const { $ } = page;
+  const site = { id: "77777777-7777-4777-8777-777777777777", slug: "first-name", url: "http://first-name.localhost:8001/", version: 1, created_at: "2026-12-01T08:00:00Z", updated_at: "2026-12-01T08:00:00Z" };
+  page.account.replies.push(STANDARD_PLAN);
+  page.reply({ status: 200, body: { sites: [site] } });
+  await page.signIn(KEY);
+  const card = () => $("site-list").children[0];
+  const find = (tag, text) => [...card().walk()].find((n) => n.tagName === tag && (text === undefined || n.textContent === text));
+  const renameButton = find("BUTTON", "Rename");
+  check("rename: a full key sees Rename on each site", renameButton && renameButton.hidden === false);
+  await renameButton.fire("click");
+  await settle();
+  const form = find("FORM");
+  const input = form && [...form.walk()].find((n) => n.tagName === "INPUT");
+  const save = form && [...form.walk()].find((n) => n.tagName === "BUTTON" && n.textContent === "Rename");
+  const lines = () => [...form.walk()].filter((n) => n.tagName === "P").map((n) => n.textContent);
+  check("rename: the form opens with the current name, labelled", form && input.value === "first-name" && [...form.walk()].some((n) => n.tagName === "LABEL" && n.getAttribute("for") === input.id));
+  check("rename: the current name isn't checked and can't be sent", lines().includes("That's its name now.") && save.disabled && page.timeouts.size === 0, lines());
+  check("rename: the form says the old address redirects", lines().some((t) => t.includes("90 days")));
+
+  input.value = " Second-Name";
+  await input.fire("input");
+  await settle();
+  check("rename: the new address shows at once", lines().includes("Address: http://second-name.localhost:8001/") && !save.disabled, lines());
+  page.names.replies.push({ status: 200, body: { name: "second-name", available: true } });
+  page.runTimers();
+  await settle();
+  check("rename: the new name is checked after the pause", page.names.calls.at(-1).url === "/v1/names/second-name" && lines().includes("Available."), lines());
+
+  page.reply({ status: 409, body: { error: { code: "name_unavailable", message: "That site name is not available." } } });
+  await form.fire("submit");
+  await settle();
+  const patch = page.calls.at(-1);
+  check(
+    "rename: Rename sends PATCH /v1/sites/{id} with the name and the key",
+    patch.url === "/v1/sites/" + site.id && patch.options.method === "PATCH" && bodyOf(patch) && bodyOf(patch).name === "second-name" &&
+      Object.keys(bodyOf(patch)).join() === "name" && carriesKey(patch, KEY) && patch.options.headers["Content-Type"] === "application/json",
+    patch && { url: patch.url, method: patch.options.method, body: bodyOf(patch) },
+  );
+  check("rename: a refused name is shown and the form stays usable", $("error").textContent === "That site name is not available." && !save.disabled && !input.disabled);
+
+  const renamed = { ...site, slug: "second-name", url: "http://second-name.localhost:8001/" };
+  page.reply({ status: 200, body: { id: site.id, slug: "second-name", url: renamed.url, version: 1 } }, { status: 200, body: { sites: [renamed] } });
+  await form.fire("submit");
+  await settle();
+  check("rename: success reloads the list and says where the old address goes", card().querySelector("h3").textContent === "second-name" && $("status").textContent.startsWith("Renamed to second-name."), $("status").textContent);
+
+  await find("BUTTON", "Rename").fire("click");
+  await settle();
+  const second = find("FORM");
+  await [...second.walk()].find((n) => n.tagName === "BUTTON" && n.textContent === "Cancel").fire("click");
+  check("rename: Cancel puts the buttons back", find("FORM") === undefined && find("BUTTON", "Rename") !== undefined);
+  check("rename: [b] the key is nowhere on the page", keyLeaks(page, KEY, { sessionStorageAllowed: true }).length === 0);
+}
+
+async function guestsCantRename() {
+  const page = boot();
+  const { $ } = page;
+  page.account.replies.push(TRIAL_PLAN);
+  page.reply({ status: 200, body: { sites: [{ id: "88888888-8888-4888-8888-888888888888", slug: "calm-river-4821", url: "http://calm-river-4821.localhost:8001/", version: 1 }] } });
+  await page.signIn(TRIAL_KEY);
+  const rename = [...$("site-list").walk()].find((n) => n.tagName === "BUTTON" && n.textContent === "Rename");
+  check("rename: a guest key never sees Rename", rename && rename.hidden === true);
+}
+
 const SCENARIOS = [
   ["sign in, list, copy, delete", signInListCopyDelete],
   ["publish and update from folders", publishAndUpdateFromFolders],
   ["site names", siteNames],
   ["site names: guests", guestsCantChooseNames],
+  ["rename", renameASite],
+  ["rename: guests", guestsCantRename],
   ["unverified sign-in: network failure", () => unverifiedSignIn("a network failure", "network", UNREACHABLE)],
   [
     "unverified sign-in: HTTP 500",

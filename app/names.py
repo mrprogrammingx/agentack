@@ -37,7 +37,7 @@ _NAME_RE = re.compile(r"[a-z][a-z0-9-]{1,28}[a-z0-9]")
 RESERVED_LABELS = frozenset(
     {
         "www", "api", "mcp", "sites", "admin", "app", "mail", "static", "status", "send", "rsend",
-        "expired", "trial",
+        "expired", "trial", "moved",
         # The sites host can be agents.<domain> (the page for developers and agents): a site
         # with its name would be served there instead, since a site's name is checked first.
         "agent", "agents",

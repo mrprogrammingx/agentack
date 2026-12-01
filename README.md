@@ -155,8 +155,9 @@ layout, the sites server's routing and `/s/` links. Two shapes are valid:
   keep working at the same addresses in both modes; nothing rewrites them.
 
 `www`, `api`, `mcp`, `sites`, `admin`, `app`, `mail`, `static`, `status`, `send`, `rsend`,
-`expired` and `trial` are reserved (`RESERVED_LABELS`; the last two are directories inside
-`data/slugs/`): they never route to a site, even if a pointer file existed.
+`agent`, `agents`, `expired`, `trial` and `moved` are reserved (`RESERVED_LABELS`; the last
+three are directories inside `data/slugs/`): they never route to a site, even if a pointer
+file existed.
 
 **Choosing.** `POST /v1/sites` takes an optional `"name"`. Without one, standard and kept
 keys get a name from the uploaded `index.html`'s `<title>` (else its first `<h1>`):
@@ -194,6 +195,34 @@ used to learn which. The name is checked and inserted in one write transaction, 
 
 Names are readable on purpose, which also makes them guessable: an unlisted site is found
 by anyone who tries its name. The old 80-bit slugs were not.
+
+### Renaming
+
+`PATCH /v1/sites/{id}` with `{"name": "new-name"}` renames a site (its owner only; free
+trial keys can't, `name_not_allowed`). The new name goes through the same format check,
+filter and availability as a new site's; the same name again changes nothing. The dashboard
+has a **Rename** button on each site with the same live address and check.
+
+- **The old name** is released like a deleted site's: held for 90 days from every other key,
+  while the renaming key may take it back (a new site or a rename back).
+- **It redirects.** Until that hold ends, every request to the old name (its own host, or
+  `/s/<old>/…`) gets a 301 to the same path and query at the new name. The redirect is a
+  file, `data/slugs/moved/<old>`, holding the new name and the hold's end; the sites server
+  ignores it from that moment, so it can't outlive the hold even if the purger never runs
+  (the purger removes ended ones). It also ends at once when the hold ends early or the name
+  is used again: `agentack release-name`, the key taking the name back, or the site being
+  deleted (its old names stay held; after an operator's `delete-site` from the owner too). A
+  live site always wins over a redirect. Renaming again points every old name straight at
+  the newest one.
+- **Limit:** 5 renames per site in any 24 hours (`429 rate_limited`, with `Retry-After`).
+- **Crash-safe order.** With the DB write lock held: (1) the new name's trial or kept
+  marker (so a restricted site is never served without it), then its pointer; (2) the old
+  name's redirect file (the old pointer still wins); (3) one transaction: the site's new
+  name, the old one released with the site it moved to (`released_names.moved_site`), the
+  rename counted (`site_renames`); (4) after COMMIT, earlier old names are repointed, then
+  the old pointer and marker go. A failure before COMMIT undoes every file. After a crash,
+  startup recovery keeps the pointer the DB names and removes a second pointer to the same
+  site (and its marker), then rebuilds `data/slugs/moved/` from the DB.
 
 Standard keys are managed only with the CLI, inside the API container (or with
 `uv run agentack` locally). There is no signup endpoint; the only other way to get a key
@@ -464,6 +493,7 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 | `GET /v1/sites/{id}` | 200 | One site: status, URL, version, file list. |
 | `PUT /v1/sites/{id}` | 200 | Replace the whole site (version + 1). |
 | `DELETE /v1/sites/{id}` | 204 | Delete the site; its URL 404s at once. |
+| `PATCH /v1/sites/{id}` | 200 | Rename the site: `{"name": "new-name"}` (see [Renaming](#renaming)). The old name redirects for 90 days. |
 | `GET /v1/names/{name}` | 200 | Whether your key can give a new site this name now: `{"name","available"}`, plus a `"suggestion"` when not. At most 30 a minute per key. |
 | `GET /v1/account` | 200 | Your key's kind, limits and usage, and how to get past the limits; the dashboard shows the same in one line. |
 | `POST /v1/trial-keys` | 201 | A [free trial key](#free-trial-keys), no key needed: takes a Turnstile token. |
@@ -484,6 +514,10 @@ curl -s -X POST http://localhost:8000/v1/sites -H "$AUTH" -H 'Content-Type: appl
 
 curl -s http://localhost:8000/v1/names/my-first-site -H "$AUTH"
 # {"name":"my-first-site","available":false,"suggestion":"my-first-site-2"}
+curl -s -X PATCH http://localhost:8000/v1/sites/$ID -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"name":"my-renamed-site"}'
+# {"id":"8f14e45f-…","slug":"my-renamed-site","url":"http://localhost:8001/s/my-renamed-site/","version":1}
+# Use SLUG=my-renamed-site below; /s/my-first-site/ now answers 301 to it.
 
 curl -s http://localhost:8000/v1/sites -H "$AUTH"
 curl -s http://localhost:8000/v1/sites/$ID -H "$AUTH"
@@ -507,11 +541,11 @@ Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
 | Status | `code` | Cause |
 |---|---|---|
 | 400 | `bad_request` | Body is not valid JSON, or `base64` content does not decode. |
-| 400 | `name_invalid` | `"name"` (or the name in `GET /v1/names/{name}`) breaks the format; the message gives the rules. |
+| 400 | `name_invalid` | `"name"` (on POST or PATCH, or in `GET /v1/names/{name}`) breaks the format; the message gives the rules. |
 | 401 | `unauthorized` | Missing, malformed, unknown or revoked key (`WWW-Authenticate: Bearer`). |
 | 401 | `key_expired` | A trial key past its `expires_at`. |
 | 403 | `bot_check_failed` | `POST /v1/trial-keys`: Cloudflare rejected the Turnstile token. |
-| 403 | `name_not_allowed` | A free trial key sent `"name"` or checked one: trial sites always get a random name. |
+| 403 | `name_not_allowed` | A free trial key sent `"name"`, checked one, or tried to rename: trial sites always get a random name. |
 | 404 | `not_found` | Unknown route or site, or a site owned by another key (never 403). |
 | 405 | `method_not_allowed` | Wrong method for the route. |
 | 409 | `name_unavailable` | The name is taken, reserved, blocked by the filter, or was released less than 90 days ago by another key (one code for all). |
@@ -522,7 +556,7 @@ Every error has one shape: `{"error": {"code": "...", "message": "..."}}`.
 | 422 | `path_invalid` | A path breaks the path rules, or two paths collide. |
 | 422 | `index_missing` | No `index.html` at the root. |
 | 422 | `site_limit_reached` | POST when the key already owns 10 sites. With `AGENTACK_CONTACT_EMAIL` set, the message says whom to ask for more. |
-| 429 | `rate_limited` | `POST /v1/trial-keys`: this visitor already made the day's trial keys; `GET /v1/names/{name}`: more than 30 checks in a minute (`Retry-After` says when one frees up). |
+| 429 | `rate_limited` | `POST /v1/trial-keys`: this visitor already made the day's trial keys; `GET /v1/names/{name}`: more than 30 checks in a minute; `PATCH /v1/sites/{id}`: the site was renamed 5 times in the last 24 hours (`Retry-After` says when one frees up). |
 | 500 | `internal_error` | Unexpected failure; details stay in the server log. |
 | 503 | `trial_keys_disabled` | `POST /v1/trial-keys` on a server without `TURNSTILE_SECRET_KEY`. |
 | 503 | `bot_check_unavailable` | `POST /v1/trial-keys`: Cloudflare could not be reached. |

@@ -21,6 +21,14 @@ class UploadIn(BaseModel):
     files: list[UploadFileIn]
 
 
+class RenameIn(BaseModel):
+    """PATCH /v1/sites/{id}: the site's new name (app/names.py checks it)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: str = Field(max_length=200)
+
+
 class CreateIn(UploadIn):
     """POST /v1/sites: the files, and the site's name if the caller chooses one (app/names.py
     checks it; null or empty: the server picks). PUT takes UploadIn, so it refuses "name"."""

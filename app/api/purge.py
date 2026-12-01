@@ -41,6 +41,8 @@ class PurgeReport:
     bytes_freed: int = 0
     failures: int = 0
     markers_pruned: int = 0
+    # Renamed sites' old-name redirects whose 90-day hold ended (README "Renaming").
+    redirects_pruned: int = 0
     ip_hashes_cleared: int = 0
     planned: list[PlannedKey] = field(default_factory=list)
 
@@ -93,20 +95,30 @@ def purge_expired(service: SiteService, *, dry_run: bool = False) -> PurgeReport
     except Exception:
         report.failures += 1
         logger.exception("purge: could not prune old expired-site markers")
+    # The sites server already ignores an ended redirect; this only removes the file.
+    try:
+        report.redirects_pruned = service.prune_moved()
+    except Exception:
+        report.failures += 1
+        logger.exception("purge: could not remove ended redirects of old site names")
     try:
         report.ip_hashes_cleared = service.clear_old_ip_hashes(TRIAL_IP_HASH_DAYS)
     except Exception:
         report.failures += 1
         logger.exception("purge: could not clear old IP hashes")
-    counts = (report.keys_purged, report.sites_deleted, report.failures, report.markers_pruned, report.ip_hashes_cleared)
+    counts = (
+        report.keys_purged, report.sites_deleted, report.failures, report.markers_pruned,
+        report.redirects_pruned, report.ip_hashes_cleared,
+    )
     if any(counts):
         logger.info(
             "purge: %d trial keys purged, %d sites deleted, %d bytes freed, %d old markers removed,"
-            " %d old IP hashes cleared, %d failures",
+            " %d ended redirects removed, %d old IP hashes cleared, %d failures",
             report.keys_purged,
             report.sites_deleted,
             report.bytes_freed,
             report.markers_pruned,
+            report.redirects_pruned,
             report.ip_hashes_cleared,
             report.failures,
         )

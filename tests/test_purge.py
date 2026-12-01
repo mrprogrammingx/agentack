@@ -11,7 +11,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 
 import pytest
-from helpers import asgi_get, auth, create_site, run_cli, site_payload
+from helpers import SITE_MODES, asgi_get, auth, create_site, run_cli, site_at, site_payload
 from starlette.testclient import TestClient
 from test_trial_keys import (  # noqa: F401 (fixtures)
     FakeClock,
@@ -28,8 +28,8 @@ from app.api.main import create_app as create_api
 from app.api.purge import TRIAL_IP_HASH_DAYS, purge_expired
 from app.api.service import PurgeRefused
 from app.sites.main import create_app as create_sites
+from app.sites.main import error_pages
 from app.storage import db
-from app.ui.pages import SITES_404, SITES_EXPIRED
 
 
 @pytest.fixture
@@ -53,10 +53,13 @@ def disk_state(data_dir) -> tuple[set[str], set[str], set[str]]:
     return slugs, expired, sites
 
 
-def test_expired_trial_key_loses_its_sites_and_is_marked_purged(trial_api, service, clock, data_dir, sites_app):
+@SITE_MODES
+def test_expired_trial_key_loses_its_sites_and_is_marked_purged(
+    trial_api, service, clock, data_dir, sites_app, trial_settings
+):
     key = trial_key(trial_api)
     made = [create_site(trial_api, key, **{"index.html": "<h1>demo</h1>", "a.txt": "x" * 100}) for _ in range(2)]
-    assert asgi_get(sites_app, f"/s/{made[0]['slug']}/").status == 200
+    assert asgi_get(sites_app, made[0]["url"]).status == 200
 
     clock.advance(hours=1)
     report = purge_expired(service)
@@ -72,14 +75,15 @@ def test_expired_trial_key_loses_its_sites_and_is_marked_purged(trial_api, servi
     assert (row["kind"], row["purged_at"], row["publish_count"]) == ("trial", "2026-11-27T13:00:00Z", 2)
 
     # The old URL, and any path under it, is the friendly expired page.
-    for path in (f"/s/{made[0]['slug']}/", f"/s/{made[1]['slug']}/a.txt"):
-        r = asgi_get(sites_app, path)
-        assert (r.status, r.body) == (410, SITES_EXPIRED)
+    pages = error_pages(trial_settings)
+    for url in (made[0]["url"], f"{made[1]['url']}a.txt"):
+        r = asgi_get(sites_app, url)
+        assert (r.status, r.body) == (410, pages.expired)
         assert b"This demo site has expired" in r.body
         assert b'<meta name="robots" content="noindex">' in r.body
         assert r.headers["content-security-policy"].startswith("sandbox")
     # Any other miss is still the one generic 404.
-    assert asgi_get(sites_app, "/s/aaaaaaaaaaaaaaaa/").body == SITES_404
+    assert asgi_get(sites_app, site_at(trial_settings, "aaaaaaaaaaaaaaaa")).body == pages.not_found
 
 
 def test_trial_stats_keep_counting_purged_keys(trial_api, service, clock):

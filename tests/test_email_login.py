@@ -10,7 +10,7 @@ from dataclasses import replace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from helpers import auth, create_site, error_code, site_payload
+from helpers import BROWSER_BASE_URL, auth, create_site, error_code, site_payload
 from starlette.testclient import TestClient
 from test_trial_keys import SALT, clock, db_rows  # noqa: F401 (fixtures)
 
@@ -62,7 +62,7 @@ def login_settings(settings):
 def web(login_settings, clock, mailer):
     """A browser on the API origin: it keeps cookies between requests."""
     app = create_api(login_settings, clock=clock, mailer=mailer)
-    with TestClient(app, base_url=API, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url=BROWSER_BASE_URL, raise_server_exceptions=False) as client:
         yield client
 
 
@@ -94,7 +94,8 @@ def test_a_link_is_emailed_and_only_its_hash_is_stored(web, mailer, data_dir):
     assert (to, minutes) == (ME, 15)
     assert re.fullmatch(r"http://localhost:8000/auth/verify\?token=[A-Za-z0-9_-]{43}", link)
     cookie = r.headers["set-cookie"]
-    assert cookie.startswith("agentack_signin=") and "HttpOnly" in cookie and "Path=/auth" in cookie
+    assert cookie.startswith("__Host-agentack_signin=") and "HttpOnly" in cookie
+    assert "Path=/;" in cookie and "Secure" in cookie and "domain" not in cookie.lower()
     (row,) = db_rows(data_dir, "SELECT * FROM login_links")
     assert row["email"] == ME and row["used_at"] is None
     assert mailer.token() not in str(dict(row)) and SALT not in str(dict(row))
@@ -148,7 +149,7 @@ def test_a_mail_failure_says_so(web, mailer):
 
 
 def test_email_sign_in_is_off_without_a_salt(settings, clock, mailer):
-    with TestClient(create_api(settings, clock=clock, mailer=mailer), base_url=API) as client:
+    with TestClient(create_api(settings, clock=clock, mailer=mailer), base_url=BROWSER_BASE_URL) as client:
         r = ask(client)
         assert (r.status_code, error_code(r)) == (503, "email_sign_in_disabled")
         page = client.get("/login").text
@@ -176,7 +177,7 @@ def test_the_link_works_only_in_the_browser_that_asked(web, mailer, login_settin
     ask(web)
     token = mailer.token()
     app = create_api(login_settings, clock=clock, mailer=mailer)
-    with TestClient(app, base_url=API, raise_server_exceptions=False) as other:
+    with TestClient(app, base_url=BROWSER_BASE_URL, raise_server_exceptions=False) as other:
         assert "Open the link in the same browser" in other.get(f"/auth/verify?token={token}").text
         r = other.post("/auth/verify", data={"token": token}, headers=SAME, follow_redirects=False)
         assert r.status_code == 400 and "Open the link in the same browser" in r.text
@@ -188,8 +189,8 @@ def test_signing_in_starts_a_30_day_session_and_uses_the_link_up(web, mailer, da
     r = sign_in(web, mailer)
     assert r.headers["location"] == "/dashboard"
     cookie = r.headers["set-cookie"]
-    assert cookie.startswith("agentack_session=")
-    for part in ("HttpOnly", "Path=/", "SameSite=lax", "Max-Age=2592000"):
+    assert cookie.startswith("__Host-agentack_session=")
+    for part in ("HttpOnly", "Path=/;", "SameSite=lax", "Max-Age=2592000", "Secure"):
         assert part.lower() in cookie.lower(), part
     (link,) = db_rows(data_dir, "SELECT email, used_at FROM login_links")
     assert link["email"] == "" and link["used_at"] is not None
@@ -305,7 +306,7 @@ def test_a_session_is_renewed_when_used_and_ends_after_30_idle_days(web, mailer,
     assert "set-cookie" not in quiet.headers  # renewed at most once a day
     clock.advance(days=2)
     renewed = web.get("/v1/account")
-    assert renewed.headers["set-cookie"].startswith("agentack_session=")
+    assert renewed.headers["set-cookie"].startswith("__Host-agentack_session=")
     (second,) = db_rows(data_dir, "SELECT expires_at FROM sessions")
     assert second["expires_at"] > first["expires_at"]
     clock.advance(days=30, seconds=1)
@@ -317,7 +318,8 @@ def test_signing_out_ends_the_session(web, mailer, data_dir):
     assert web.post("/auth/logout", headers={"Origin": "https://evil.example"}).status_code == 403
     r = web.post("/auth/logout", headers=SAME)
     assert r.status_code == 204
-    assert 'agentack_session=""' in r.headers["set-cookie"] or "Max-Age=0" in r.headers["set-cookie"]
+    cleared = r.headers["set-cookie"]
+    assert cleared.startswith('__Host-agentack_session=""') and "Max-Age=0" in cleared and "Secure" in cleared
     assert db_rows(data_dir, "SELECT * FROM sessions") == []
     assert web.get("/v1/sites").status_code == 401
 
@@ -355,12 +357,12 @@ def test_a_reload_with_a_session_cookie_starts_on_the_sites(web, mailer):
         assert 'aria-live="polite">Loading your sites…</p>' in r.text
         assert r.headers["cache-control"] == "no-store" and r.headers["vary"] == "Cookie"
     # Only the cookie's presence picks the page; the script still checks the session.
-    web.cookies.set("agentack_session", "not-a-session")
+    web.cookies.set("__Host-agentack_session", "not-a-session")
     assert '<section id="signin" hidden' in web.get("/dashboard").text
 
 
 def test_without_email_sign_in_a_cookie_changes_nothing(api):
-    api.cookies.set("agentack_session", "x" * 43)
+    api.cookies.set("__Host-agentack_session", "x" * 43)
     assert '<section id="signin" hidden' not in api.get("/dashboard").text
 
 
@@ -373,7 +375,7 @@ CONTACT = "help@example.org"
 @pytest.fixture(params=["", CONTACT], ids=["no-contact", "contact"])
 def contact_web(request, login_settings, clock, mailer):
     app = create_api(replace(login_settings, contact_email=request.param), clock=clock, mailer=mailer)
-    with TestClient(app, base_url=API, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url=BROWSER_BASE_URL, raise_server_exceptions=False) as client:
         client.contact = request.param
         yield client
 
@@ -419,7 +421,7 @@ def test_ambiguous_account_notice_says_try_again_or_contact_us(contact_web, mail
 
 
 def test_sign_in_off_notice_has_no_server_words(settings):
-    with TestClient(create_api(settings), base_url=API, raise_server_exceptions=False) as client:
+    with TestClient(create_api(settings), base_url=BROWSER_BASE_URL, raise_server_exceptions=False) as client:
         for r in (client.get("/auth/verify?token=x"), client.post("/auth/verify", data={"token": "x"}, headers=SAME)):
             assert r.status_code == 404 and "<p>Email sign-in isn't available here yet.</p>" in r.text
             assert not re.search(r"\bkey\b|operator|server", _notice_text(r), re.I)

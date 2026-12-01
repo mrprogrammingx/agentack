@@ -10,7 +10,7 @@ Two services run on different origins:
 | Service | Default origin | Job |
 |---|---|---|
 | API (`app.api`) | `http://localhost:8000` | Authenticated management of sites under `/v1`, plus the owner dashboard and an API home page (see Web pages). Owns the SQLite DB and writes site files. |
-| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of `/s/{slug}/...`, plus a home page at `/` and `/healthz`. |
+| Sites server (`app.sites`) | `http://localhost:8001` | Public, read-only serving of each site at `{slug}.{AGENTACK_SITES_DOMAIN}/...` (or under `/s/{slug}/...` with the setting empty), plus a home page at `/` and `/healthz` on the sites host. |
 
 `app.storage` holds the code both services share: on-disk layout, path validation and
 the pointer-file format. The sites server mounts only `data/sites` and `data/slugs`,
@@ -209,7 +209,9 @@ line under its toolbar, and a trial key's live countdown ("Expires in 59:37") be
 ```
 
 - `id` is a random UUIDv4. `slug` is 16 random chars of `[a-z2-7]` (80 bits), generated
-  by the server. Both are unguessable. `url` is `{AGENTACK_SITES_BASE_URL}/s/{slug}/`.
+  by the server. Both are unguessable. `url` is built by `app.siteurl.site_url()`:
+  `{scheme}://{slug}.{AGENTACK_SITES_DOMAIN}/` (scheme from `AGENTACK_SITES_BASE_URL`), or
+  `{AGENTACK_SITES_BASE_URL}/s/{slug}/` when `AGENTACK_SITES_DOMAIN` is empty.
 - `status` is always `"live"` in this phase (uploads are synchronous).
 - `files` is sorted by path. `size` is in bytes on disk.
 
@@ -374,6 +376,23 @@ name. Percent-encoded traversal is the sites server's problem (see below).
 
 ## Serving rules
 
+With `AGENTACK_SITES_DOMAIN` set, the sites server first routes by `Host` (lowercased, any
+port stripped the same way on both sides):
+
+- `{slug}.{domain}`, exactly one label matching `^[a-z2-7]{16}$` and not a reserved name
+  (`www`, `api`, `mcp`, `sites`, …): that site, served at the root. Its paths follow the
+  rules below with `/` in place of `/s/{slug}/`. A site with no `robots.txt` gets a default
+  one (search engines allowed, so they read the noindex; AI training crawlers kept out).
+- The host of `AGENTACK_SITES_BASE_URL`: the home page, `/guest`, static files,
+  `robots.txt` and favicons, as below. `/s/{slug}/{path}?{query}` answers 301 to
+  `{scheme}://{slug}.{domain}/{path}?{query}`, built only from the validated slug and the
+  configured domain (never the request's `Host`), with no existence check: the site's
+  host answers 200, 404 or 410.
+- Any other host: the plain 404, except `/healthz` (the container health check asks
+  `127.0.0.1`).
+
+With the setting empty the server ignores `Host` and everything below applies as written.
+
 - Only `GET` and `HEAD` are served. Other methods return 405 (an HTML page, with
   `Allow: GET, HEAD`). HEAD responses carry the GET headers and no body.
 - `GET /healthz` returns 200 `{"status":"ok"}`. It exists for container health checks.
@@ -406,8 +425,8 @@ name. Percent-encoded traversal is the sites server's problem (see below).
     immediately; `ETag`/`Last-Modified` keep revalidation cheap.
 - Files are served with `ETag` and `Last-Modified`. A matching `If-None-Match` or
   `If-Modified-Since` gets 304 with no body.
-- No cookies are ever set. Uploaded files are served as bytes: never executed, never
-  rendered or templated on the server.
+- The sites server never sets a cookie (it strips any `Set-Cookie`). Uploaded files are
+  served as bytes: never executed, never rendered or templated on the server.
 
 ## Web pages
 
@@ -495,7 +514,7 @@ threat that matters, so the dashboard is built to leave no opening:
 | Oversized or chunked uploads | Streamed byte count (5 MiB), per-file limit after decode (1 MiB), 100 files per site, 10 sites per key. |
 | Cross-tenant access | Every site query filters by the caller's key id. Another key's site is 404, never 403. |
 | ID or slug enumeration | Random UUIDv4 ids and 80-bit random slugs. Uniform 404s. The redirect doesn't check existence. |
-| Uploaded JS attacking the API | Separate origin. The API uses bearer headers, not cookies, so there's no ambient credential to abuse. Only `POST /v1/trial-keys` sends CORS headers, for exactly the sites origin; sandboxed pages send `Origin: null`, so their JSON preflight fails. |
+| Uploaded JS attacking the API | Separate origin. API keys are bearer headers; the email sign-in session is a `__Host-` cookie that a site's subdomain can't read or set, and the `/v1` routes accept it for writes only from the API's own origin. Only `POST /v1/trial-keys` sends CORS headers, for exactly the sites home origin; sandboxed pages send `Origin: null`, so their JSON preflight fails. |
 | Uploaded JS attacking other sites | CSP `sandbox` without `allow-same-origin` gives every page an opaque origin, so pages can't read each other or share storage. |
 | Malicious SVG or HTML | Served only from the sites origin, under the same CSP sandbox. |
 | MIME sniffing | Content-Type from an extension allowlist, plus `nosniff`. |
@@ -520,12 +539,17 @@ threat that matters, so the dashboard is built to leave no opening:
   IndexedDB or cookies. For the same reason, `fetch()`/XHR of the site's own files and
   `<script type="module">` fail, because those requests are cross-origin (`Origin: null`)
   and no CORS headers are sent. Sites must use classic `<script src>` and inline data.
-- Sites are path-based (`/s/{slug}/`), not subdomains. Isolation between sites relies on
-  the CSP sandbox, not on origins. Root-relative links (`/style.css`) break; sites must
-  use relative links.
-- `localhost:8000` and `:8001` are different origins but the same site, and cookies
-  ignore ports. This is safe only because neither service sets cookies. A production
-  deployment should put the sites server on its own registrable domain.
+- With `AGENTACK_SITES_DOMAIN` set, each site is its own origin (`{slug}.{domain}`) and
+  root-relative links (`/style.css`) work. The sites are still subdomains of the product's
+  registrable domain, so a site and the API are the same *site* to a browser: SameSite
+  cookies flow between them and `Sec-Fetch-Site` says `same-site`. The API's only cookies
+  are `__Host-` cookies (no `Domain`, `Secure`, `Path=/`: a subdomain can neither read nor
+  overwrite them), every state-changing request must come from the API's exact origin,
+  and no site origin gets CORS. The sandbox also keeps a site's own scripts from setting
+  cookies at all. A separate registrable domain is still the stronger setup, and needs only
+  a new `AGENTACK_SITES_DOMAIN` plus DNS.
+- With the setting empty, sites are path-based (`/s/{slug}/`): isolation between sites
+  relies on the CSP sandbox, not on origins, and root-relative links break.
 - PUT replaces the whole site. There are no partial updates.
 - SQLite and local disk mean a single node.
 - Rate limiting is optional and not designed here.

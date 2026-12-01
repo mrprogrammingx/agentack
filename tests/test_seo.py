@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
-from helpers import asgi_get, create_site, parse_page
+from helpers import SITE_MODES, asgi_get, create_site, parse_page, site_at
 from test_trial_keys import (  # noqa: F401 (fixtures)
     clock,
     fake_turnstile,
@@ -25,6 +25,7 @@ from app.api.main import create_app as create_api
 from app.legal import LEGAL_VERSION
 from app.api.service import MAX_FILES, MAX_SITES_PER_KEY
 from app.sites.main import create_app as create_sites
+from app.sites.main import error_pages
 from app.ui import OG_IMAGE_BYTES, Seo, render_page
 from app.ui.pages import (
     DOCS_DESCRIPTION,
@@ -305,34 +306,38 @@ def test_sites_robots_txt_allows_crawling_so_x_robots_tag_is_seen(sites):
 # noindex for users' sites, 404 and 410
 
 
+@SITE_MODES
 def test_standard_sites_are_noindex_by_default_without_touching_the_html(api, sites, make_key):
     page = "<!doctype html><title>t</title><h1>mine</h1>"
     site = create_site(api, make_key(), **{"index.html": page, "a.css": "h1{}"})
     for path in ("", "a.css"):
-        r = asgi_get(sites.app, f"/s/{site['slug']}/{path}")
+        r = asgi_get(sites.app, f"{site['url']}{path}")
         assert r.status == 200 and r.headers["x-robots-tag"] == "noindex"
-    assert asgi_get(sites.app, f"/s/{site['slug']}/").body == page.encode()
-    etag = asgi_get(sites.app, f"/s/{site['slug']}/").headers["etag"]
-    not_modified = asgi_get(sites.app, f"/s/{site['slug']}/", headers={"If-None-Match": etag})
+    assert asgi_get(sites.app, site["url"]).body == page.encode()
+    etag = asgi_get(sites.app, site["url"]).headers["etag"]
+    not_modified = asgi_get(sites.app, site["url"], headers={"If-None-Match": etag})
     assert not_modified.status == 304 and not_modified.headers["x-robots-tag"] == "noindex"
 
 
+@SITE_MODES
 def test_operators_can_let_standard_sites_be_indexed(api, settings, make_key):
     site = create_site(api, make_key(), **{"index.html": "<h1>x</h1>"})
     app = create_sites(replace(settings, index_user_sites=True))
-    assert "x-robots-tag" not in asgi_get(app, f"/s/{site['slug']}/").headers
+    assert "x-robots-tag" not in asgi_get(app, site["url"]).headers
 
 
+@SITE_MODES
 def test_trial_sites_stay_noindex_nofollow(trial_api, trial_settings, clock):
     site = create_site(trial_api, trial_key(trial_api), **{"index.html": "<h1>x</h1>"})
     app = create_sites(replace(trial_settings, index_user_sites=True), clock=clock)
-    assert asgi_get(app, f"/s/{site['slug']}/").headers["x-robots-tag"] == "noindex, nofollow"
+    assert asgi_get(app, site["url"]).headers["x-robots-tag"] == "noindex, nofollow"
 
 
+@SITE_MODES
 def test_expired_trial_site_is_410_and_unknown_is_404(trial_api, trial_settings, clock):
     site = create_site(trial_api, trial_key(trial_api), **{"index.html": "<h1>x</h1>"})
     app = create_sites(trial_settings, clock=clock)
     clock.advance(hours=2)
-    r = asgi_get(app, f"/s/{site['slug']}/")
-    assert (r.status, r.body) == (410, SITES_EXPIRED)
-    assert asgi_get(app, "/s/aaaaaaaaaaaaaaaa/").status == 404
+    r = asgi_get(app, site["url"])
+    assert (r.status, r.body) == (410, error_pages(trial_settings).expired)
+    assert asgi_get(app, site_at(trial_settings, "aaaaaaaaaaaaaaaa")).status == 404

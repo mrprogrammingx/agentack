@@ -1,6 +1,13 @@
-"""Public, read-only sites server: /s/{slug}/... and /healthz.
+"""Public, read-only sites server: users' sites, the sites home page and /healthz.
 
 Run with: uvicorn --factory app.sites.main:create_app
+
+Where a site lives depends on AGENTACK_SITES_DOMAIN (app/siteurl.py), and so does routing:
+- set: by Host. <slug>.<domain> serves that site at its root; the sites host (the host of
+  AGENTACK_SITES_BASE_URL) serves the home page, /guest, static files and robots.txt, and
+  answers every /s/<slug>/<path> with a 301 to the site's own address; any other Host
+  gets the plain 404 (/healthz excepted, for the container's health check).
+- empty (path mode): Host is ignored and sites are served under /s/<slug>/.
 
 It reads only data/sites and data/slugs, and never imports the database module or the
 SQLite driver: this process must not be able to open the DB that holds the key hashes.
@@ -17,7 +24,7 @@ import stat
 from collections.abc import Callable
 from datetime import UTC, datetime
 from email.utils import formatdate, parsedate
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
@@ -29,6 +36,7 @@ from app.applog import hide_query_strings
 from app.config import Settings, get_settings
 from app.legal import Legal
 from app.sites import banner
+from app.siteurl import host_name, site_url, slug_for_host
 from app.storage import mime, paths
 from app.storage.layout import KEPT_MARKER, SLUG_RE, Layout
 from app.ui import (
@@ -43,16 +51,14 @@ from app.ui import (
     analytics_sources,
 )
 from app.ui.pages import TrialInfo
-from app.ui.seo import SITES_ROBOTS_TXT
+from app.ui.seo import SITE_ROBOTS_TXT, SITES_ROBOTS_TXT
 from app.ui.pages import (
     GUEST_PATH,
     GUEST_SCRIPT,
     HOME_SCRIPT,
-    SITES_404,
-    SITES_405,
-    SITES_500,
-    SITES_EXPIRED,
+    SitesErrorPages,
     guest_page,
+    sites_error_pages,
     sites_landing,
 )
 
@@ -73,6 +79,15 @@ _TEXT = "text/plain; charset=utf-8"
 STANDARD_ROBOTS = "noindex"
 TURNSTILE_ORIGIN = "https://challenges.cloudflare.com"
 TRIAL_CSP = banner.trial_csp()
+# Set in the scope by SitesApp when it answers with one of its own fixed pages (the home
+# page, /guest): only those may get the page headers that replace the sandbox. Never set for
+# a user's file, so a site's index.html at "/" on its own host keeps the sandbox.
+FIXED_PAGE = "agentack.fixed_page"
+# Characters kept as they are when an old /s/ link's path and query are copied into the
+# 301's Location; everything else (spaces, quotes, backslashes, non-ASCII) is
+# percent-encoded, and existing %XX escapes are kept.
+_PATH_SAFE = "/%:@!$&'()*+,;=-._~"
+_QUERY_SAFE = _PATH_SAFE + "?"
 
 
 def home_page_headers(
@@ -110,16 +125,11 @@ def _favicon(path: str) -> Response:
     return Response(body, media_type=media_type, headers={"Cache-Control": FAVICON_CACHE})
 
 
-def _expired() -> Response:
-    # 410 Gone: the demo site existed and was removed on purpose, so search engines drop
-    # the URL at once. Deleted standard sites stay the plain 404 (nothing is recorded).
-    return Response(SITES_EXPIRED, status_code=410, media_type=_HTML)
-
-
-def _not_found() -> Response:
-    # One static page for every kind of miss: nothing about the request is reflected,
-    # so nothing can be learned from it.
-    return Response(SITES_404, status_code=404, media_type=_HTML)
+def _request_host(scope: Scope) -> str:
+    for name, value in scope.get("headers") or ():
+        if name == b"host":
+            return value.decode("latin-1")
+    return ""
 
 
 class OpenFileResponse(Response):
@@ -170,6 +180,11 @@ class OpenFileResponse(Response):
             self.close()
 
 
+def _has_encoded_separator(scope: Scope) -> bool:
+    raw_path: bytes = scope.get("raw_path") or scope["path"].encode("utf-8")
+    return any(sep in raw_path.lower() for sep in _ENCODED_SEPARATORS)
+
+
 def _read_all(fd: int, size: int) -> bytes:
     chunks = []
     remaining = size
@@ -212,6 +227,8 @@ class SitesApp:
         index_user_sites: bool = False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         guest: bytes | None = None,
+        sites_domain: str = "",
+        errors: SitesErrorPages | None = None,
     ) -> None:
         self.layout = layout
         self.home_page = home_page
@@ -230,6 +247,23 @@ class SitesApp:
         self.index_user_sites = index_user_sites
         # Trial expiry is checked against this clock on every request; tests swap it.
         self.clock = clock
+        # AGENTACK_SITES_DOMAIN: route by Host (sites at <slug>.<domain>). Empty: path mode.
+        self.sites_domain = sites_domain
+        self.sites_host = host_name(urlsplit(self.sites_base_url).netloc)
+        self.errors = errors or sites_error_pages()
+
+    def site_url(self, slug: str) -> str:
+        return site_url(slug, self.sites_base_url, self.sites_domain)
+
+    def not_found(self) -> Response:
+        # One static page for every kind of miss: nothing about the request is reflected,
+        # so nothing can be learned from it.
+        return Response(self.errors.not_found, status_code=404, media_type=_HTML)
+
+    def expired(self) -> Response:
+        # 410 Gone: the demo site existed and was removed on purpose, so search engines drop
+        # the URL at once. Deleted standard sites stay the plain 404 (nothing is recorded).
+        return Response(self.errors.expired, status_code=410, media_type=_HTML)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -242,16 +276,30 @@ class SitesApp:
         await response(scope, receive, send)
 
     async def respond(self, scope: Scope) -> Response:
-        if scope["method"] not in ("GET", "HEAD"):
-            return Response(SITES_405, status_code=405, media_type=_HTML, headers={"Allow": "GET, HEAD"})
         path: str = scope["path"]
+        if self.sites_domain:
+            host = _request_host(scope)
+            slug = slug_for_host(host, self.sites_domain)
+            if slug is not None:
+                if scope["method"] not in ("GET", "HEAD"):
+                    return self.method_not_allowed()
+                return await self.serve_site(scope, slug, path.removeprefix("/"), own_host=True)
+            if path == "/healthz":
+                # On every other host too: docker-compose's health check asks 127.0.0.1.
+                return JSONResponse({"status": "ok"})
+            if host_name(host) != self.sites_host:
+                return self.not_found()
+        if scope["method"] not in ("GET", "HEAD"):
+            return self.method_not_allowed()
         if path == "/healthz":
             return JSONResponse({"status": "ok"})
         if path == "/":
+            scope[FIXED_PAGE] = path
             return Response(self.home_page, media_type=_HTML)
         if path == HOME_SCRIPT and self.home_script:
             return Response(HOME_JS_BYTES, media_type=_JS)
         if path == GUEST_PATH and self.guest is not None:
+            scope[FIXED_PAGE] = path
             return Response(self.guest, media_type=_HTML, headers={"Cache-Control": "no-store"})
         if path == GUEST_SCRIPT and self.guest is not None:
             return Response(GUEST_JS_BYTES, media_type=_JS)
@@ -262,18 +310,49 @@ class SitesApp:
         if path == "/robots.txt":
             return Response(SITES_ROBOTS_TXT, media_type=_TEXT)
         if not path.startswith("/s/"):
-            return _not_found()
+            return self.not_found()
         # Encoded separators are rejected before anything else, the redirect included.
-        raw_path: bytes = scope.get("raw_path") or path.encode()
-        if any(sep in raw_path.lower() for sep in _ENCODED_SEPARATORS):
-            return _not_found()
+        if _has_encoded_separator(scope):
+            return self.not_found()
 
         slug, slash, rel = path[len("/s/") :].partition("/")
         if not SLUG_RE.fullmatch(slug):
-            return _not_found()
+            return self.not_found()
+        if self.sites_domain:
+            return self.moved(scope, slug)
         if not slash:
             # No existence check, so the redirect reveals nothing. The query string is dropped.
             return RedirectResponse(f"/s/{slug}/", status_code=308)
+        return await self.serve_site(scope, slug, rel)
+
+    def method_not_allowed(self) -> Response:
+        return Response(
+            self.errors.method_not_allowed, status_code=405, media_type=_HTML, headers={"Allow": "GET, HEAD"}
+        )
+
+    def moved(self, scope: Scope, slug: str) -> Response:
+        """An old /s/<slug>/<path>?<query> link: 301 to the site's own address with the same
+        path and query. The target is built only from the validated slug and the configured
+        domain (site_url), never from the request's Host, so it can't point anywhere else.
+        No existence check, like the 308 of path mode: the site's host answers 404 or 410."""
+        raw: bytes = scope.get("raw_path") or scope["path"].encode("utf-8")
+        prefix = f"/s/{slug}".encode()
+        if raw.startswith(prefix):
+            rest = raw[len(prefix) :]
+        else:  # e.g. "/%73/<slug>/": take the decoded path instead
+            rest = scope["path"][len(prefix) :].encode("utf-8")
+        location = self.site_url(slug) + quote(rest.removeprefix(b"/"), safe=_PATH_SAFE)
+        query: bytes = scope.get("query_string") or b""
+        if query:
+            location += "?" + quote(query, safe=_QUERY_SAFE)
+        return Response(status_code=301, headers={"Location": location})
+
+    async def serve_site(self, scope: Scope, slug: str, rel: str, *, own_host: bool = False) -> Response:
+        """One file of a site: rel is the path inside it ("" or ".../" mean index.html).
+        own_host: the site is served at the root of <slug>.<domain>, so its robots.txt is
+        the host's (a default one when the site has none)."""
+        if own_host and _has_encoded_separator(scope):
+            return self.not_found()
         if rel == "" or rel.endswith("/"):
             rel += "index.html"
 
@@ -282,12 +361,15 @@ class SitesApp:
             # A site without its own icon gets the default one instead of a 404. Same
             # answer for every slug, so it reveals nothing about which sites exist.
             return _favicon("/favicon.ico")
+        if found is None and own_host and rel == "robots.txt":
+            # The same for every slug too (seo.SITE_ROBOTS_TXT says why it allows crawling).
+            return Response(SITE_ROBOTS_TXT, media_type=_TEXT)
         if found is None:
             # A trial site removed by the purge gets its own page; every other miss stays
             # the one identical 404.
             if await run_in_threadpool(self.layout.is_expired, slug):
-                return _expired()
-            return _not_found()
+                return self.expired()
+            return self.not_found()
         expires_at = await run_in_threadpool(self.layout.read_trial, slug)
         if expires_at == KEPT_MARKER:
             return self.kept_response(found, scope)
@@ -295,7 +377,7 @@ class SitesApp:
             # Expired by time: the expired page at once, without waiting for the purger.
             if expires_at <= self.clock().strftime("%Y-%m-%dT%H:%M:%SZ"):
                 os.close(found[0])
-                return _expired()
+                return self.expired()
             return await self.trial_response(found, expires_at, scope, slug)
         response = OpenFileResponse(*found)
         robots = {} if self.index_user_sites else {"X-Robots-Tag": STANDARD_ROBOTS}
@@ -334,7 +416,7 @@ class SitesApp:
             os.close(fd)
         report = None
         if self.abuse_email:
-            report = banner.report_href(self.abuse_email, f"{self.sites_base_url}/s/{slug}/")
+            report = banner.report_href(self.abuse_email, self.site_url(slug))
         body = banner.inject(page, expires_at, report=report, keep=self.keep_enabled, api_base_url=self.api_base_url)
         return Response(body, media_type=media_type, headers={**trial_headers, "Cache-Control": "no-store"})
 
@@ -394,11 +476,18 @@ class SecurityHeadersMiddleware:
     unhandled error into a 500 page that carries the headers too."""
 
     def __init__(
-        self, app: ASGIApp, home_headers: dict[str, str] | None = None, guest_headers: dict[str, str] | None = None
+        self,
+        app: ASGIApp,
+        home_headers: dict[str, str] | None = None,
+        guest_headers: dict[str, str] | None = None,
+        server_error: bytes | None = None,
     ) -> None:
         self.app = app
-        # Replace SECURITY_HEADERS on a 200 for "/" and for "/guest" only (see home_page_headers).
+        # Replace SECURITY_HEADERS on a 200 for the home page and /guest only (see
+        # home_page_headers): when SitesApp marked the response as that fixed page
+        # (FIXED_PAGE), never by path alone, since "/" on a site's own host is the site.
         self.page_headers = {path: h for path, h in (("/", home_headers), (GUEST_PATH, guest_headers)) if h}
+        self.server_error = server_error or sites_error_pages().server_error
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -415,8 +504,9 @@ class SecurityHeadersMiddleware:
                 headers = MutableHeaders(scope=message)
                 del headers["set-cookie"]
                 chosen = SECURITY_HEADERS
-                if message["status"] == 200 and scope.get("path") in self.page_headers:
-                    chosen = self.page_headers[scope["path"]]
+                fixed_page = scope.get(FIXED_PAGE)
+                if message["status"] == 200 and fixed_page in self.page_headers:
+                    chosen = self.page_headers[fixed_page]
                 # A trial page's "no-store" is stricter than "no-cache", and its CSP is the
                 # sandbox plus more: keep both. (Only this server's code sets headers;
                 # uploaded files can't.)
@@ -439,7 +529,7 @@ class SecurityHeadersMiddleware:
             logger.exception("unhandled error on %s %s", scope.get("method"), scope.get("path"))
             if started:
                 raise
-            response = Response(SITES_500, status_code=500, media_type=_HTML)
+            response = Response(self.server_error, status_code=500, media_type=_HTML)
             await response(scope, receive, send_with_headers)
 
 
@@ -451,6 +541,14 @@ async def _lifespan(receive: Receive, send: Send) -> None:
         elif message["type"] == "lifespan.shutdown":
             await send({"type": "lifespan.shutdown.complete"})
             return
+
+
+def error_pages(settings: Settings) -> SitesErrorPages:
+    """The error pages this server sends. With sites on their own hosts, "/" there is the
+    site itself, so the pages link to the sites home by its full address instead."""
+    if settings.sites_domain:
+        return sites_error_pages(home=f"{settings.sites_base_url.rstrip('/')}/", folder_example="/docs/")
+    return sites_error_pages()
 
 
 def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime] | None = None) -> ASGIApp:
@@ -468,6 +566,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         trial_info=TrialInfo.from_settings(settings) if settings.turnstile_site_key else None,
         analytics=analytics,
         legal=Legal.from_settings(settings),
+        sites_domain=settings.sites_domain,
     )
     # The home page leaves the sandbox only when it needs to run scripts with its own
     # origin: Turnstile, or analytics (whose cookie a sandboxed page can't set).
@@ -480,6 +579,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
     # page (its own script, Turnstile, the API), without analytics.
     guest = guest_page(settings.api_base_url, settings.turnstile_site_key) if trial else None
     guest_headers = home_page_headers(guest, settings.api_base_url, turnstile=True) if guest else None
+    errors = error_pages(settings)
     app = SitesApp(
         Layout(settings.data_dir),
         home_page,
@@ -492,5 +592,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
         index_user_sites=settings.index_user_sites,
         **({"clock": clock} if clock else {}),
         guest=guest,
+        sites_domain=settings.sites_domain,
+        errors=errors,
     )
-    return SecurityHeadersMiddleware(app, home_headers, guest_headers)
+    return SecurityHeadersMiddleware(app, home_headers, guest_headers, errors.server_error)

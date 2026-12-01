@@ -42,7 +42,7 @@ def test_20_concurrent_puts_on_one_site(api, sites, make_key, data_dir):
     assert (site_dir / "current").read_text() == "v21"
     assert sorted(p.name for p in site_dir.iterdir()) == ["current", "v21"]
     winner = next(i for i, r in enumerate(results) if r.json()["version"] == 21)
-    assert sites.get(f"/s/{site['slug']}/").text == f"put {winner}"
+    assert sites.get(site["url"]).text == f"put {winner}"
 
 
 def test_15_concurrent_posts_respect_the_10_site_limit(api, make_key, data_dir):
@@ -81,7 +81,7 @@ def test_key_revoked_while_its_put_body_streams(api, sites, make_key, data_dir):
     assert r.headers["www-authenticate"] == "Bearer"
     site_dir = data_dir / "sites" / site["id"]
     assert sorted(p.name for p in site_dir.iterdir()) == ["current", "v1"]
-    assert sites.get(f"/s/{site['slug']}/").text == "original"
+    assert sites.get(site["url"]).text == "original"
 
 
 def test_key_revoked_while_its_post_body_streams(api, make_key, data_dir):

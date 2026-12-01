@@ -27,7 +27,9 @@ def slug(api, make_key):
     return create_site(api, make_key(), **{"index.html": "<h1>hi</h1>", "sub/index.html": "sub"})["slug"]
 
 
-# Every kind of miss gets the same static 404 page.
+# Every kind of miss gets the same static 404 page. These sites-server tests run in path
+# mode (AGENTACK_SITES_DOMAIN empty, the default): the /s/<slug>/ routes themselves. The
+# same checks for sites on their own subdomains are in test_site_addresses.py.
 
 MISSES = [
     "/nope",

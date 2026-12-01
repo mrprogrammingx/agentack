@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from helpers import UNPREFIXED_SETTINGS, run_cli
+from helpers import SITES_DOMAIN, UNPREFIXED_SETTINGS, run_cli
 from starlette.testclient import TestClient
 
 from app import config
@@ -30,9 +30,17 @@ def _no_settings_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     config.get_settings.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def sites_mode(request: pytest.FixtureRequest) -> str:
+    """Where users' sites live in this test: "path" by default (helpers.SITE_MODES)."""
+    return getattr(request, "param", "path")
+
+
 @pytest.fixture
-def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[config.Settings]:
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sites_mode: str) -> Iterator[config.Settings]:
     monkeypatch.setenv("AGENTACK_DATA_DIR", str(tmp_path / "data"))
+    if sites_mode == "subdomain":
+        monkeypatch.setenv("AGENTACK_SITES_DOMAIN", SITES_DOMAIN)
     config.get_settings.cache_clear()
     yield config.get_settings()
     config.get_settings.cache_clear()

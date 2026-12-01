@@ -72,13 +72,26 @@ def robots_txt(api_base_url: str) -> str:
 
 # The sites host: search engines may fetch everything, so they can read each response's
 # X-Robots-Tag (a robots.txt Disallow would hide the noindex and let bare URLs be listed).
-# AI training crawlers don't act on noindex, so they are kept out of users' sites (/s/).
+# AI training crawlers don't act on noindex, so they are kept out of users' sites (/s/,
+# which with sites on subdomains only redirects to them).
 SITES_ROBOTS_TXT = (
     "# Users' sites: indexing is decided per response by X-Robots-Tag.\n"
     "User-agent: *\nAllow: /\n\n"
     "# AI training crawlers ignore noindex: keep users' sites out of training sets.\n"
     + "".join(f"User-agent: {bot}\n" for bot in AI_TRAINING_CRAWLERS)
     + "Disallow: /s/\n"
+)
+# A site on its own subdomain that has no robots.txt of its own gets this one: the same
+# rules for the whole host. Search engines must be able to fetch every page to read its
+# X-Robots-Tag (noindex for trial, kept and, unless AGENTACK_INDEX_USER_SITES is on, all
+# sites); a "Disallow: /" would hide that noindex and let bare URLs be listed from links.
+# Training crawlers ignore noindex, so they stay out. A site's own robots.txt replaces this.
+SITE_ROBOTS_TXT = (
+    "# A site published with AgenTack: indexing is decided per response by X-Robots-Tag.\n"
+    "User-agent: *\nAllow: /\n\n"
+    "# AI training crawlers ignore noindex: keep this site out of training sets.\n"
+    + "".join(f"User-agent: {bot}\n" for bot in AI_TRAINING_CRAWLERS)
+    + "Disallow: /\n"
 )
 
 
@@ -126,7 +139,7 @@ def _curl(facts: ProductFacts) -> str:
         '  -H "Content-Type: application/json" \\\n'
         "  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hello</h1>\"}]}'\n"
         "```\n"
-        f"The JSON reply includes the live URL, `{facts.sites}/s/<slug>/`.\n"
+        f"The JSON reply includes the live URL, `{facts.site_address}`.\n"
     )
 
 
@@ -147,7 +160,7 @@ def _for_people(facts: ProductFacts) -> str:
         )
         lines.append(f"- Free accounts hold up to {_plural(trial.limits.max_sites, 'site')}.")
     lines.append(
-        f"- Every site gets its own address, {facts.sites}/s/<slug>/, and is marked noindex, so share the link."
+        f"- Every site gets its own address, {facts.site_address}, and is marked noindex, so share the link."
     )
     lines.append("- No custom domains yet. ChatGPT isn't tested with AgenTack yet.")
     return "\n".join(lines) + "\n"
@@ -163,7 +176,7 @@ def llms_txt(facts: ProductFacts) -> str:
         "## For developers and agents\n\n"
         f"- Base URL: {facts.api}\n"
         "- Auth: `Authorization: Bearer <API key>` (keys start with `ap_`)\n"
-        f"- Sites are served at {facts.sites}/s/<slug>/\n"
+        f"- Sites are served at {facts.site_address}\n"
         + (
             f"- MCP server (Streamable HTTP): {facts.mcp_url} with the same `Authorization: Bearer` key; "
             "one tool, `create_website`\n"

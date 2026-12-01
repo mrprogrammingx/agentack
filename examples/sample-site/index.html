@@ -132,7 +132,7 @@ python3 examples/publish_folder.py examples/sample-site --update SITE_ID</pre></
   -H <span class="s">"Authorization: Bearer $KEY"</span> \
   -H <span class="s">'Content-Type: application/json'</span> \
   -d <span class="s">'{"files":[{"path":"index.html","content":"&lt;h1&gt;Hello from curl&lt;/h1&gt;"}]}'</span>
-<span class="dim"># {"id":"…","slug":"k3vq7m2xw4tpa5re","url":"…/s/k3vq7m2xw4tpa5re/","version":1}</span></pre></div>
+<span class="dim"># {"id":"…","slug":"k3vq7m2xw4tpa5re","url":"https://k3vq7m2xw4tpa5re.…/","version":1}</span></pre></div>
           <p>Want this exact sample site through curl? Let the script print the body and pipe it in:</p>
           <div class="code"><button class="copy" type="button" data-copy="python3 examples/publish_folder.py examples/sample-site --json | curl -s -X POST $API/v1/sites -H &quot;Authorization: Bearer $KEY&quot; -H 'Content-Type: application/json' -d @-">Copy</button><pre class="has-copy" tabindex="0">python3 examples/publish_folder.py examples/sample-site --json \
   | curl -s -X POST <span class="n">$API</span>/v1/sites \

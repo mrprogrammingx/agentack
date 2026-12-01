@@ -30,7 +30,16 @@ from app.api.errors import ApiError, key_expired, site_not_found, unauthorized
 from app.api.schemas import UploadFileIn, UploadIn, describe
 from app.storage import db, htmlscan, mime, paths
 from app.trial_rules import TRIAL_EXTENSIONS, TrialLimits, rules_url, size_words
-from app.storage.layout import KEPT_MARKER, MARKER_DIRNAMES, SITE_ID_RE, Layout, remove_entry, tree_size
+from app.siteurl import site_url
+from app.storage.layout import (
+    KEPT_MARKER,
+    MARKER_DIRNAMES,
+    RESERVED_LABELS,
+    SITE_ID_RE,
+    Layout,
+    remove_entry,
+    tree_size,
+)
 
 logger = logging.getLogger("agentack.api")
 
@@ -46,8 +55,11 @@ class UploadFile:
 
 
 def new_slug() -> str:
-    """16 random chars of [a-z2-7] (80 bits)."""
-    return base64.b32encode(secrets.token_bytes(10)).decode().lower()
+    """16 random chars of [a-z2-7] (80 bits), never a reserved hostname label."""
+    while True:
+        slug = base64.b32encode(secrets.token_bytes(10)).decode().lower()
+        if slug not in RESERVED_LABELS:
+            return slug
 
 
 # Upload validation, in the DESIGN.md check order after the body is read:
@@ -197,12 +209,15 @@ class SiteService:
         clock: Clock = system_clock,
         trial_limits: TrialLimits = TrialLimits(),
         contact_email: str = "",
+        sites_domain: str = "",
     ) -> None:
         self.layout = layout
         self.trial_limits = trial_limits
         # Shown where a key hits a limit only the operator can lift. Empty: not shown.
         self.contact_email = contact_email
         self.sites_base_url = sites_base_url.rstrip("/")
+        # AGENTACK_SITES_DOMAIN: sites at <slug>.<domain>; empty: at <sites base URL>/s/<slug>/.
+        self.sites_domain = sites_domain
         # Every timestamp and every expiry check reads this clock; tests swap it.
         self.clock = clock
 
@@ -212,14 +227,14 @@ class SiteService:
     def _connect(self) -> closing[sqlite3.Connection]:
         return closing(db.connect(self.layout.db_path))
 
-    def _url(self, slug: str) -> str:
-        return f"{self.sites_base_url}/s/{slug}/"
+    def site_url(self, slug: str) -> str:
+        return site_url(slug, self.sites_base_url, self.sites_domain)
 
     def _summary(self, row: sqlite3.Row) -> dict[str, Any]:
         return {
             "id": row["id"],
             "slug": row["slug"],
-            "url": self._url(row["slug"]),
+            "url": self.site_url(row["slug"]),
             "version": row["version"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -448,7 +463,7 @@ class SiteService:
         self.layout.write_slug(slug, site_id)
         if key["kind"] == db.KIND_TRIAL:
             logger.info("trial key %d published a site", key_id)
-        return {"id": site_id, "slug": slug, "url": self._url(slug), "version": 1}
+        return {"id": site_id, "slug": slug, "url": self.site_url(slug), "version": 1}
 
     def _replace_site(self, key_id: int, site_id: str, files: list[UploadFile]) -> dict[str, Any]:
         with self._connect() as conn:
@@ -499,7 +514,7 @@ class SiteService:
         for k in self.layout.list_versions(site_id):
             if k <= n:
                 self._cleanup(self.layout.version_dir(site_id, k))
-        return {"id": site_id, "slug": slug, "url": self._url(slug), "version": n + 1}
+        return {"id": site_id, "slug": slug, "url": self.site_url(slug), "version": n + 1}
 
     def delete_site(self, key_id: int, site_id: str) -> None:
         self._delete(key_id, site_id, self._require_active_key, mark_expired=False)

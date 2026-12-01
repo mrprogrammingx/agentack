@@ -48,6 +48,7 @@ def test_service_gets_both_public_base_urls_from_env_with_the_app_defaults(servi
     for name, default in [
         ("AGENTACK_API_BASE_URL", defaults.api_base_url),
         ("AGENTACK_SITES_BASE_URL", defaults.sites_base_url),
+        ("AGENTACK_SITES_DOMAIN", defaults.sites_domain),
     ]:
         assert env.get(name) == interp(name, default), (service, name, env.get(name))
 
@@ -58,6 +59,7 @@ def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_tri
         "AGENTACK_DATA_DIR",
         "AGENTACK_API_BASE_URL",
         "AGENTACK_SITES_BASE_URL",
+        "AGENTACK_SITES_DOMAIN",
         "TURNSTILE_SITE_KEY",
         "TRIAL_KEY_TTL_MINUTES",
         "AGENTACK_ABUSE_EMAIL",

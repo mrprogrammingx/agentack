@@ -10,7 +10,7 @@ from contextlib import closing
 from dataclasses import replace
 
 import pytest
-from helpers import asgi_get, create_site, error_code, parse_page
+from helpers import BROWSER_BASE_URL, SITE_MODES, asgi_get, create_site, error_code, parse_page
 from starlette.testclient import TestClient
 from test_email_login import FakeMailer
 from test_keep import ask_keep, confirm, existing_account
@@ -54,7 +54,7 @@ def full(trial_settings, **extra):
 def legal_api(request, trial_settings, clock, fake_turnstile, mailer):
     s = full(trial_settings, **(OPERATOR if request.param else {}))
     app = create_api(s, clock=clock, turnstile=fake_turnstile, mailer=mailer)
-    with TestClient(app, base_url=API, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url=BROWSER_BASE_URL, raise_server_exceptions=False) as client:
         client.operator = request.param
         yield client
 
@@ -62,7 +62,7 @@ def legal_api(request, trial_settings, clock, fake_turnstile, mailer):
 @pytest.fixture
 def operator_api(trial_settings, clock, fake_turnstile, mailer):
     app = create_api(full(trial_settings, **OPERATOR), clock=clock, turnstile=fake_turnstile, mailer=mailer)
-    with TestClient(app, base_url=API, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url=BROWSER_BASE_URL, raise_server_exceptions=False) as client:
         yield client
 
 
@@ -143,7 +143,7 @@ def test_about_says_who_runs_it_from_settings(legal_api):
 
 def test_privacy_names_every_processor_and_the_real_retention_values(trial_settings, clock, fake_turnstile, mailer):
     s = full(trial_settings, **OPERATOR, trial_key_ttl_minutes=90, purge_interval_seconds=600)
-    with TestClient(create_api(s, clock=clock, turnstile=fake_turnstile, mailer=mailer), base_url=API) as client:
+    with TestClient(create_api(s, clock=clock, turnstile=fake_turnstile, mailer=mailer), base_url=BROWSER_BASE_URL) as client:
         page = client.get("/privacy").text
     text = text_of(page)
     for processor in ("Cloudflare", "Turnstile", "Resend", "Google", "Microsoft", "Our hosting provider"):
@@ -157,8 +157,8 @@ def test_privacy_names_every_processor_and_the_real_retention_values(trial_setti
     assert "removed 90 minutes after the guest account is made unless you keep them" in text
     assert "The cleanup runs about every 10 minutes." in text
     assert "each works once, for 15 minutes" in text and "they work for 15 minutes, once" in text
-    assert "agentack_session" in text and "It lasts 30 days and is renewed" in text
-    assert "agentack_signin" in text and "It lasts 1 hour" in text
+    assert "__Host-agentack_session" in text and "It lasts 30 days and is renewed" in text
+    assert "__Host-agentack_signin" in text and "It lasts 1 hour" in text
     assert "deleted after about 1 day" in text and "For 30 days the address then says the site has expired" in text
     assert "Sessions: 30 days from their last use" in text
     # Analytics: where it runs, and where it never does.
@@ -176,7 +176,7 @@ def test_privacy_names_every_processor_and_the_real_retention_values(trial_setti
 
 
 def test_privacy_without_analytics_or_operator_names_no_analytics_provider(trial_settings, clock, fake_turnstile):
-    with TestClient(create_api(trial_settings, clock=clock, turnstile=fake_turnstile), base_url=API) as client:
+    with TestClient(create_api(trial_settings, clock=clock, turnstile=fake_turnstile), base_url=BROWSER_BASE_URL) as client:
         text = text_of(client.get("/privacy").text)
     assert "Google" not in text and "Microsoft" not in text and "Clarity" not in text
     assert "AgenTack’s pages run no analytics" in text
@@ -189,7 +189,7 @@ def test_terms_use_the_free_plan_limits_and_the_country_from_settings(trial_sett
         trial_settings, **OPERATOR, trial_max_sites=4, trial_max_files=7, trial_max_site_bytes=3 * 1024 * 1024,
         trial_max_file_bytes=256 * 1024, trial_max_updates=12, trial_key_ttl_minutes=120,
     )
-    with TestClient(create_api(s, clock=clock, turnstile=fake_turnstile), base_url=API) as client:
+    with TestClient(create_api(s, clock=clock, turnstile=fake_turnstile), base_url=BROWSER_BASE_URL) as client:
         page = client.get("/terms").text
     text = text_of(page)
     assert "up to 4 sites, 7 files and 3 MB per site (256 KB per file), and 12 site updates in all" in text
@@ -214,7 +214,7 @@ def test_terms_without_a_country_still_read_well(api):
 
 def test_settings_are_escaped(settings):
     s = replace(settings, operator_name='<b>Op</b> & "Co"', operator_country="<i>X</i>")
-    with TestClient(create_api(s), base_url=API) as client:
+    with TestClient(create_api(s), base_url=BROWSER_BASE_URL) as client:
         for path in LEGAL_PATHS:
             page = client.get(path).text
             assert "<b>Op</b>" not in page and "<i>X</i>" not in page
@@ -262,7 +262,7 @@ def test_the_footer_is_on_every_peoples_and_agent_page(operator_api, trial_setti
         assert "Example Operator" in footers[0] and 'href="mailto:hello@example.org">Contact</a>' in footers[0], path
         assert 'href="/cv-portfolio">CV to portfolio</a>' in footers[0], path
     # The session-cookie variant of /dashboard, and the email sign-in notice pages.
-    assert len(FOOTER.findall(operator_api.get("/dashboard", headers={"Cookie": "agentack_session=x"}).text)) == 1
+    assert len(FOOTER.findall(operator_api.get("/dashboard", headers={"Cookie": "__Host-agentack_session=x"}).text)) == 1
     notice = operator_api.get("/auth/verify?token=nope")
     assert notice.status_code == 400 and len(FOOTER.findall(notice.text)) == 1
     # The sites home page links to the API host.
@@ -271,18 +271,18 @@ def test_the_footer_is_on_every_peoples_and_agent_page(operator_api, trial_setti
     assert f'<a href="{API}/about">About</a>' in footer and f'<a href="{API}/terms">Terms</a>' in footer
 
 
+@SITE_MODES
 def test_users_sites_never_get_the_footer(settings, make_key):
     s = replace(settings, **OPERATOR)
     key = make_key()
-    with TestClient(create_api(s), base_url=API) as client:
+    with TestClient(create_api(s), base_url=BROWSER_BASE_URL) as client:
         site = create_site(client, key)
-    slug = site["url"].rstrip("/").rsplit("/", 1)[-1]
     with TestClient(create_sites(s), base_url=SITES) as sites:
-        page = sites.get(f"/s/{slug}/")
+        page = sites.get(site["url"])
         assert page.status_code == 200
         assert "site-footer" not in page.text and "Example Operator" not in page.text and "/privacy" not in page.text
         # The sites server's own error pages inline the stylesheet, but carry no footer either.
-        missing = sites.get(f"/s/{slug}/nope.html")
+        missing = sites.get(f"{site['url']}nope.html")
         assert missing.status_code == 404 and "<footer" not in missing.text
 
 
@@ -338,7 +338,7 @@ def test_the_agent_pages_say_using_means_agreeing_and_keep_the_key_form_as_it_wa
 @pytest.fixture
 def web(trial_settings, clock, fake_turnstile, mailer):
     app = create_api(trial_settings, clock=clock, turnstile=fake_turnstile, mailer=mailer)
-    with TestClient(app, base_url=API, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url=BROWSER_BASE_URL, raise_server_exceptions=False) as client:
         yield client
 
 

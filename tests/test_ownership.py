@@ -37,7 +37,7 @@ def test_other_keys_site_is_byte_identical_to_missing(api, sites, two_keys, meth
     assert _shape(r) == _shape(reference)
     # A's site is untouched.
     assert api.get(f"/v1/sites/{sid}", headers=auth(a)).json()["version"] == 1
-    assert sites.get(f"/s/{site['slug']}/").text == "A's page"
+    assert sites.get(site["url"]).text == "A's page"
 
 
 def test_list_only_shows_the_callers_sites(api, two_keys, make_key):

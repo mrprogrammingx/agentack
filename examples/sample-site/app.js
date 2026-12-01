@@ -9,13 +9,15 @@
   (function address() {
     var where = document.getElementById("where");
     var note = document.getElementById("where-note");
+    // Its own host (<slug>.<domain>), or under /s/<slug>/ on servers that keep path mode.
+    var own = /^[a-z2-7]{16}\./.test(location.hostname);
     var m = location.pathname.match(/\/s\/([a-z2-7]{16})\//);
-    if (m) {
-      where.textContent = "/s/" + m[1] + "/";
+    if (own || m) {
+      where.textContent = own ? location.host + "/" : "/s/" + m[1] + "/";
       note.textContent = "a random 80-bit slug; nobody can guess it";
     } else {
       where.textContent = "not on AgenTack yet";
-      note.textContent = "publish this folder to get a /s/<slug>/ address";
+      note.textContent = "publish this folder to get its own address";
     }
   })();
 

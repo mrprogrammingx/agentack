@@ -84,10 +84,10 @@ def _build_parser() -> argparse.ArgumentParser:
     delete_key.add_argument("--yes", action="store_true", help="required: confirms the deletion")
 
     info = commands.add_parser("site-info", help="show which key owns a site (by slug), for abuse reports")
-    info.add_argument("slug", metavar="SLUG", help="the part after /s/ in the site's URL")
+    info.add_argument("slug", metavar="SLUG", help="the site's slug (its address's first label, or the part after /s/)")
 
     delete = commands.add_parser("delete-site", help="delete any site by slug, at once (abuse reports)")
-    delete.add_argument("slug", metavar="SLUG", help="the part after /s/ in the site's URL")
+    delete.add_argument("slug", metavar="SLUG", help="the site's slug (its address's first label, or the part after /s/)")
     delete.add_argument("--yes", action="store_true", help="required: confirms the deletion")
     return parser
 
@@ -165,7 +165,7 @@ def _purge_service():
     from app.api.service import SiteService  # the API's delete code; imported only here
 
     settings = get_settings()
-    return SiteService(Layout(settings.data_dir), settings.sites_base_url)
+    return SiteService(Layout(settings.data_dir), settings.sites_base_url, sites_domain=settings.sites_domain)
 
 
 def _purge_once(dry_run: bool) -> int:

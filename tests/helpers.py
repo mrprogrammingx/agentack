@@ -9,9 +9,13 @@ import io
 import re
 from html.parser import HTMLParser
 from typing import Any, NamedTuple
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
+
+import pytest
 
 from app import cli
+from app.config import Settings
+from app.siteurl import site_url
 
 # Settings the app reads from the environment without the AGENTACK_ prefix.
 UNPREFIXED_SETTINGS = (
@@ -28,6 +32,19 @@ UNPREFIXED_SETTINGS = (
     "TURNSTILE_SECRET_KEY",
     "TURNSTILE_SITE_KEY",
 )
+
+# Where users' sites live in a test (app/siteurl.py). "path" (the default settings): under
+# http://localhost:8001/s/<slug>/. "subdomain": at http://<slug>.localhost:8001/, with
+# AGENTACK_SITES_DOMAIN=localhost:8001. `pytestmark = SITE_MODES` runs a module in both.
+SITES_DOMAIN = "localhost:8001"
+SITE_MODES = pytest.mark.parametrize("sites_mode", ["path", "subdomain"], indirect=True)
+
+# A browser on the tests' API, http://localhost:8000. Browsers count localhost as secure and
+# send its Secure (__Host-) cookies over plain http; httpx sends Secure cookies only over
+# https. So a client that has to carry the session cookie plays that browser on
+# https://localhost:8000, while the app's settings, and the Origin headers the tests send,
+# stay http://localhost:8000.
+BROWSER_BASE_URL = "https://localhost:8000"
 
 SECURITY_HEADERS = {
     "content-security-policy": "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox",
@@ -160,24 +177,41 @@ class AsgiResponse(NamedTuple):
     body: bytes
 
 
+def site_at(settings: Settings, slug: str, rel: str = "") -> str:
+    """The full URL of a file of a site, as the settings place it (app.siteurl.site_url):
+    http://localhost:8001/s/<slug>/<rel> in path mode, http://<slug>.localhost:8001/<rel>
+    with AGENTACK_SITES_DOMAIN=localhost:8001."""
+    return site_url(slug, settings.sites_base_url, settings.sites_domain) + rel
+
+
 def asgi_get(app, raw_path: str, *, method: str = "GET", headers: dict[str, str] | None = None) -> AsgiResponse:
     """Call an ASGI app with a hand-built scope, the way uvicorn builds it.
 
     httpx normalizes '..' and re-encodes URLs before the app sees them; this does not.
-    'path' is the percent-decoded raw path and 'raw_path' is the bytes as sent.
+    'path' is the percent-decoded raw path and 'raw_path' is the bytes as sent. raw_path may
+    be a full URL ("http://host:port/path?query"): its host becomes the Host header (unless
+    headers name one) and its scheme the scope's.
     """
+    scheme = "http"
+    headers = dict(headers or {})
+    if raw_path.startswith(("http://", "https://")):
+        parts = urlsplit(raw_path)
+        scheme = parts.scheme
+        if not any(name.lower() == "host" for name in headers):
+            headers["Host"] = parts.netloc
+        raw_path = raw_path[len(f"{parts.scheme}://{parts.netloc}") :] or "/"
     raw, _, query = raw_path.partition("?")
     scope = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.4"},
         "http_version": "1.1",
         "method": method,
-        "scheme": "http",
+        "scheme": scheme,
         "path": unquote(raw),
         "raw_path": raw.encode("latin-1"),
         "query_string": query.encode("latin-1"),
         "root_path": "",
-        "headers": [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
+        "headers": [(k.lower().encode(), v.encode("latin-1")) for k, v in headers.items()],
         "client": ("127.0.0.1", 50000),
         "server": ("127.0.0.1", 8001),
     }

@@ -242,7 +242,7 @@ main() {
   else
     fail "API / shows the base URL $API (HTTP $code; the API server may have another AGENTACK_API_BASE_URL)"
   fi
-  code=$(req GET "$SITES/s/aaaaaaaaaaaaaaaa/missing.html")
+  code=$(req GET "$SITES/missing.html")
   if [[ $code == 404 ]] && header_has "content-type: text/html"; then
     pass "a sites miss is an HTML 404"
   else

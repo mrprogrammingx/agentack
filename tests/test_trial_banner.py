@@ -8,7 +8,7 @@ import base64
 from contextlib import closing
 
 import pytest
-from helpers import asgi_get, auth, create_site, parse_page, site_payload
+from helpers import SITE_MODES, asgi_get, auth, create_site, parse_page, site_payload
 from test_trial_keys import (  # noqa: F401 (fixtures)
     clock,
     db_rows,
@@ -21,12 +21,15 @@ from test_trial_keys import (  # noqa: F401 (fixtures)
 from app.api.purge import purge_expired
 from app.sites import banner
 from app.sites.main import create_app as create_sites
+from app.sites.main import error_pages
 from app.storage import db
-from app.ui.pages import SITES_EXPIRED
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==")
 PAGE = "<!doctype html><html><head><title>t</title></head><body><h1>Hi</h1></body></html>"
 FILES = {"index.html": PAGE, "bare.html": "<p>no body tag</p>", "style.css": "h1{color:red}", "data.json": "{}", "dot.png": PNG}
+
+# Every test here runs with sites under /s/ and on their own subdomains.
+pytestmark = SITE_MODES
 
 
 @pytest.fixture
@@ -45,7 +48,7 @@ def standard_site(trial_api, make_key):
 
 
 def get(app, site, path="", **kwargs):
-    return asgi_get(app, f"/s/{site['slug']}/{path}", **kwargs)
+    return asgi_get(app, f"{site['url']}{path}", **kwargs)
 
 
 def test_trial_html_gets_meta_robots_and_the_banner_right_after_body(sites_app, trial_site):
@@ -127,12 +130,14 @@ def test_marker_follows_the_site_through_update_and_delete(trial_api, data_dir):
     assert not marker.exists()
 
 
-def test_after_the_purge_the_marker_is_gone_and_the_expired_page_shows(trial_api, sites_app, trial_site, clock, data_dir):
+def test_after_the_purge_the_marker_is_gone_and_the_expired_page_shows(
+    trial_api, sites_app, trial_site, clock, data_dir, trial_settings
+):
     clock.advance(hours=1)
     purge_expired(trial_api.app.state.service)
     assert not (data_dir / "slugs" / "trial" / trial_site["slug"]).exists()
     r = get(sites_app, trial_site)
-    assert (r.status, r.body) == (410, SITES_EXPIRED)
+    assert (r.status, r.body) == (410, error_pages(trial_settings).expired)
 
 
 def test_keep_it_only_has_to_drop_the_marker(trial_api, sites_app, trial_site, data_dir):

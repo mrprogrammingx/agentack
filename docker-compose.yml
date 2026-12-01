@@ -34,6 +34,9 @@ services:
       # and examples on the home pages.
       AGENTACK_API_BASE_URL: ${AGENTACK_API_BASE_URL:-http://localhost:8000}
       AGENTACK_SITES_BASE_URL: ${AGENTACK_SITES_BASE_URL:-http://localhost:8001}
+      # Where sites live (README "Site addresses"): set, each site at <slug>.<this domain>;
+      # empty, under AGENTACK_SITES_BASE_URL/s/<slug>/. Public; both apps need the same value.
+      AGENTACK_SITES_DOMAIN: ${AGENTACK_SITES_DOMAIN:-}
       # Free trial keys (README "Free trial keys"). Empty TURNSTILE_SECRET_KEY: trial keys off.
       # The secret and the salt are secrets: only in .env, and only the API gets them.
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
@@ -99,7 +102,7 @@ services:
     <<: *service
     pull_policy: never # Uses the image api builds; never look for agentack:local in a registry.
     command: ["uvicorn", "--factory", "app.sites.main:create_app", "--host", "0.0.0.0", "--port", "8001"]
-    # DESIGN.md: the sites server gets its data dir, the two public base URLs, and the public
+    # DESIGN.md: the sites server gets its data dir, the two public base URLs and the sites domain, and the public
     # Turnstile site key and trial TTL for the "Try it free" card on its home page (none of
     # them secrets), and nothing else: no keys, no Turnstile secret, no salt, no
     # ANTHROPIC_API_KEY, no env_file, and no DB mount.
@@ -107,6 +110,7 @@ services:
       AGENTACK_DATA_DIR: /data
       AGENTACK_API_BASE_URL: ${AGENTACK_API_BASE_URL:-http://localhost:8000}
       AGENTACK_SITES_BASE_URL: ${AGENTACK_SITES_BASE_URL:-http://localhost:8001}
+      AGENTACK_SITES_DOMAIN: ${AGENTACK_SITES_DOMAIN:-} # Routing by Host: <slug>.<domain> serves that site (README "Site addresses").
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TRIAL_KEY_TTL_MINUTES: ${TRIAL_KEY_TTL_MINUTES:-60}
       AGENTACK_ABUSE_EMAIL: ${AGENTACK_ABUSE_EMAIL:-} # "Report abuse" in the trial banner; public.

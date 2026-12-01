@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 
 from app import trial_rules
 from app.founder import PHOTO_SIZE, Founder, site_label
+from app.siteurl import SLUG_PLACEHOLDER, site_url
 from app.legal import ABOUT_PATH, LEGAL_VERSION, NO_LEGAL, PRIVACY_PATH, TERMS_PATH, Legal
 from app.trial_rules import TrialLimits
 from app.ui import CLIENT_LOGOS, NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
@@ -78,7 +79,9 @@ def _paper_plane(trail: str) -> str:
     )
 
 
-def _error_page(code: int, title: str, message: str, art: str, extra: str = "") -> bytes:
+def _error_page(code: int, title: str, message: str, art: str, extra: str = "", home: str = "/") -> bytes:
+    """home: where "Go to AgenTack home" and the header logo lead. "/" on the sites host; the
+    sites home's absolute URL on a site's own host, where "/" is that site."""
     body = (
         '<div class="oops">\n'
         f'<div class="oops-art">{art}</div>\n'
@@ -86,46 +89,73 @@ def _error_page(code: int, title: str, message: str, art: str, extra: str = "") 
         f"<h1>{title}</h1>\n"
         f'<p class="oops-lead">{message}</p>\n'
         f"{extra}"
-        '<p><a class="button" href="/">Go to AgenTack home</a></p>\n'
+        f'<p><a class="button" href="{escape(home)}">Go to AgenTack home</a></p>\n'
         "</div>"
     )
-    return render_page(title, body, "inline", noindex=True).encode("utf-8")
+    return render_page(title, body, "inline", noindex=True, home_href=home).encode("utf-8")
 
 
-# Sites server: one body for every kind of miss, byte-identical whatever the cause.
-SITES_404 = _error_page(
-    404,
-    "Page not found",
-    "We looked everywhere, but this page isn’t here: it may have moved, or its site was removed.",
-    _LOST_PAGE,
-    '<p class="muted">Following a link to a folder? Folder links need a trailing slash, '
-    "like <code>/s/your-site/docs/</code>.</p>\n",
-)
-# A purged trial site. Static like the other pages, and noindex: it says only that a demo
-# site was here, never which one.
-SITES_EXPIRED = _error_page(
-    410,
-    "This demo site has expired",
-    "It was published with a free trial key, and demo sites are removed when their key expires.",
-    _LOST_PAGE,
-    '<p class="muted">Want your own? You can publish a site in 30 seconds from the AgenTack '
-    "home page.</p>\n",
-)
-SITES_405 = _error_page(
-    405,
-    "Method not allowed",
-    "This address is read-only: it answers GET and HEAD requests, the kind a browser sends to read a page.",
-    _paper_plane("M12 164C44 164 40 122 66 120S84 112 90 104"),
-)
-SITES_500 = _error_page(
-    500,
-    "Something went wrong",
-    "Something broke on our side, not yours; please try again in a moment.",
-    _paper_plane("M10 172C40 172 60 152 58 130S30 102 32 122 64 138 90 104"),
-)
+@dataclass(frozen=True)
+class SitesErrorPages:
+    """The sites server's four error pages, built once per server. Each is one static body,
+    byte-identical whatever the cause or the host it is served on."""
+
+    not_found: bytes
+    expired: bytes
+    method_not_allowed: bytes
+    server_error: bytes
 
 
-def _terminal(api: str, sites: str) -> str:
+def sites_error_pages(home: str = "/", folder_example: str = "/s/your-site/docs/") -> SitesErrorPages:
+    """Path mode (the defaults): the pages link home as "/". With sites on their own
+    subdomains, home is the sites home's absolute URL and folder_example "/docs/"."""
+    return SitesErrorPages(
+        not_found=_error_page(
+            404,
+            "Page not found",
+            "We looked everywhere, but this page isn’t here: it may have moved, or its site was removed.",
+            _LOST_PAGE,
+            '<p class="muted">Following a link to a folder? Folder links need a trailing slash, '
+            f"like <code>{escape(folder_example)}</code>.</p>\n",
+            home,
+        ),
+        # A purged trial site. Static like the other pages, and noindex: it says only that a
+        # demo site was here, never which one.
+        expired=_error_page(
+            410,
+            "This demo site has expired",
+            "It was published with a free trial key, and demo sites are removed when their key expires.",
+            _LOST_PAGE,
+            '<p class="muted">Want your own? You can publish a site in 30 seconds from the AgenTack '
+            "home page.</p>\n",
+            home,
+        ),
+        method_not_allowed=_error_page(
+            405,
+            "Method not allowed",
+            "This address is read-only: it answers GET and HEAD requests, the kind a browser sends to read a page.",
+            _paper_plane("M12 164C44 164 40 122 66 120S84 112 90 104"),
+            home=home,
+        ),
+        server_error=_error_page(
+            500,
+            "Something went wrong",
+            "Something broke on our side, not yours; please try again in a moment.",
+            _paper_plane("M10 172C40 172 60 152 58 130S30 102 32 122 64 138 90 104"),
+            home=home,
+        ),
+    )
+
+
+# Path mode's pages (AGENTACK_SITES_DOMAIN empty), also what the tests compare against.
+_PATH_MODE_PAGES = sites_error_pages()
+SITES_404 = _PATH_MODE_PAGES.not_found
+SITES_EXPIRED = _PATH_MODE_PAGES.expired
+SITES_405 = _PATH_MODE_PAGES.method_not_allowed
+SITES_500 = _PATH_MODE_PAGES.server_error
+
+
+def _terminal(api: str, address: str) -> str:
     """The publish command in a terminal card. ui.css types it out line by line (CSS only),
     then shows the result; without motion it is all there at once."""
     lines = (
@@ -133,7 +163,7 @@ def _terminal(api: str, sites: str) -> str:
         '<span class="t-line">  -H "Authorization: Bearer $AGENTACK_API_KEY" \\</span>',
         '<span class="t-line">  -H "Content-Type: application/json" \\</span>',
         "<span class=\"t-line\">  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"&lt;h1&gt;Hello&lt;/h1&gt;\"}]}'</span>",
-        f'<span class="t-out"><span class="t-ok">✓ published</span> {sites}/s/&lt;slug&gt;/</span>',
+        f'<span class="t-out"><span class="t-ok">✓ published</span> {address}</span>',
         '<span class="t-cmd t-wait"><span class="caret"></span></span>',
     )
     return (
@@ -162,7 +192,7 @@ def _hero(eyebrow: str, headline: str, sentence: str, actions: str, aside: str) 
 
 _STEPS = (
     (ICON_PUBLISH, "Publish", "Your agent sends the site’s files as JSON, with its API key."),
-    (ICON_SERVE, "Serve", "The site is live at once, at its own address under <code>/s/</code>."),
+    (ICON_SERVE, "Serve", "The site is live at once, at its own web address."),
     (ICON_UPDATE, "Update", "Send new files any time. They replace the whole site, and its version goes up by one."),
 )
 
@@ -336,12 +366,13 @@ def sites_landing(
     trial_info: TrialInfo | None = None,
     analytics: Analytics = NO_ANALYTICS,
     legal: Legal = NO_LEGAL,
+    sites_domain: str = "",
 ) -> bytes:
     """The sites server's home page. Built once at app creation. Its only script is
     /home.js, and only when trial keys are on (a Turnstile site key is set). Its footer
     links to the About, Terms and Privacy pages on the API host (absolute links)."""
     api = escape(api_base_url.rstrip("/"))
-    sites = escape(sites_base_url.rstrip("/"))
+    address = escape(site_url(SLUG_PLACEHOLDER, sites_base_url, sites_domain))
     actions = (
         f'<a class="button" href="{api}{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">Open the dashboard</a>\n'
         f'<a class="button ghost" href="{api}{DOCS_PATH}" data-track="read_api_click">Read the API</a>'
@@ -353,9 +384,9 @@ def sites_landing(
             "Web hosting for AI agents",
             "Static websites, published by AI agents.",
             "AgenTack lets AI agents publish static websites through a small HTTP API. Every site "
-            f"lives at its own address on this server: <code>{sites}/s/&lt;slug&gt;/</code>.",
+            f"lives at its own address: <code>{address}</code>.",
             actions,
-            _terminal(api, sites),
+            _terminal(api, address),
         )
         + _steps()
         + '<div class="duo">\n'
@@ -444,10 +475,12 @@ def api_landing(
     analytics: Analytics = NO_ANALYTICS,
     mcp_url: str = "",
     legal: Legal = NO_LEGAL,
+    sites_domain: str = "",
 ) -> bytes:
     """The API server's home page. Built once at app creation; no JavaScript, no inline styles."""
     api = escape(api_base_url.rstrip("/"))
     sites = escape(sites_base_url.rstrip("/"))
+    address = escape(site_url(SLUG_PLACEHOLDER, sites_base_url, sites_domain))
     rows = [
         ("POST", "/v1/sites", "Publish a new site. Answers 201 Created."),
         ("GET", "/v1/sites", "List your sites."),
@@ -484,12 +517,12 @@ def api_landing(
             "Static site hosting API",
             "AgenTack API reference",
             "The AgenTack API publishes a static website from one JSON request: send your files over "
-            "HTTP and get a live link back. Sites are served from "
-            f'<a href="{sites}/">{sites}</a>. '
+            "HTTP and get a live link back. Each site is served at its own address, "
+            f"<code>{address}</code>. "
             f'<span class="hint">Last updated <time datetime="{DOCS_UPDATED}">{_long_date(DOCS_UPDATED)}</time>.</span>',
             f'<a class="button" href="{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">Open the dashboard</a>\n'
             '<a class="button ghost" href="#reference" data-track="read_api_click">Read the API</a>',
-            _terminal(api, sites),
+            _terminal(api, address),
         )
         + _steps()
         + '<section id="reference" class="section" aria-labelledby="auth-title">\n'
@@ -951,6 +984,8 @@ class ProductFacts:
     legal: Legal = NO_LEGAL
     # "Meet the founder" on /about and the Organization's founder (AGENTACK_FOUNDER_*).
     founder: Founder | None = None
+    # AGENTACK_SITES_DOMAIN: where sites live (app/siteurl.py). Empty: <sites>/s/<slug>/.
+    sites_domain: str = ""
 
     @property
     def api(self) -> str:
@@ -959,6 +994,14 @@ class ProductFacts:
     @property
     def sites(self) -> str:
         return self.sites_base_url.rstrip("/")
+
+    def site_url(self, slug: str) -> str:
+        return site_url(slug, self.sites_base_url, self.sites_domain)
+
+    @property
+    def site_address(self) -> str:
+        """Every site's address, with "<slug>" in it (plain text: escape it for HTML)."""
+        return self.site_url(SLUG_PLACEHOLDER)
 
 
 def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
@@ -1291,12 +1334,12 @@ def _start_popover(facts: ProductFacts, logos: dict[str, str]) -> str:
     )
 
 
-def _demo(sites: str) -> str:
+def _demo(demo_url: str) -> str:
     """A chat that asks for a site and gets its live link: HTML and CSS only (ui.css plays
     it, 7 s a round, a different request each round in DEMO_ORDER). Hidden from screen
     readers; the caption says it in words. With reduced motion it is the first request's
     finished last frame, still."""
-    host = escape(sites.split("://", 1)[-1])
+    shown = escape(demo_url.split("://", 1)[-1])
 
     def swap(parts: list[str], tag: str = "span") -> str:
         # All variants share one grid cell; ui.css shows one at a time (the first one alone
@@ -1314,7 +1357,7 @@ def _demo(sites: str) -> str:
         '<div class="demo-bubble">\n'
         '<p class="demo-reply">Publishing with AgenTack…</p>\n'
         '<p class="demo-tool"><img src="/agentack-favicon.svg" alt="" width="14" height="14">create_website</p>\n'
-        f'<p class="demo-link"><span class="demo-ok">✓</span> <span class="demo-url">{host}/s/{DEMO_SLUG}/</span></p>\n'
+        f'<p class="demo-link"><span class="demo-ok">✓</span> <span class="demo-url">{shown}</span></p>\n'
         "</div>\n"
         "</div>\n"
         '<div class="demo-preview">\n'
@@ -1377,7 +1420,7 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
         + more
         + _start_popover(facts, logos)
         + "</div>\n"
-        + _demo(facts.sites)
+        + _demo(facts.site_url(DEMO_SLUG))
         + "</section>\n"
     )
 
@@ -1414,7 +1457,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     """The product home page on the API host: the one canonical home for search. No
     JavaScript of its own and no inline styles (the API pages' CSP). The first screen shows
     only what works today; the builder that needs no agent is "Coming soon" above the FAQ."""
-    api, sites = escape(facts.api), escape(facts.sites)
+    api, address = escape(facts.api), escape(facts.site_address)
     docs = DOCS_PATH
     # For developers only: the people start in the hero, so no "Try it free" here.
     actions = (
@@ -1438,12 +1481,12 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         "and no clicks.</p>\n"
         f'<p class="hero-actions">{actions}</p>\n'
         "</div>\n"
-        + _terminal(api, sites)
+        + _terminal(api, address)
         + "\n</section>\n"
         '<section class="section" aria-labelledby="one-request-title">\n'
         '<h2 id="one-request-title">Publish a website via API in one request</h2>\n'
         "<p>Send <code>POST /v1/sites</code> with a list of files and your API key. The reply carries the "
-        f"site's address, <code>{sites}/s/&lt;slug&gt;/</code>, and it is live at once. Send "
+        f"site's address, <code>{address}</code>, and it is live at once. Send "
         "<code>PUT</code> to replace the site and <code>DELETE</code> to remove it. "
         f'The <a href="{docs}">API reference</a> has every endpoint and limit.</p>\n'
         "</section>\n"
@@ -1619,9 +1662,9 @@ class DataFacts:
 
     link_minutes: int = 15
     link_records_hours: int = 24
-    browser_cookie: str = "agentack_signin"
+    browser_cookie: str = "__Host-agentack_signin"
     browser_cookie_minutes: int = 60
-    session_cookie: str = "agentack_session"
+    session_cookie: str = "__Host-agentack_session"
     session_days: int = 30
     expired_notice_days: int = 30
     purge_minutes: int = 5
@@ -1816,7 +1859,7 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
         "AgenTack; signing out ends it.",
         f"<strong>The sign-in cookie</strong> <code>{escape(data.browser_cookie)}</code>: set when you ask for a "
         "sign-in link, so the link works only in the browser that asked for it. It lasts "
-        f"{duration_words(data.browser_cookie_minutes)[0]} and is sent only to the sign-in pages.",
+        f"{duration_words(data.browser_cookie_minutes)[0]} and is used only by the sign-in pages.",
         "<strong>Your sites</strong>: the files you or your agent upload, each site’s address (a short random "
         "name), when it was published and updated, and how many times.",
         "<strong>Guest and API keys</strong>: random codes stored only as hashes, with their kind, expiry and "

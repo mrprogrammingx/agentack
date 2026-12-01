@@ -15,7 +15,7 @@ from dataclasses import replace
 from datetime import datetime
 
 import pytest
-from helpers import asgi_get, auth, create_site, error_code, run_cli, site_payload
+from helpers import BROWSER_BASE_URL, SITE_MODES, asgi_get, auth, create_site, error_code, run_cli, site_payload
 from starlette.testclient import TestClient
 from test_email_login import FakeMailer
 from test_trial_keys import (  # noqa: F401 (fixtures)
@@ -66,7 +66,7 @@ def keep(api, trial, email=ME, **_ignored):
         db.commit(conn)
     for slug in slugs:
         service.layout.write_trial(slug, KEPT_MARKER)
-    return _Kept({"key": key, "sites": [f"{service.sites_base_url}/s/{slug}/" for slug in slugs]})
+    return _Kept({"key": key, "sites": [service.site_url(slug) for slug in slugs]})
 
 
 def key_row(data_dir, key):
@@ -92,7 +92,7 @@ def trial_api(trial_settings, clock, fake_turnstile, mailer):
     """Free keys and email sign-in on, with a mailer that only records. One browser: it keeps
     cookies between requests."""
     app = create_api(trial_settings, clock=clock, turnstile=fake_turnstile, mailer=mailer)
-    with TestClient(app, base_url=API, raise_server_exceptions=False) as client:
+    with TestClient(app, base_url=BROWSER_BASE_URL, raise_server_exceptions=False) as client:
         yield client
 
 
@@ -140,7 +140,7 @@ def test_keeping_moves_the_sites_into_a_new_account_and_signs_in(trial_api, mail
 
     done = confirm(trial_api, mailer)
     assert (done.status_code, done.headers["location"]) == (303, "/dashboard")
-    assert done.headers["set-cookie"].startswith("agentack_session=")
+    assert done.headers["set-cookie"].startswith("__Host-agentack_session=")
     (account,) = keys_with(data_dir, ME)
     assert (account["kind"], account["expires_at"], account["revoked_at"]) == ("kept", None, None)
     assert account["kept_at"] is not None and account["email_verified_at"] is not None
@@ -178,11 +178,12 @@ def test_keeping_into_a_full_account_lifts_the_rules(trial_api, mailer, data_dir
     keep_by_email(trial_api, mailer, trial)
     assert {r["key_kind"] for r in db_rows(data_dir, "SELECT key_kind FROM sites")} == {"standard"}
     assert not (data_dir / "slugs" / "trial" / site["slug"]).exists()
-    r = asgi_get(sites_app, f"/s/{site['slug']}/")
+    r = asgi_get(sites_app, site["url"])
     assert r.headers["content-security-policy"] == SECURITY_HEADERS["Content-Security-Policy"]
     assert trial_api.post("/v1/sites", headers=auth(existing), json=site_payload(**{"index.html": "<script>1</script>"})).status_code == 201
 
 
+@SITE_MODES
 def test_kept_sites_lose_the_banner_but_keep_every_restriction(trial_api, mailer, sites_app, clock):
     trial = trial_key(trial_api)
     site = create_site(trial_api, trial, **{"index.html": PAGE})
@@ -190,7 +191,7 @@ def test_kept_sites_lose_the_banner_but_keep_every_restriction(trial_api, mailer
     clock.advance(days=2)  # long past the trial's hour (the session lasts 30 days), and the purger has run
     purge_expired(trial_api.app.state.service)
 
-    r = asgi_get(sites_app, f"/s/{site['slug']}/")
+    r = asgi_get(sites_app, site["url"])
     assert r.status == 200
     assert r.body == PAGE.encode()  # no banner, no injection
     assert r.headers["content-security-policy"] == TRIAL_CSP
@@ -335,7 +336,7 @@ def test_keep_links_share_the_hourly_limits_with_sign_in(trial_api, mailer):
 
 def test_keeping_needs_email_sign_in_and_the_setting(trial_settings, clock, fake_turnstile, mailer):
     off = replace(trial_settings, keep_enabled=False)
-    with TestClient(create_api(off, clock=clock, turnstile=fake_turnstile, mailer=mailer), base_url=API) as client:
+    with TestClient(create_api(off, clock=clock, turnstile=fake_turnstile, mailer=mailer), base_url=BROWSER_BASE_URL) as client:
         r = ask_keep(client, trial_key(client))
         assert (r.status_code, error_code(r)) == (503, "keep_disabled")
         assert 'id="keep-sites"' not in client.get("/dashboard").text
@@ -362,6 +363,7 @@ def test_email_never_reaches_the_logs(trial_api, mailer, caplog):
 # Operator CLI
 
 
+@SITE_MODES
 def test_upgrade_key_lifts_the_restrictions(trial_api, sites_app, data_dir):
     trial = trial_key(trial_api)
     site = create_site(trial_api, trial, **{"index.html": PAGE})
@@ -369,7 +371,7 @@ def test_upgrade_key_lifts_the_restrictions(trial_api, sites_app, data_dir):
     kept_id = key_row(data_dir, kept)["id"]
     code, out, _ = run_cli("upgrade-key", str(kept_id))
     assert code == 0 and "now a standard key" in out
-    r = asgi_get(sites_app, f"/s/{site['slug']}/")
+    r = asgi_get(sites_app, site["url"])
     assert r.headers["content-security-policy"] == SECURITY_HEADERS["Content-Security-Policy"]
     assert r.headers["x-robots-tag"] == "noindex"  # the standard-site default, not the trial one
     assert trial_api.post("/v1/sites", headers=auth(kept), json=site_payload(**{"index.html": "<script>1</script>"})).status_code == 201
@@ -445,9 +447,10 @@ def test_old_databases_are_widened_for_kept(settings, data_dir):
 # UI
 
 
+@SITE_MODES
 def test_banner_links_to_keep(trial_api, sites_app):
     site = create_site(trial_api, trial_key(trial_api), **{"index.html": PAGE})
-    page = asgi_get(sites_app, f"/s/{site['slug']}/").body.decode()
+    page = asgi_get(sites_app, site["url"]).body.decode()
     # The people's dashboard, whose sign-in card says where Keep my sites is.
     assert f'href="{API}/dashboard#keep-help" target="_top">Keep this site →' in page
 

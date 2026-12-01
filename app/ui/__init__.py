@@ -50,7 +50,7 @@ class Analytics:
 
 NO_ANALYTICS = Analytics()
 
-# CSP sources the analytics pages add. Users' sites (/s/...) never get any of these.
+# CSP sources the analytics pages add. Users' sites never get any of these.
 GA_SCRIPT_SRC = ("https://www.googletagmanager.com",)
 GA_CONNECT_SRC = (
     "https://www.googletagmanager.com",

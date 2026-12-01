@@ -30,10 +30,10 @@ async def require_key(request: Request) -> int:
 
 
 async def _session_key(request: Request) -> int:
-    from app.api.email_login import SESSION_COOKIE, same_origin  # email_login imports this module's router chain
+    from app.api.email_login import same_origin, session_cookie  # email_login imports this module's router chain
 
     login = getattr(request.app.state, "email_login", None)
-    session = request.cookies.get(SESSION_COOKIE)
+    session, old_name = session_cookie(request)
     if login is None or not session:
         raise unauthorized("missing API key")
     if request.method not in ("GET", "HEAD") and not same_origin(request, login.origin):
@@ -42,6 +42,7 @@ async def _session_key(request: Request) -> int:
     if found is None:
         raise unauthorized("missing API key")
     key_id, renewed = found
-    # GET /v1/account sends a fresh 30-day cookie when the session was just renewed.
-    request.state.session = session if renewed else None
+    # GET /v1/account sends a fresh 30-day cookie when the session was just renewed, and
+    # the cookie under its new name when it came under the old one.
+    request.state.session = session if renewed or old_name else None
     return key_id

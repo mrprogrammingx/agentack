@@ -124,6 +124,7 @@ def _endpoints(facts: ProductFacts) -> str:
         ("GET", "/v1/sites/{id}", "one site: status, URL, version and files"),
         ("PUT", "/v1/sites/{id}", "replace the whole site; the version goes up by one"),
         ("DELETE", "/v1/sites/{id}", "delete the site (204 No Content)"),
+        ("GET", "/v1/names/{name}", "whether you can give a new site this name, with a suggestion if not"),
         ("GET", "/v1/account", "your key's kind, limits and usage, and how to get past the limits"),
     ]
     if facts.trial is not None:
@@ -139,7 +140,9 @@ def _curl(facts: ProductFacts) -> str:
         '  -H "Content-Type: application/json" \\\n'
         "  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"<h1>Hello</h1>\"}]}'\n"
         "```\n"
-        f"The JSON reply includes the live URL, `{facts.site_address}`.\n"
+        f"The JSON reply includes the live URL, `{facts.site_address}`. Add `\"name\": \"my-portfolio\"` "
+        "to choose the site's name (3-30 lowercase letters, digits and hyphens); without one, it is named "
+        "after the page's `<title>`.\n"
     )
 
 
@@ -215,6 +218,15 @@ def llms_full_txt(facts: ProductFacts) -> str:
         + "\n## Upload format\n\n"
         '`{"files": [{"path": "index.html", "content": "...", "encoding": "utf8"}]}`; binary files use '
         '`"encoding": "base64"`. Errors look like `{"error": {"code": "...", "message": "..."}}`.\n\n'
+        "## Site names\n\n"
+        'An optional `"name"` in the `POST /v1/sites` body names the site (the first part of its address): '
+        "3 to 30 characters of lowercase letters, digits and hyphens, starting with a letter, ending with a "
+        "letter or digit, no two hyphens in a row. Without one, the name comes from the page's `<title>` "
+        "(or first `<h1>`), with `-2` to `-9` added if it's taken, or is a random one like `calm-river-4821`; "
+        "free trial keys always get a random one. Reserved, offensive, impersonating and phishing-style "
+        "names, and the names of sites deleted in the last 90 days, answer `409 name_unavailable`; a bad "
+        "format answers `400 name_invalid`; a name from a free trial key, `403 name_not_allowed`. "
+        "`GET /v1/names/{name}` checks one first.\n\n"
         "## Limits\n\n" + limits + "\n"
         "Allowed extensions: " + ", ".join(facts.extensions) + "\n\n"
         "## FAQ\n\n" + faq

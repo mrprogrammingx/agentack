@@ -132,17 +132,25 @@ def test_page_has_live_regions_and_real_buttons(page):
 def test_page_inputs_are_the_key_the_box_and_a_labelled_folder_picker(page):
     tags = parse_page(page).tags
     inputs = [attrs for tag, attrs in tags if tag == "input"]
-    assert [i.get("type") for i in inputs] == ["password", "checkbox", "file"]
+    assert [i.get("type") for i in inputs] == ["password", "checkbox", "file", "text"]
     assert inputs[2] == {"id": "publish-folder", "type": "file", "webkitdirectory": None, "multiple": None}
     assert ("label", {"for": "publish-folder"}) in tags
     assert ("button", {"type": "button", "id": "publish-button", "disabled": None}) in tags
+    # The site name field (README "Site names"): hidden until /v1/account says the key may choose.
+    assert inputs[3] == {
+        "id": "publish-name", "type": "text", "placeholder": "us-developer-site", "maxlength": "30",
+        "autocomplete": "off", "autocapitalize": "none", "spellcheck": "false",
+        "aria-describedby": "publish-address publish-name-check",
+    }
+    assert ("label", {"for": "publish-name"}) in tags
+    assert ("div", {"id": "publish-name-row", "class": "name-row", "hidden": None}) in tags
 
 
 def test_page_presents_a_sign_in_card_a_publish_card_and_an_empty_state(page):
     tags = parse_page(page).tags
     assert ("div", {"class": "card signin-card"}) in tags
     assert ("form", {"id": "signin-form", "data-clarity-mask": "True", "novalidate": None}) in tags
-    assert ("div", {"id": "publish", "class": "publish-card"}) in tags
+    assert ("div", {"id": "publish", "class": "publish-card", "data-address": "http://localhost:8001/s/<slug>/"}) in tags
     assert ("p", {"id": "empty", "class": "empty", "hidden": None}) in tags
     assert all(attrs.get("aria-hidden") == "true" for tag, attrs in tags if tag == "svg")
     # The picker is a plain folder chooser: nothing may promise drag and drop.

@@ -183,8 +183,13 @@ const PAGE = [
   ["sign-out", "button"],
   ["plan", "p", {}, { hidden: true }],
   ["expiry", "p", {}, { hidden: true }],
+  ["publish", "div", { "data-address": "http://<slug>.localhost:8001/" }],
   ["publish-folder", "input", { type: "file" }],
   ["publish-summary", "div"],
+  ["publish-name-row", "div", {}, { hidden: true }],
+  ["publish-name", "input", { type: "text" }],
+  ["publish-address", "p"],
+  ["publish-name-check", "p"],
   ["publish-button", "button", {}, { disabled: true }],
   ["publish-result", "p"],
   ["empty", "p", {}, { hidden: true }],
@@ -261,7 +266,16 @@ export function makeFetch() {
   // With nothing queued it answers 404, and the plan line stays hidden.
   const accountCalls = [];
   const accountReplies = [];
+  // GET /v1/names/{name} (the site name check) likewise has its own queue; with nothing
+  // queued it answers 404.
+  const namesCalls = [];
+  const namesReplies = [];
   function fetch(url, options) {
+    if (url.startsWith("/v1/names/")) {
+      namesCalls.push({ url, options });
+      const answer = namesReplies.shift() || { status: 404, body: { error: { code: "not_found", message: "x" } } };
+      return Promise.resolve({ status: answer.status, json: async () => answer.body });
+    }
     if (url === "/v1/account") {
       accountCalls.push({ url, options });
       const answer = accountReplies.shift() || { status: 404, body: { error: { code: "not_found", message: "x" } } };
@@ -279,7 +293,7 @@ export function makeFetch() {
       },
     });
   }
-  return { fetch, calls, replies, accountCalls, accountReplies };
+  return { fetch, calls, replies, accountCalls, accountReplies, namesCalls, namesReplies };
 }
 
 export function fakeFile(relativePath, bytes, name) {

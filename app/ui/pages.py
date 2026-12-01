@@ -461,6 +461,31 @@ def _mcp_docs_section(mcp_url: str) -> str:
     )
 
 
+def _names_docs_section(address: str) -> str:
+    """Site names on /agents/docs (README "Site names"). address is escaped, with <slug>."""
+    return (
+        '<section id="names" class="section" aria-labelledby="names-title">\n'
+        '<h2 id="names-title">Site names</h2>\n'
+        f"<p>A site’s name is the first part of its address: <code>{address}</code>. To choose it, add "
+        '<code>"name"</code> to the <code>POST /v1/sites</code> body, for example '
+        '<code>{"name": "my-portfolio", "files": […]}</code>. A name is 3 to 30 characters: lowercase '
+        "letters, digits and hyphens. It starts with a letter, ends with a letter or a digit, and has no two "
+        "hyphens in a row.</p>\n"
+        "<p>Without a name, the site is named after the page’s <code>&lt;title&gt;</code> (or its first "
+        "<code>&lt;h1&gt;</code>), with <code>-2</code> to <code>-9</code> added if that name is taken, or "
+        "else gets a random one such as <code>calm-river-4821</code>. Free trial keys always get a random "
+        "one.</p>\n"
+        "<p>Some names can’t be used: the names of services, offensive words, and words often used to "
+        "imitate other companies or trick people (such as <code>login</code> or <code>bank</code>). When "
+        "a site is deleted, its name stays unavailable to every other key for 90 days. Every such case "
+        "answers <code>409 name_unavailable</code>; a name in the wrong format answers <code>400 "
+        "name_invalid</code>, and a name from a free trial key <code>403 name_not_allowed</code>. "
+        "<code>GET /v1/names/{name}</code> checks a name first and suggests another if it’s taken (at most "
+        "30 checks a minute per key).</p>\n"
+        "</section>\n"
+    )
+
+
 def api_landing(
     api_base_url: str,
     sites_base_url: str,
@@ -487,6 +512,7 @@ def api_landing(
         ("GET", "/v1/sites/{id}", "One site: status, URL, version and files."),
         ("PUT", "/v1/sites/{id}", "Replace the whole site; the version goes up by one."),
         ("DELETE", "/v1/sites/{id}", "Delete the site. Answers 204 No Content."),
+        ("GET", "/v1/names/{name}", "Whether you can give a new site this name, with a suggestion if not."),
         ("GET", "/v1/account", "Your key's kind, limits and usage, and how to get past the limits."),
         ("GET", "/v1/healthz", "Health check: answers while the server is up. No key needed."),
     ]
@@ -552,6 +578,7 @@ def api_landing(
         '<code>{"files": [{"path": "index.html", "content": "…", "encoding": "utf8"}]}</code>; '
         'errors always look like <code>{"error": {"code": "…", "message": "…"}}</code>.</p>\n'
         "</section>\n"
+        + _names_docs_section(address)
         + _mcp_docs_section(mcp_url)
         + '<section class="section" aria-labelledby="limits-title">\n'
         '<h2 id="limits-title">Limits for full keys</h2>\n'
@@ -803,6 +830,7 @@ def dashboard_page(
     email_login: bool = False,
     contact_email: str = "",
     legal: Legal = NO_LEGAL,
+    sites_domain: str = "",
 ) -> bytes:
     """The dashboard shell. All behaviour is in /dashboard.js; nothing inline. agents=True is
     the agent dashboard (/agents/login and /agents/dashboard): API key sign-in only. Otherwise
@@ -855,7 +883,9 @@ def dashboard_page(
             if keep_enabled
             else ""
         )
-        + '<div id="publish" class="publish-card">\n'
+        # data-address: every site's address with "<slug>" in it; the script shows the
+        # address for the name being typed (README "Site names").
+        + f'<div id="publish" class="publish-card" data-address="{escape(site_url(SLUG_PLACEHOLDER, sites_base_url, sites_domain))}">\n'
         f'<span class="tile-icon">{ICON_FOLDER}</span>\n'
         "<h3>Publish a folder</h3>\n"
         '<p class="hint">Pick a folder on your computer and it becomes a new site. It needs an '
@@ -864,6 +894,15 @@ def dashboard_page(
         '<label for="publish-folder">Choose a folder</label>\n'
         '<input id="publish-folder" type="file" webkitdirectory multiple>\n'
         '<div id="publish-summary"></div>\n'
+        # Shown once /v1/account says this key may choose a name (never for a guest key).
+        '<div id="publish-name-row" class="name-row" hidden>\n'
+        '<label for="publish-name">Site name</label>\n'
+        '<input id="publish-name" type="text" placeholder="us-developer-site" maxlength="30" '
+        'autocomplete="off" autocapitalize="none" spellcheck="false" '
+        'aria-describedby="publish-address publish-name-check">\n'
+        '<p id="publish-address" data-clarity-mask="True" class="hint"></p>\n'
+        '<p id="publish-name-check" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>\n'
+        "</div>\n"
         '<button type="button" id="publish-button" disabled>Publish</button>\n'
         '<p id="publish-result" data-clarity-mask="True" class="status"></p>\n'
         "</div>\n"
@@ -2373,7 +2412,8 @@ def mcp_page(facts: ProductFacts) -> bytes:
         '<h2 id="tool-title">The tool: create_website</h2>\n'
         "<p>It takes the site’s files and publishes them with the same limits and errors as "
         f'<code>POST /v1/sites</code> (see the <a href="{DOCS_PATH}#reference">API reference</a>). The reply '
-        "carries the site’s live URL.</p>\n"
+        "carries the site’s live URL. The site is named after the page’s <code>&lt;title&gt;</code>, or "
+        f'gets a random name (see <a href="{DOCS_PATH}#names">site names</a>).</p>\n'
         "</section>\n"
         '<section class="section" aria-labelledby="clients-title">\n'
         '<h2 id="clients-title">Add it to your client</h2>\n'

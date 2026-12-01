@@ -9,12 +9,14 @@
   (function address() {
     var where = document.getElementById("where");
     var note = document.getElementById("where-note");
-    // Its own host (<slug>.<domain>), or under /s/<slug>/ on servers that keep path mode.
-    var own = /^[a-z2-7]{16}\./.test(location.hostname);
-    var m = location.pathname.match(/\/s\/([a-z2-7]{16})\//);
+    // Its own host (<name>.<domain>), or under /s/<name>/ on servers that keep path mode.
+    // A site name: 3-30 of a-z, 0-9 and "-" (or an old 16-character slug).
+    var label = "([a-z][a-z0-9-]{1,28}[a-z0-9]|[a-z2-7]{16})";
+    var own = new RegExp("^" + label + "\\.([^.]+\\.[^.]+|localhost)$").test(location.hostname);
+    var m = location.pathname.match(new RegExp("/s/" + label + "/"));
     if (own || m) {
       where.textContent = own ? location.host + "/" : "/s/" + m[1] + "/";
-      note.textContent = "a random 80-bit slug; nobody can guess it";
+      note.textContent = "the first part is this site's name";
     } else {
       where.textContent = "not on AgenTack yet";
       note.textContent = "publish this folder to get its own address";

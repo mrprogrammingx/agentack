@@ -134,6 +134,7 @@ function boot(options = {}) {
     }
   }
   const intervals = new Map();
+  const timeouts = new Map();
   let nextTimer = 1;
   const context = {
     document: env.document,
@@ -146,6 +147,15 @@ function boot(options = {}) {
     },
     clearInterval(id) {
       intervals.delete(id);
+    },
+    // One-shot timers (the site name check's pause) wait until page.runTimers().
+    setTimeout(fn, ms) {
+      const id = nextTimer++;
+      timeouts.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout(id) {
+      timeouts.delete(id);
     },
     navigator,
     localStorage: watched(env.localStorage),
@@ -197,6 +207,14 @@ function boot(options = {}) {
   vm.runInNewContext(SCRIPT, context);
   const page = { ...env, calls: net.calls, clipboard, navigator, address, historyCalls, opened };
   page.account = { calls: net.accountCalls, replies: net.accountReplies };
+  page.names = { calls: net.namesCalls, replies: net.namesReplies };
+  page.timeouts = timeouts;
+  page.runTimers = () => {
+    for (const [id, { fn }] of [...timeouts.entries()]) {
+      timeouts.delete(id);
+      fn();
+    }
+  };
   page.intervals = intervals;
   // Move the clock on by `seconds` and fire every running interval once, as a browser would
   // (a background tab may fire them late, so once is enough for the countdown).
@@ -1374,9 +1392,136 @@ async function rememberWithRefusingStorage(what, options) {
   );
 }
 
+const STANDARD_PLAN = { status: 200, body: { kind: "standard", sites: { used: 0, limit: 10 }, updates: { used: 0, limit: null } } };
+const TRIAL_PLAN = {
+  status: 200,
+  body: { kind: "trial", expires_in: 3000, sites: { used: 0, limit: 3 }, updates: { used: 0, limit: 10 } },
+};
+
+async function siteNames() {
+  const page = boot();
+  const { $ } = page;
+  const field = $("publish-name");
+  const line = () => $("publish-name-check").textContent;
+  const type = async (value) => {
+    field.value = value;
+    await field.fire("input");
+    await settle();
+  };
+  const runChecks = async () => {
+    page.runTimers();
+    await settle();
+  };
+  check("names: the field is hidden before sign-in", $("publish-name-row").hidden === true);
+  page.account.replies.push(STANDARD_PLAN);
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(KEY);
+  check("names: a full key sees the Site name field", $("publish-name-row").hidden === false);
+  check("names: an empty field says the name comes from the title", $("publish-address").textContent.includes("title"));
+
+  await pick($("publish-folder"), [
+    textFile("site/index.html", "<!doctype html><title>  Ünïcode Café — Amir’s Notes &amp; Things </title><h1>x</h1>"),
+  ]);
+  await settle();
+  check("names: picking a folder fills the field from its <title>", field.value === "unicode-cafe-amirs-notes", field.value);
+  check(
+    "names: the full address shows at once",
+    $("publish-address").textContent === "Address: http://unicode-cafe-amirs-notes.localhost:8001/",
+    $("publish-address").textContent,
+  );
+  check("names: nothing is checked before the pause", page.names.calls.length === 0 && page.timeouts.size === 1);
+  page.names.replies.push({ status: 200, body: { name: "unicode-cafe-amirs-notes", available: true } });
+  await runChecks();
+  check(
+    "names: after the pause one GET /v1/names/{name} with the key",
+    page.names.calls.length === 1 &&
+      page.names.calls[0].url === "/v1/names/unicode-cafe-amirs-notes" &&
+      carriesKey(page.names.calls[0], KEY),
+  );
+  check("names: an available name says so", line() === "Available.", line());
+
+  await type("Taken");
+  await type("Taken-One ");
+  check("names: typing restarts the pause (one timer, no request yet)", page.timeouts.size === 1 && page.names.calls.length === 1);
+  page.names.replies.push({ status: 200, body: { name: "taken-one", available: false, suggestion: "taken-one-2" } });
+  await runChecks();
+  check("names: the typed name is checked trimmed and lowercased", page.names.calls[1].url === "/v1/names/taken-one");
+  check("names: a taken name offers the suggestion", line() === "Not available. Try taken-one-2", line());
+  const use = $("publish-name-check").querySelector("button.suggestion");
+  page.names.replies.push({ status: 200, body: { name: "taken-one-2", available: true } });
+  if (use) await use.fire("click");
+  await runChecks();
+  check("names: the suggestion button fills the field and checks it", field.value === "taken-one-2" && line() === "Available.", { value: field.value, line: line() });
+
+  await type("my site");
+  check("names: a name that breaks the rules shows them, with nothing sent", line().startsWith("A site name is 3 to 30") && page.timeouts.size === 0);
+  await type("caf\u00e9-site");
+  check("names: non-ASCII is refused like on the server", line().startsWith("A site name is 3 to 30"));
+
+  // A late answer for an older name never overwrites the line.
+  await type("first-name");
+  page.names.replies.push({ status: 200, body: { name: "first-name", available: true } });
+  page.runTimers();
+  field.value = "second-name";
+  await field.fire("input");
+  await settle();
+  check("names: a stale answer is dropped", line() === "", line());
+
+  await type("my-chosen-name");
+  await pick($("publish-folder"), [textFile("other/index.html", "<title>Another Title</title>")]);
+  await settle();
+  check("names: a typed name stays when another folder is picked", field.value === "my-chosen-name");
+
+  const published = { id: "55555555-5555-4555-8555-555555555555", slug: "my-chosen-name", url: "http://my-chosen-name.localhost:8001/", version: 1 };
+  page.reply({ status: 201, body: published }, { status: 200, body: { sites: [] } });
+  page.account.replies.push(STANDARD_PLAN);
+  await $("publish-button").fire("click");
+  await settle();
+  const post = page.calls.find((call) => call.url === "/v1/sites" && call.options.method === "POST");
+  check("names: Publish sends the chosen name", post && bodyOf(post).name === "my-chosen-name" && bodyOf(post).files.length === 1, post && bodyOf(post));
+  check("names: after publishing the field is empty again", field.value === "" && line() === "");
+
+  page.timeouts.clear();
+  await pick($("publish-folder"), [textFile("plain/index.html", "<p>no title here</p>")]);
+  await settle();
+  check("names: a page with no title leaves the field empty", field.value === "");
+  page.reply({ status: 409, body: { error: { code: "name_unavailable", message: "That site name is not available." } } });
+  await $("publish-button").fire("click");
+  await settle();
+  const second = page.calls.filter((call) => call.url === "/v1/sites" && call.options.method === "POST")[1];
+  check("names: an empty field sends no name", second && !("name" in bodyOf(second)), second && bodyOf(second));
+  check("names: a refused name is shown and Publish stays enabled", $("error").textContent === "That site name is not available." && !$("publish-button").disabled);
+  check("names: [b] the key is nowhere on the page", keyLeaks(page, KEY, { sessionStorageAllowed: true }).length === 0);
+
+  await $("sign-out").fire("click");
+  await settle();
+  check("names: signing out hides and empties the field", $("publish-name-row").hidden === true && field.value === "");
+}
+
+async function guestsCantChooseNames() {
+  const page = boot();
+  const { $ } = page;
+  page.account.replies.push(TRIAL_PLAN);
+  page.reply({ status: 200, body: { sites: [] } });
+  await page.signIn(TRIAL_KEY);
+  check("names: a guest key doesn't see the field", $("publish-name-row").hidden === true);
+  await pick($("publish-folder"), [textFile("site/index.html", "<title>Guest Page</title>")]);
+  await settle();
+  page.runTimers();
+  await settle();
+  check("names: a guest's folder fills nothing and checks nothing", $("publish-name").value === "" && page.names.calls.length === 0);
+  page.reply({ status: 201, body: { id: "66666666-6666-4666-8666-666666666666", slug: "calm-river-4821", url: "http://calm-river-4821.localhost:8001/", version: 1 } }, { status: 200, body: { sites: [] } });
+  await $("publish-button").fire("click");
+  await settle();
+  const post = page.calls.find((call) => call.url === "/v1/sites" && call.options.method === "POST");
+  check("names: a guest's publish sends no name", post && !("name" in bodyOf(post)));
+}
+
 const SCENARIOS = [
   ["sign in, list, copy, delete", signInListCopyDelete],
   ["publish and update from folders", publishAndUpdateFromFolders],
+  ["site names", siteNames],
+  ["site names: guests", guestsCantChooseNames],
   ["unverified sign-in: network failure", () => unverifiedSignIn("a network failure", "network", UNREACHABLE)],
   [
     "unverified sign-in: HTTP 500",

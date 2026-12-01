@@ -567,20 +567,22 @@ from one IP lock that IP out for 15 minutes; a restart of the api signs everyone
 
 ### Abuse reports
 
-If someone reports a trial site (phishing, malware, spam), take the slug from the URL
-(the first label of `https://<slug>.<zone>/`, or the part after `/s/` in an old link) and,
+If someone reports a trial site (phishing, malware, spam), take the site's name from the URL
+(the first label of `https://<name>.<zone>/`, or the part after `/s/` in an old link) and,
 VPS:
 
 ```sh
 cd /opt/agentack
-docker compose exec api agentack site-info SLUG
-docker compose exec api agentack delete-site SLUG --yes
+docker compose exec api agentack site-info NAME
+docker compose exec api agentack delete-site NAME --yes
 docker compose exec api agentack revoke-key KEY_ID
 ```
 
 `site-info` shows the owning key's id and kind; `delete-site` removes the site and its
 files at once (the URL becomes a plain 404) and prints the `revoke-key` line to stop that
-key. If trial keys are being abused at scale, stop them all:
+key. The deleted site's name stays unavailable to every other key for 90 days, so
+nobody can reuse the reported address; `agentack release-name NAME` frees a name early
+(only when you mean to hand it to someone else). If trial keys are being abused at scale, stop them all:
 
 ```sh
 docker compose exec api agentack trial-disable --yes

@@ -152,10 +152,20 @@ def test_a_bad_setting_stops_the_server(monkeypatch, value):
         ("k3vq7m2xw4tpa5re.example.com:8443", "k3vq7m2xw4tpa5re"),
         ("a.k3vq7m2xw4tpa5re.example.com", None),  # two labels
         ("k3vq7m2xw4tpa5re.a.example.com", None),
-        ("nope.example.com", None),  # not a slug
-        ("k3vq7m2xw4tpa5r.example.com", None),  # 15 characters
-        ("k3vq7m2xw4tpa5re1.example.com", None),  # not base32
+        ("my-site.example.com", "my-site"),  # a chosen name
+        ("My-Site.Example.COM", "my-site"),
+        ("nope.example.com", "nope"),  # any valid name: the pointer file decides if it's a site
+        ("ab.example.com", None),  # 2 characters
+        ("a" * 31 + ".example.com", None),  # 31 characters, not an old slug
+        ("1abc.example.com", None),  # starts with a digit
+        ("abc-.example.com", None),
+        ("-abc.example.com", None),
+        ("ab--cd.example.com", None),
+        ("xn--bcher-kva.example.com", None),  # punycode
+        ("my_site.example.com", None),
         ("www.example.com", None),
+        ("trial.example.com", None),  # a directory inside data/slugs/
+        ("expired.example.com", None),
         ("sites.example.com", None),
         ("example.com", None),
         ("k3vq7m2xw4tpa5reexample.com", None),  # no dot
@@ -183,8 +193,7 @@ def test_reserved_names_are_never_slugs(monkeypatch):
 
     assert {"www", "api", "mcp", "sites"} <= RESERVED_LABELS
     for name in RESERVED_LABELS:
-        # Even if SLUG_RE ever allowed one, the host is still no site's.
-        monkeypatch.setattr("app.siteurl.SLUG_RE", re.compile(r"[a-z]+"))
+        # Every reserved label has the name shape, and the host is still no site's.
         assert slug_for_host(f"{name}.{DOMAIN}", DOMAIN) is None
     # And new_slug() draws again rather than hand one out.
     draws = iter([b"\x00" * 10, b"\x01" * 10])
@@ -222,9 +231,12 @@ def test_host_case_and_ports(sites_app, site, host):
     [
         "a.{slug}.example.com",
         "{slug}.a.example.com",
-        "nope.example.com",
+        "no.example.com",  # too short to be a name
+        "my--site.example.com",
         "www.example.com",
         "mcp.example.com",
+        "trial.example.com",
+        "expired.example.com",
         "api.example.com",
         UNKNOWN + ".example.com",
         "example.com",
@@ -381,7 +393,7 @@ def test_moved_needs_a_valid_slug_but_not_an_existing_one(sites_app, pages):
     r = asgi_get(sites_app, f"{SITES}/s/{UNKNOWN}/x.html")
     assert (r.status, r.headers["location"]) == (301, at(UNKNOWN, "x.html"))
     assert (asgi_get(sites_app, r.headers["location"]).status) == 404
-    for bad in ("/s/NOT-A-SLUG/", "/s/", "/s//x/", f"/s/{UNKNOWN}x/", f"/s/{UNKNOWN}%2f", f"/s%2f{UNKNOWN}/"):
+    for bad in ("/s/NOT-A-SLUG/", "/s/", "/s//x/", f"/s/{UNKNOWN}_x/", "/s/trial/", "/s/my--site/", f"/s/{UNKNOWN}%2f", f"/s%2f{UNKNOWN}/"):
         r = asgi_get(sites_app, SITES + bad)
         assert (r.status, r.body) == (404, pages.not_found), bad
 

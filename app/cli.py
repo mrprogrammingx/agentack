@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from app.applog import show_app_logs
 from app.config import get_settings
 from app.storage import db
+from app.names import is_site_label
 from app.storage.layout import Layout
 
 logger = logging.getLogger("agentack.purge")
@@ -83,13 +84,22 @@ def _build_parser() -> argparse.ArgumentParser:
     delete_key.add_argument("key_id", type=_parse_key_id, metavar="KEY_ID", help="id shown by list-keys")
     delete_key.add_argument("--yes", action="store_true", help="required: confirms the deletion")
 
-    info = commands.add_parser("site-info", help="show which key owns a site (by slug), for abuse reports")
-    info.add_argument("slug", metavar="SLUG", help="the site's slug (its address's first label, or the part after /s/)")
+    info = commands.add_parser("site-info", help="show which key owns a site (by name), for abuse reports")
+    info.add_argument("slug", metavar="NAME", help=_NAME_HELP)
 
-    delete = commands.add_parser("delete-site", help="delete any site by slug, at once (abuse reports)")
-    delete.add_argument("slug", metavar="SLUG", help="the site's slug (its address's first label, or the part after /s/)")
+    delete = commands.add_parser("delete-site", help="delete any site by name, at once (abuse reports)")
+    delete.add_argument("slug", metavar="NAME", help=_NAME_HELP)
     delete.add_argument("--yes", action="store_true", help="required: confirms the deletion")
+
+    release = commands.add_parser(
+        "release-name", help="let anyone take the name of a deleted site now, not after 90 days"
+    )
+    release.add_argument("name", metavar="NAME", help="the deleted site's name")
     return parser
+
+
+# A site's name: an old 16-character slug or a chosen name (app/names.py).
+_NAME_HELP = "the site's name (its address's first label, or the part after /s/)"
 
 
 def _create_key(conn, name: str) -> int:
@@ -250,11 +260,12 @@ def _trial_disable(yes: bool) -> int:
 
 
 def _site_info(conn, slug: str) -> int:
-    row = db.get_site_by_slug(conn, slug)
+    slug = slug.strip().lower()
+    row = db.get_site_by_slug(conn, slug) if is_site_label(slug) else None
     if row is None:
-        print(f"error: no live site with slug {slug!r}", file=sys.stderr)
+        print(f"error: no live site named {slug!r}", file=sys.stderr)
         return 1
-    print(f"Site {row['id']} (slug {row['slug']}), created {row['created_at']}")
+    print(f"Site {row['id']} (name {row['slug']}), created {row['created_at']}")
     print(f"Owned by key {row['key_id']} ({row['key_name']}), kind {row['current_kind']}")
     return 0
 
@@ -263,12 +274,28 @@ def _delete_site(slug: str, yes: bool) -> int:
     if not yes:
         print(f"This deletes site {slug!r} and its files at once. Run again with --yes.", file=sys.stderr)
         return 2
-    row = _purge_service().operator_delete_site(slug)
+    slug = slug.strip().lower()
+    row = _purge_service().operator_delete_site(slug) if is_site_label(slug) else None
     if row is None:
-        print(f"error: no live site with slug {slug!r}", file=sys.stderr)
+        print(f"error: no live site named {slug!r}", file=sys.stderr)
         return 1
-    print(f"Deleted site {row['id']} (slug {row['slug']}) of key {row['key_id']}.")
+    print(f"Deleted site {row['id']} (name {row['slug']}) of key {row['key_id']}.")
     print(f"To stop that key too: agentack revoke-key {row['key_id']}")
+    return 0
+
+
+def _release_name(conn, raw: str) -> int:
+    name = raw.strip().lower()
+    if not is_site_label(name):
+        print(f"error: {name!r} can't name a site", file=sys.stderr)
+        return 1
+    if db.name_taken(conn, name):
+        print(f"error: a live site is named {name!r}; delete it first (agentack delete-site)", file=sys.stderr)
+        return 1
+    if _purge_service().release_name_early(name):
+        print(f"Released {name!r}: any key can take it now.")
+    else:
+        print(f"{name!r} was not held; any key can already take it.")
     return 0
 
 
@@ -297,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
             return _site_info(conn, args.slug)
         if args.command == "delete-site":
             return _delete_site(args.slug, args.yes)
+        if args.command == "release-name":
+            return _release_name(conn, args.name)
         if args.command == "purge-expired":
             show_app_logs()
             if args.loop:

@@ -7,6 +7,10 @@ body size (413) → JSON parse (400) → schema (422) → per-file → whole-upl
 
 from __future__ import annotations
 
+import math
+import time
+from collections import deque
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -16,9 +20,12 @@ from starlette.requests import ClientDisconnect
 
 from app.api.auth import require_key
 from app.api.errors import ApiError
-from app.api.service import SiteService, parse_upload
+from app.api.service import SiteService, parse_create, parse_upload
 
 MAX_BODY_BYTES = 5 * 1024 * 1024
+# GET /v1/names/{name}: the dashboard checks as the user types (debounced), so a person stays
+# far below this; it only stops a key from scanning which names exist.
+NAME_CHECKS_PER_MINUTE = 30
 
 router = APIRouter(prefix="/v1")
 KeyId = Annotated[int, Depends(require_key)]
@@ -26,6 +33,28 @@ KeyId = Annotated[int, Depends(require_key)]
 
 def _service(request: Request) -> SiteService:
     return request.app.state.service
+
+
+class PerKeyLimit:
+    """At most `limit` calls per key in any `window` seconds, counted in this process's
+    memory (a restart forgets them, which only ever allows more)."""
+
+    def __init__(self, limit: int, window: float = 60.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self.limit = limit
+        self.window = window
+        self.clock = clock
+        self._calls: dict[int, deque[float]] = {}
+
+    def hit(self, key_id: int) -> float | None:
+        """Count one call. None if it is allowed, else the seconds until one is."""
+        now = self.clock()
+        calls = self._calls.setdefault(key_id, deque())
+        while calls and calls[0] <= now - self.window:
+            calls.popleft()
+        if len(calls) >= self.limit:
+            return calls[0] + self.window - now
+        calls.append(now)
+        return None
 
 
 async def read_json_body(request: Request, limit: int = MAX_BODY_BYTES) -> bytes:
@@ -69,9 +98,23 @@ async def account(request: Request, key_id: KeyId) -> JSONResponse:
 @router.post("/sites")
 async def create_site(request: Request, key_id: KeyId) -> JSONResponse:
     raw = await read_json_body(request)
-    files = await run_in_threadpool(parse_upload, raw)
-    result = await run_in_threadpool(_service(request).create_site, key_id, files)
+    files, name = await run_in_threadpool(parse_create, raw)
+    result = await run_in_threadpool(_service(request).create_site, key_id, files, name)
     return JSONResponse(result, status_code=201)
+
+
+@router.get("/names/{name}")
+async def check_name(request: Request, name: str, key_id: KeyId) -> JSONResponse:
+    """Whether this key could create a site with the name now, with a suggestion if not."""
+    wait = request.app.state.name_checks.hit(key_id)
+    if wait is not None:
+        raise ApiError(
+            429,
+            "rate_limited",
+            f"Too many name checks; at most {NAME_CHECKS_PER_MINUTE} a minute. Try again shortly.",
+            headers={"Retry-After": str(max(1, math.ceil(wait)))},
+        )
+    return JSONResponse(await run_in_threadpool(_service(request).check_name, key_id, name))
 
 
 @router.get("/sites")

@@ -179,6 +179,16 @@ main {
   margin: 0;
 }
 
+/* The guides take a row of their own above the other links. */
+.footer-guides {
+  flex-basis: 100%;
+}
+
+.footer-label {
+  padding: 0.2rem 0;
+  font-weight: 600;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;

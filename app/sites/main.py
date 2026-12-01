@@ -38,7 +38,8 @@ from app.legal import Legal
 from app.sites import banner
 from app.siteurl import host_name, site_url, slug_for_host
 from app.storage import mime, paths
-from app.storage.layout import KEPT_MARKER, SLUG_RE, Layout
+from app.names import is_site_label
+from app.storage.layout import KEPT_MARKER, Layout
 from app.ui import (
     ANALYTICS_JS_BYTES,
     ANALYTICS_SCRIPT,
@@ -316,7 +317,7 @@ class SitesApp:
             return self.not_found()
 
         slug, slash, rel = path[len("/s/") :].partition("/")
-        if not SLUG_RE.fullmatch(slug):
+        if not is_site_label(slug):
             return self.not_found()
         if self.sites_domain:
             return self.moved(scope, slug)

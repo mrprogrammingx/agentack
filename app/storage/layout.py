@@ -1,6 +1,6 @@
 """On-disk layout under the data dir, and the pointer-file format.
 
-    data/slugs/{slug}              the site id
+    data/slugs/{name}              the site id (name: an old slug or a chosen name, app/names.py)
     data/slugs/expired/{slug}      empty marker: a trial site that was purged
     data/slugs/trial/{slug}        a restricted site: "2026-11-27T13:00:00Z" (trial, with its key's
                                    expiry) or "kept" (kept key: restrictions, no banner, no expiry)
@@ -21,15 +21,15 @@ import stat
 import tempfile
 from pathlib import Path
 
-SLUG_RE = re.compile(r"[a-z2-7]{16}")
-# Hostnames a site may never have when sites live at <slug>.<domain> (app/siteurl.py).
-# No slug can be one (they are 16 characters), but slug generation and the sites server
-# both check, so a later change to SLUG_RE can't hand a site the name of a service.
-RESERVED_LABELS = frozenset({"www", "api", "mcp", "sites", "admin", "app", "mail", "static", "status"})
+# Every name below is checked with is_site_label (an old 16-character slug or a chosen
+# name, never a reserved label) before it is joined to a path. RESERVED_LABELS lives in
+# app/names.py and holds MARKER_DIRNAMES, so no site can be named like a marker directory.
+from app.names import RESERVED_LABELS, is_site_label
+
 SITE_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 VERSION_RE = re.compile(r"v[1-9][0-9]*")
 # Inside slugs/, so the sites server (which mounts only slugs/ and sites/, read-only) can
-# tell an expired demo site from any other miss. The name can't be a slug (16 chars).
+# tell an expired demo site from any other miss. Reserved, so it can't name a site.
 EXPIRED_DIRNAME = "expired"
 # Live trial sites: the sites server adds the demo banner and noindex while this exists.
 # A later "Keep it" (trial key turned standard) only has to remove the marker.
@@ -72,15 +72,15 @@ class Layout:
         return self.site_dir(site_id) / "current"
 
     def slug_file(self, slug: str) -> Path:
-        if not SLUG_RE.fullmatch(slug):
-            raise ValueError(f"invalid slug: {slug!r}")
+        if not is_site_label(slug):
+            raise ValueError(f"invalid site name: {slug!r}")
         return self.slugs_dir / slug
 
     # Pointer readers. Anything unexpected reads as None.
 
     def read_slug(self, slug: str) -> str | None:
         """The site id in slugs/{slug}, or None if missing or not a UUIDv4."""
-        if not SLUG_RE.fullmatch(slug):
+        if not is_site_label(slug):
             return None
         return _read_pointer(self.slugs_dir / slug, SITE_ID_RE)
 
@@ -106,36 +106,36 @@ class Layout:
 
     def mark_expired(self, slug: str) -> None:
         """Leave a marker so the sites server answers "this demo site has expired"."""
-        if not SLUG_RE.fullmatch(slug):
-            raise ValueError(f"invalid slug: {slug!r}")
+        if not is_site_label(slug):
+            raise ValueError(f"invalid site name: {slug!r}")
         self.expired_dir.mkdir(exist_ok=True)
         _atomic_write(self.expired_dir / slug, "")
 
     def unmark_expired(self, slug: str) -> None:
-        if SLUG_RE.fullmatch(slug):
+        if is_site_label(slug):
             (self.expired_dir / slug).unlink(missing_ok=True)
 
     def write_trial(self, slug: str, expires_at: str) -> None:
         """expires_at for a trial site, or KEPT_MARKER for a kept one."""
-        if not SLUG_RE.fullmatch(slug) or not _MARKER_RE.fullmatch(expires_at):
+        if not is_site_label(slug) or not _MARKER_RE.fullmatch(expires_at):
             raise ValueError("invalid trial marker")
         self.trial_dir.mkdir(exist_ok=True)
         _atomic_write(self.trial_dir / slug, expires_at)
 
     def remove_trial(self, slug: str) -> None:
-        if SLUG_RE.fullmatch(slug):
+        if is_site_label(slug):
             (self.trial_dir / slug).unlink(missing_ok=True)
 
     def read_trial(self, slug: str) -> str | None:
         """A restricted site's marker: its trial expiry, or KEPT_MARKER; None for every other
         site. One failed open for a standard site."""
-        if not SLUG_RE.fullmatch(slug):
+        if not is_site_label(slug):
             return None
         return _read_pointer(self.trial_dir / slug, _MARKER_RE)
 
     def is_expired(self, slug: str) -> bool:
         """True for a purged trial site: a marker that is a regular file, and no live slug."""
-        if not SLUG_RE.fullmatch(slug):
+        if not is_site_label(slug):
             return False
         try:
             st = os.lstat(self.expired_dir / slug)

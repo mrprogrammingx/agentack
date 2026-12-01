@@ -1111,6 +1111,24 @@ td {
   box-shadow: none;
 }
 
+/* The dashboard's Site name field (README "Site names"). */
+.name-row {
+  max-width: 32rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.name-row .hint,
+.name-row .status {
+  margin: 0 0 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.name-row .suggestion {
+  min-height: 0;
+  margin-left: 0.25rem;
+  padding: 0.2rem 0.7rem;
+}
+
 .site-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));

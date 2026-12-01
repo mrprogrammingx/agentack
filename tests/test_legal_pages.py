@@ -21,7 +21,7 @@ from app.api.pages import PAGE_HEADERS, PUBLIC_PAGE_CACHE
 from app.legal import LEGAL_VERSION, Legal, accepted
 from app.sites.main import create_app as create_sites
 from app.storage import db
-from app.ui.pages import site_footer
+from app.ui.pages import FOOTER_GUIDES, GUIDE_PATHS, site_footer
 
 API = "http://localhost:8000"
 SITES = "http://localhost:8001"
@@ -244,6 +244,12 @@ def test_the_footer_links_and_names_the_operator():
     absolute = site_footer(Legal(), base=API + "/")
     assert f'<a href="{API}/about">About</a>' in absolute and f'<a href="{API}/privacy">Privacy</a>' in absolute
     assert f'<a href="{API}/personal-website">Personal website with AI</a>' in absolute
+
+
+def test_the_footer_lists_every_guide_in_order():
+    # A new guide added to GUIDE_PATHS must get a footer link too (and the other way round).
+    assert tuple(path for path, _ in FOOTER_GUIDES) == GUIDE_PATHS
+    assert all(label.strip() for _, label in FOOTER_GUIDES)
 
 
 def test_the_footer_is_on_every_peoples_and_agent_page(operator_api, trial_settings, clock):

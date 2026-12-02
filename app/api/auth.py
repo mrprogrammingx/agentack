@@ -4,7 +4,12 @@ before the request body is read.
 A Bearer header always wins. Without one, the session cookie (app/api/email_login.py)
 stands in for the email's key. The cookie is SameSite=Lax (other sites' background
 requests never carry it), and for anything but GET and HEAD the request must also come
-from this origin, so another site can never act with it. A missing or dead session is the same 401 as a missing key."""
+from this origin, so another site can never act with it. A missing or dead session is the same 401 as a missing key.
+
+A build token (ap_bt_..., README "Build tokens") is accepted only by require_site_access,
+which guards GET /v1/account and the /v1/sites routes. require_key never accepts one
+(its format can't match KEY_RE), so no other route does: not /auth/*, not
+POST /v1/build-tokens, not GET /v1/names/{name}."""
 
 from __future__ import annotations
 
@@ -12,7 +17,7 @@ from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
 from app.api.errors import unauthorized
-from app.storage.db import KEY_RE
+from app.storage.db import BUILD_TOKEN_RE, KEY_RE
 
 
 async def require_key(request: Request) -> int:
@@ -27,6 +32,17 @@ async def require_key(request: Request) -> int:
     if scheme.lower() != "bearer" or not KEY_RE.fullmatch(token):
         raise unauthorized("invalid API key")
     return await run_in_threadpool(request.app.state.service.authenticate, token)
+
+
+async def require_site_access(request: Request) -> int:
+    """require_key, or a live build token acting as its account's key."""
+    header = request.headers.get("authorization")
+    if header is not None:
+        scheme, _, token = header.partition(" ")
+        token = token.strip(" ")
+        if scheme.lower() == "bearer" and BUILD_TOKEN_RE.fullmatch(token):
+            return await run_in_threadpool(request.app.state.service.authenticate_build_token, token)
+    return await require_key(request)
 
 
 async def _session_key(request: Request) -> int:

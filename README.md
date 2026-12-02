@@ -283,6 +283,8 @@ support can tell them apart.
 | `AGENTACK_MCP_URL` | API | empty | The hosted [agentack-mcp](https://github.com/mrprogrammingx/agentack-mcp) endpoint, e.g. `https://mcp.example.com/mcp`. Shown on the home page, `/agents/docs` and `llms.txt`. Empty: not shown. See "MCP server". |
 | `AGENTACK_INTERNAL_SECRET` | API | empty | Bearer secret for the internal key endpoint agentack-mcp calls, at least 32 characters (`openssl rand -hex 32`). Empty: the internal app does not start. **Secret.** See "Internal key endpoint". |
 | `AGENTACK_INTERNAL_PORT` | API | 8002 | Port of the internal app inside the api container. Never published, never in the tunnel. |
+| `AGENTACK_BUILD_URL` | API | empty | The [agentack-agents](#build-with-ai) build service's public address, e.g. `https://build.example.com` (an http(s) address with an optional path; nothing else is accepted). Set: the `/build` page exists, the header, home page and dashboard link to it, `/build`'s CSP may connect to that origin (no other page's may), and `/privacy` describes the builder. Empty: none of that. See "Build with AI". |
+| `AGENTACK_BUILD_PROVIDERS` | API | empty | Plain text naming the AI model providers the build service sends requests to, for `/privacy`, e.g. `Google (Gemini) and OpenRouter`. At most 200 characters. Empty: "its AI model providers". Read only while `AGENTACK_BUILD_URL` is set. |
 
 Compose passes the secret and the salt to the API only; the sites server gets the public
 site key and the TTL. Set them in `.env` (or the server's `.env`, see
@@ -496,7 +498,9 @@ Every API route is under `/v1` and needs `Authorization: Bearer <key>`, except
 | `DELETE /v1/sites/{id}` | 204 | Delete the site; its URL 404s at once. |
 | `PATCH /v1/sites/{id}` | 200 | Rename the site: `{"name": "new-name"}` (see [Renaming](#renaming)). The old name redirects for 90 days. |
 | `GET /v1/names/{name}` | 200 | Whether your key can give a new site this name now: `{"name","available"}`, plus a `"suggestion"` when not. At most 30 a minute per key. |
-| `GET /v1/account` | 200 | Your key's kind, limits and usage, and how to get past the limits; the dashboard shows the same in one line. |
+| `GET /v1/account` | 200 | Your key's kind, limits and usage, and how to get past the limits; the dashboard shows the same in one line. Also `"account_id"`: an opaque, stable id for the account (see [Build with AI](#build-with-ai)). |
+| `POST /v1/build-tokens` | 201 | A [build token](#build-tokens) for this account: `{"token","expires_at","expires_in"}`. Key or email session only, from this origin only; at most 20 an hour per account. |
+| `DELETE /v1/build-tokens` | 200 | Stop every live build token of this account now: `{"revoked": n}`. Same rules as above. |
 | `POST /v1/trial-keys` | 201 | A [free trial key](#free-trial-keys), no key needed: takes a Turnstile token. |
 | `POST /v1/trial-keys/keep` | 410 | Gone: keeping sites now confirms an email (see "Keep my sites"). |
 | `GET /v1/healthz` | 200 | Liveness, no key. The sites server has `GET /healthz`. |
@@ -578,6 +582,7 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 | `http://localhost:8000/` | Product home (the one canonical home for search): what AgenTack is, the curl example, and a FAQ. |
 | `http://localhost:8000/login` | For people, in the light AgenTack look of the home page: try it as a guest (with free keys on), or sign in with a key (folded away). "Continue with email" shows as coming soon. The same page as `/dashboard`; the address follows the state. |
 | `http://localhost:8000/dashboard` | The dashboard for people: list, open, copy the URL of, and delete your sites, publish a new site from a folder, or update one from a folder. Signed out, it shows the sign-in and the address becomes `/login`. |
+| `http://localhost:8000/build` | Only with `AGENTACK_BUILD_URL`: Build with AI, the chat that builds and publishes a site (see [Build with AI](#build-with-ai)). Signed out, the sign-in card first. A 404 without the setting, like `/build.js`. |
 | `http://localhost:8000/agents/docs` | For agents and developers: the API reference (base URL, auth header, endpoints and limits, with a last-updated date). `/docs` redirects here (301). |
 | `http://localhost:8000/agents/login` | For agents and developers: sign in with an API key. The same page as `/agents/dashboard`; the address follows the state (`/agents/login` signed out, `/agents/dashboard` signed in) without a reload. |
 | `http://localhost:8000/agents/dashboard` | For agents and developers: the same dashboard as `/dashboard`, signed in with an API key. Both share the sign-in kept in the tab. |
@@ -589,7 +594,7 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 Pages for people stay at the top (`/`, `/dashboard`); pages for agents and developers live
 under `/agents/`. The API server serves these HTML routes: `/`, `/login`, `/dashboard`, `/agents/docs`,
 `/agents/login`, `/agents/dashboard`, `/ui.css`, `/dashboard.js`,
-and `/admin` when it's turned on, plus `/robots.txt`, `/sitemap.xml`, `/llms.txt`,
+`/build` and `/build.js` with a build URL, and `/admin` when it's turned on, plus `/robots.txt`, `/sitemap.xml`, `/llms.txt`,
 `/llms-full.txt` and `/og-image.png`, and `/docs` as a 301 to `/agents/docs`. Everything else
 on it, `/v1` included, stays JSON as before.
 
@@ -800,6 +805,75 @@ container's command) runs on `AGENTACK_INTERNAL_PORT` (8002) next to the public 
 That port is never published and never in the tunnel: only containers on `agentack_net`
 reach it, as `http://api:8002`. Every call also needs the bearer secret, compared in
 constant time; without `AGENTACK_INTERNAL_SECRET` the internal app does not start.
+
+## Build with AI
+
+People type "a website for my bakery" on `/build` and get a published site. The building
+happens in **agentack-agents**, a separate service (its own repository and container) that
+uses only this public `/v1` API, with the person's own account. AgenTack's side is three
+things: a stable account id, short-lived build tokens, and the chat page. All of it is off
+until `AGENTACK_BUILD_URL` is set.
+
+**Account id.** `GET /v1/account` returns `"account_id"` (`acct_` and 22 random
+characters). The build service keys its chats and limits by it. It is random, stored on
+the key row (`keys.account_id`), and never derived from the key, the key's number or the
+email. A key without an email has its own; an email account keeps one id through
+agentack-mcp's key rotations and every sign-in, and a guest who keeps their sites keeps
+their guest id. Databases from before get ids on the next start (keys that share an email
+share one).
+
+### Build tokens
+
+`POST /v1/build-tokens` gives the signed-in account a token for the build service:
+
+- **Who may ask:** a signed-in browser (the email session cookie) or a Bearer API key,
+  never a build token. Browser requests must come from this origin, with the same check as
+  every cookie write; a Bearer key sent by a program carries no browser headers and
+  passes, but any browser sign of another site (`Sec-Fetch-Site`, `Origin`) is refused
+  with `403 forbidden`. Guest (trial) keys may ask too, but **the build service keeps guest
+  builds off for now** (it answers `guest_builds_off`), and the page says so.
+- **What it is:** `ap_bt_` and 43 random characters, valid for **60 minutes**. It is stored
+  only as a SHA-256 hash, never logged, and can never pass for an API key.
+- **What it opens:** as a Bearer, `GET /v1/account` and the site routes (`POST/GET /v1/sites`,
+  `GET/PUT/PATCH/DELETE /v1/sites/{id}`), acting as the account with the account's limits.
+  Nothing else accepts it: not `/auth/*`, not `/v1/names/{name}`, not the key or token
+  endpoints, not `/admin`.
+- **Limits:** at most **20 tokens per account per hour** (`429 rate_limited` with
+  `Retry-After`).
+- **Revoking:** `DELETE /v1/build-tokens` stops every live token of the account at once.
+  A token acts for the account, not a key: it follows the account through a key rotation,
+  and stops at once when the account's key is revoked or deleted (deleting the key deletes
+  its tokens too). The purger deletes expired tokens.
+
+### The chat page
+
+`/build` (on the API host, in the light AgenTack look) has one text box, a Send button and
+the live steps: Planning, Building, Checking, Reviewing, Fixing (round n), then the site's
+link, or the refusal or error in plain words. Follow-ups in the same chat ("make it blue")
+update the same site, and "call it sweet-lisbon" renames it. Below the box, "Your builds"
+lists the account's earlier chats with their sites. Signed out, it shows a sign-in card
+first; it works with the email session or the API key the dashboard keeps for the tab.
+
+`/build.js` (same origin, no inline script) gets a build token, and a new one whenever the
+one it has would end within 15 minutes, so a build never starts on a token about to run
+out; a 401 from the service gets one fresh token and one retry. It sends
+`POST /v1/build {"message", "chat_id"}` to the build service with `fetch()` and the token as
+a Bearer header (not `EventSource`, which can't send one), with no cookies and no referrer,
+and reads its Server-Sent Events stream (`chat`, the stages, then `published`, `renamed`,
+`refused` or `failed`). Builds take 3 to 6 minutes, and the page says so: the chat id goes
+in the address (`/build?chat=...`), so people can leave and come back, and the page then
+fetches the chat (`GET /v1/chats/{id}`) and checks a running build every 10 seconds. It
+explains the account's limits from `GET /v1/account` and the service's error codes
+(`rate_limited`, `busy`, `guest_builds_off`, `build_running`, `agentack_unavailable`, and
+failures such as `quota_exhausted` or AgenTack's `site_limit_reached`) in friendly words.
+Only `/build`'s CSP adds the build service's origin to `connect-src`; it has no analytics.
+The build service's API, as the page uses it, is in
+[docs/DESIGN.md](docs/DESIGN.md#build-with-ai).
+
+While `AGENTACK_BUILD_URL` is set, `/privacy` says what the builder sends where (the
+request and the generated files go to the build service, which sends them to the providers
+named by `AGENTACK_BUILD_PROVIDERS`, whose free tiers may use them to improve their models)
+and tells people never to type personal or secret information into it.
 
 ## Try the sample site
 

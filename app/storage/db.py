@@ -18,6 +18,12 @@ KEY_PREFIX = "ap_"
 TRIAL_KEY_PREFIX = "ap_trial_"
 KEPT_KEY_PREFIX = "ap_kept_"
 KEY_RE = re.compile(r"ap_(?:trial_|kept_)?[A-Za-z0-9_-]{43}")
+# Build tokens (README "Build tokens"): short-lived Bearer tokens for the AI site builder.
+# Never an API key: KEY_RE can't match one (46 characters after "ap_", not 43).
+BUILD_TOKEN_PREFIX = "ap_bt_"
+BUILD_TOKEN_RE = re.compile(r"ap_bt_[A-Za-z0-9_-]{43}")
+# GET /v1/account's "account_id": "acct_" and 22 random URL-safe characters (128 bits).
+ACCOUNT_ID_PREFIX = "acct_"
 
 KIND_STANDARD = "standard"
 KIND_TRIAL = "trial"
@@ -45,7 +51,8 @@ KEYS_DDL = """CREATE TABLE IF NOT EXISTS {name} (
     kept_at          TEXT,
     email_verified_at TEXT,
     terms_version    TEXT,
-    terms_accepted_at TEXT
+    terms_accepted_at TEXT,
+    account_id       TEXT
 )"""
 SITES_DDL = """CREATE TABLE IF NOT EXISTS {name} (
     id          TEXT PRIMARY KEY,
@@ -59,7 +66,7 @@ SITES_DDL = """CREATE TABLE IF NOT EXISTS {name} (
 KEYS_COLUMNS = (
     "id", "name", "key_hash", "created_at", "revoked_at", "kind", "expires_at", "created_ip_hash",
     "publish_count", "purged_at", "update_count", "email", "kept_at", "email_verified_at",
-    "terms_version", "terms_accepted_at",
+    "terms_version", "terms_accepted_at", "account_id",
 )
 SITES_COLUMNS = ("id", "slug", "key_id", "version", "created_at", "updated_at", "key_kind")
 
@@ -118,6 +125,18 @@ CREATE INDEX IF NOT EXISTS site_renames_site ON site_renames(site_id, renamed_at
 -- Append-only: the triggers below refuse every UPDATE and DELETE, and no code path tries one.
 -- Never a key, hash, IP, email, password or token: nonce_hash is the SHA-256 of a one-time
 -- form token's random part, so a replayed admin form is recognised and does nothing twice.
+-- Build tokens (README "Build tokens"): stored only as the SHA-256 of the token. They act
+-- for an account, not a key: account_id is keys.account_id, so a token follows the account
+-- through a key rotation and stops at once when no unrevoked key has that id any more.
+CREATE TABLE IF NOT EXISTS build_tokens (
+    token_hash  TEXT PRIMARY KEY,
+    account_id  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    revoked_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS build_tokens_account ON build_tokens(account_id, created_at);
+CREATE INDEX IF NOT EXISTS build_tokens_expiry ON build_tokens(expires_at);
 CREATE TABLE IF NOT EXISTS admin_log (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     at          TEXT NOT NULL,
@@ -166,6 +185,8 @@ _ADDED_COLUMNS = (
     ("login_links", "terms_accepted_at", "TEXT"),
     # Renames (README "Renaming"): the site an old name redirects to.
     ("released_names", "moved_site", "TEXT"),
+    # GET /v1/account's stable account id (new_account_id). Older keys get one in migrate().
+    ("keys", "account_id", "TEXT"),
 )
 # Indexes on added columns, created once the columns surely exist.
 _INDEXES = """
@@ -181,6 +202,7 @@ CREATE INDEX IF NOT EXISTS keys_trial_expiry ON keys(expires_at) WHERE kind = 't
 CREATE INDEX IF NOT EXISTS keys_kept_at ON keys(kept_at) WHERE kept_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS keys_purged_at ON keys(purged_at) WHERE purged_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS released_names_released ON released_names(released_at);
+CREATE INDEX IF NOT EXISTS keys_account_id ON keys(account_id);
 """
 
 
@@ -201,6 +223,15 @@ def generate_key(kind: str = KIND_STANDARD) -> str:
 
 def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode("ascii")).hexdigest()
+
+
+def new_account_id() -> str:
+    """A fresh account id: random, so it says nothing about the key, its id or its email."""
+    return ACCOUNT_ID_PREFIX + secrets.token_urlsafe(16)
+
+
+def generate_build_token() -> str:
+    return BUILD_TOKEN_PREFIX + secrets.token_urlsafe(32)
 
 
 # Connections and transactions
@@ -266,6 +297,9 @@ def migrate(conn: sqlite3.Connection) -> None:
         for table, column, definition in _ADDED_COLUMNS:
             if column not in _columns(conn, table):
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        # Keys made before account ids existed: one each. Keys that share an email (an
+        # account's old, rotated keys keep none) get the same id.
+        _backfill_account_ids(conn)
         commit(conn)
     except BaseException:
         rollback(conn)
@@ -281,6 +315,25 @@ def migrate(conn: sqlite3.Connection) -> None:
     except BaseException:
         rollback(conn)
         raise
+
+
+def _backfill_account_ids(conn: sqlite3.Connection) -> None:
+    by_email: dict[str, str] = {}
+    for row in conn.execute("SELECT id, email FROM keys WHERE account_id IS NULL ORDER BY id").fetchall():
+        email = row["email"]
+        if email:
+            account = by_email.get(email) or _email_account_id(conn, email) or new_account_id()
+            by_email[email] = account
+        else:
+            account = new_account_id()
+        conn.execute("UPDATE keys SET account_id = ? WHERE id = ?", (account, row["id"]))
+
+
+def _email_account_id(conn: sqlite3.Connection, email: str) -> str | None:
+    row = conn.execute(
+        "SELECT account_id FROM keys WHERE email = ? AND account_id IS NOT NULL ORDER BY id LIMIT 1", (email,)
+    ).fetchone()
+    return row["account_id"] if row else None
 
 
 def begin(conn: sqlite3.Connection) -> None:
@@ -310,11 +363,16 @@ def create_key(
     created_ip_hash: str | None = None,
 ) -> int:
     cur = conn.execute(
-        "INSERT INTO keys (name, key_hash, created_at, kind, expires_at, created_ip_hash)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
-        (name, key_hash, now, kind, expires_at, created_ip_hash),
+        "INSERT INTO keys (name, key_hash, created_at, kind, expires_at, created_ip_hash, account_id)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (name, key_hash, now, kind, expires_at, created_ip_hash, new_account_id()),
     )
     return int(cur.lastrowid)
+
+
+def account_id_of(conn: sqlite3.Connection, key_id: int) -> str | None:
+    row = conn.execute("SELECT account_id FROM keys WHERE id = ?", (key_id,)).fetchone()
+    return row["account_id"] if row else None
 
 
 def list_keys(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -377,7 +435,11 @@ def keep_trial_key(conn: sqlite3.Connection, trial_id: int, key_hash: str, email
     moved to it, the trial key revoked. Returns (new key id, moved slugs). The kept key gets
     no IP hash: only the trial daily limit reads one."""
     new_id = create_key(conn, "kept", key_hash, now, kind=KIND_KEPT)
-    conn.execute("UPDATE keys SET email = ?, kept_at = ? WHERE id = ?", (email, now, new_id))
+    # The guest's account id carries on: the kept key is the same person's account.
+    conn.execute(
+        "UPDATE keys SET email = ?, kept_at = ?, account_id = (SELECT account_id FROM keys WHERE id = ?) WHERE id = ?",
+        (email, now, trial_id, new_id),
+    )
     slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at", (trial_id,))]
     conn.execute("UPDATE sites SET key_id = ?, key_kind = 'kept' WHERE key_id = ?", (new_id, trial_id))
     move_released_names(conn, trial_id, new_id)
@@ -413,11 +475,11 @@ def record_terms(conn: sqlite3.Connection, key_id: int, version: str, accepted_a
 def rotate_account_key(conn: sqlite3.Connection, old_id: int, key_hash: str, now: str) -> tuple[int, str, list[str]]:
     """Inside the caller's write lock: a new key of the same kind replaces old_id. It takes
     over the name, the email, the keep record and the counters (so the trial update limit
-    can't be reset by signing in again), and every site; the old key is revoked and loses
-    its email. Returns (new key id, kind, slugs)."""
+    can't be reset by signing in again), the account id (so build tokens and GET /v1/account's
+    account_id carry on), and every site; the old key is revoked and loses its email. Returns (new key id, kind, slugs)."""
     old = conn.execute(
         "SELECT name, kind, created_ip_hash, publish_count, update_count, email, kept_at,"
-        " terms_version, terms_accepted_at FROM keys WHERE id = ?",
+        " terms_version, terms_accepted_at, account_id FROM keys WHERE id = ?",
         (old_id,),
     ).fetchone()
     # Only the trial daily limit reads an IP hash, so only a trial key passes one on.
@@ -425,10 +487,10 @@ def rotate_account_key(conn: sqlite3.Connection, old_id: int, key_hash: str, now
     new_id = create_key(conn, old["name"], key_hash, now, kind=old["kind"], created_ip_hash=ip_hash)
     conn.execute(
         "UPDATE keys SET email = ?, kept_at = ?, email_verified_at = ?, publish_count = ?, update_count = ?,"
-        " terms_version = ?, terms_accepted_at = ? WHERE id = ?",
+        " terms_version = ?, terms_accepted_at = ?, account_id = COALESCE(?, account_id) WHERE id = ?",
         (
             old["email"], old["kept_at"], now, old["publish_count"], old["update_count"],
-            old["terms_version"], old["terms_accepted_at"], new_id,
+            old["terms_version"], old["terms_accepted_at"], old["account_id"], new_id,
         ),
     )
     slugs = [row["slug"] for row in conn.execute("SELECT slug FROM sites WHERE key_id = ? ORDER BY created_at, id", (old_id,))]
@@ -437,6 +499,60 @@ def rotate_account_key(conn: sqlite3.Connection, old_id: int, key_hash: str, now
     revoke_key(conn, old_id, now)
     conn.execute("UPDATE keys SET email = NULL, kept_at = NULL WHERE id = ?", (old_id,))
     return new_id, old["kind"], slugs
+
+
+# Build tokens (README "Build tokens"). Hashes only; the caller holds the write lock for writes.
+
+
+def add_build_token(conn: sqlite3.Connection, token_hash: str, account_id: str, now: str, expires_at: str) -> None:
+    conn.execute(
+        "INSERT INTO build_tokens (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+        (token_hash, account_id, now, expires_at),
+    )
+
+
+def build_tokens_since(conn: sqlite3.Connection, account_id: str, since: str) -> tuple[int, str | None]:
+    """How many tokens the account was given after `since` (revoked ones count too), and
+    when the oldest of them was."""
+    row = conn.execute(
+        "SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM build_tokens WHERE account_id = ? AND created_at > ?",
+        (account_id, since),
+    ).fetchone()
+    return int(row["n"]), row["oldest"]
+
+
+def build_token_key(conn: sqlite3.Connection, token_hash: str, now: str) -> sqlite3.Row | None:
+    """The key a live (unexpired, unrevoked) build token acts as: the one unrevoked key with
+    the token's account id. None when there is no such key (the account was revoked or
+    deleted), or more than one (an ambiguous account, for the operator to resolve)."""
+    token = conn.execute(
+        "SELECT account_id FROM build_tokens WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?",
+        (token_hash, now),
+    ).fetchone()
+    if token is None:
+        return None
+    keys = conn.execute(
+        "SELECT id, kind, expires_at FROM keys WHERE account_id = ? AND revoked_at IS NULL", (token["account_id"],)
+    ).fetchall()
+    return keys[0] if len(keys) == 1 else None
+
+
+def revoke_build_tokens(conn: sqlite3.Connection, account_id: str, now: str) -> int:
+    cur = conn.execute(
+        "UPDATE build_tokens SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND expires_at > ?",
+        (now, account_id, now),
+    )
+    return cur.rowcount
+
+
+def delete_build_tokens_of(conn: sqlite3.Connection, account_id: str) -> None:
+    conn.execute("DELETE FROM build_tokens WHERE account_id = ?", (account_id,))
+
+
+def delete_expired_build_tokens(conn: sqlite3.Connection, now: str) -> int:
+    """Expired tokens, revoked or not. A token lives an hour, so an expired one is past the
+    hourly mint limit's window too."""
+    return conn.execute("DELETE FROM build_tokens WHERE expires_at <= ?", (now,)).rowcount
 
 
 def record_update(conn: sqlite3.Connection, key_id: int) -> None:

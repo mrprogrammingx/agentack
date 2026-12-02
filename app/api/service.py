@@ -55,6 +55,10 @@ logger = logging.getLogger("agentack.api")
 MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES = 100
 MAX_SITES_PER_KEY = 10
+# Build tokens (README "Build tokens"): how long one lives, and how many an account may get
+# in any hour.
+BUILD_TOKEN_MINUTES = 60
+BUILD_TOKENS_PER_HOUR = 20
 
 
 @dataclass(frozen=True)
@@ -336,6 +340,80 @@ class SiteService:
             raise key_expired()
         return int(row["id"])
 
+    def authenticate_build_token(self, token: str) -> int:
+        """The id of the key a build token acts as: its account's one unrevoked key. 401 for
+        an unknown, expired or revoked token, or an account that no longer has a key; the
+        account key's own expiry (a guest's) still applies."""
+        now = self.now()
+        with self._connect() as conn:
+            key = db.build_token_key(conn, db.hash_key(token), now)
+        if key is None:
+            raise unauthorized("invalid build token")
+        if db.is_expired(key, now):
+            raise key_expired()
+        return int(key["id"])
+
+    def mint_build_token(self, key_id: int) -> dict[str, Any]:
+        """POST /v1/build-tokens: a new token for the key's account, BUILD_TOKEN_MINUTES long.
+        At most BUILD_TOKENS_PER_HOUR per account per hour. Only its hash is stored."""
+        token = db.generate_build_token()
+        moment = self.clock()
+        now = db.iso(moment)
+        expires_at = db.iso(moment + timedelta(minutes=BUILD_TOKEN_MINUTES))
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                key = self._require_active_key(conn, key_id)
+                account_id = db.account_id_of(conn, int(key["id"]))
+                used, oldest = db.build_tokens_since(conn, account_id, db.iso(moment - timedelta(hours=1)))
+                if used >= BUILD_TOKENS_PER_HOUR:
+                    db.rollback(conn)
+                    raise self._build_token_limit(oldest, moment)
+                db.add_build_token(conn, db.hash_key(token), account_id, now, expires_at)
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        return {"token": token, "expires_at": expires_at, "expires_in": BUILD_TOKEN_MINUTES * 60}
+
+    @staticmethod
+    def _build_token_limit(oldest: str | None, moment: datetime) -> ApiError:
+        wait = 60
+        if oldest is not None:
+            freed = datetime.strptime(oldest, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC) + timedelta(hours=1)
+            wait = max(1, int((freed - moment).total_seconds()) + 1)
+        return ApiError(
+            429,
+            "rate_limited",
+            f"Too many build tokens; at most {BUILD_TOKENS_PER_HOUR} an hour. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+
+    def revoke_build_tokens(self, key_id: int) -> int:
+        """DELETE /v1/build-tokens: every live token of the key's account stops now."""
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                key = self._require_active_key(conn, key_id)
+                count = db.revoke_build_tokens(conn, db.account_id_of(conn, int(key["id"])), self.now())
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        return count
+
+    def delete_expired_build_tokens(self) -> int:
+        """For the purger: forget every expired build token."""
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                count = db.delete_expired_build_tokens(conn, self.now())
+                db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        return count
+
     def require_site(self, key_id: int, site_id: str) -> None:
         """404 unless the site exists and belongs to key_id. Used before reading a body."""
         with self._connect() as conn:
@@ -350,6 +428,7 @@ class SiteService:
             if key is None:
                 raise unauthorized("invalid API key")
             sites = db.count_sites(conn, key_id)
+            account_id = db.account_id_of(conn, key_id)
         kind = key["kind"]
         restricted = kind in db.RESTRICTED_KINDS
         limits = self.trial_limits
@@ -359,6 +438,9 @@ class SiteService:
             deadline = datetime.strptime(key["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
             expires_in = max(0, int((deadline - self.clock()).total_seconds()))
         result: dict[str, Any] = {
+            # Opaque and stable: the same through a key rotation and a sign-in, never derived
+            # from the key, its id or the email (db.new_account_id).
+            "account_id": account_id,
             "kind": kind,
             "expires_at": key["expires_at"],
             # Seconds left by the server's clock, so a countdown on a device with a wrong
@@ -1019,7 +1101,13 @@ class SiteService:
             try:
                 if db.count_sites(conn, key_id):
                     raise RuntimeError(f"key {key_id} got a new site while being deleted; run it again")
+                # Its build tokens go too (they would already stop: no key has the account id).
+                account_id = db.account_id_of(conn, key_id)
                 conn.execute("DELETE FROM keys WHERE id = ?", (key_id,))
+                if account_id and not conn.execute(
+                    "SELECT 1 FROM keys WHERE account_id = ? AND revoked_at IS NULL", (account_id,)
+                ).fetchone():
+                    db.delete_build_tokens_of(conn, account_id)
                 db.commit(conn)
             except BaseException:
                 db.rollback(conn)

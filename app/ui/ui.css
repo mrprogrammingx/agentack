@@ -424,6 +424,20 @@ input[type="text"] {
   font: inherit;
 }
 
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 6rem;
+  margin-bottom: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
 input[type="file"] {
   display: block;
   max-width: 100%;
@@ -3546,4 +3560,84 @@ td {
   color: var(--ag-teal-ink, var(--link));
   font-size: 1.25rem;
   font-weight: 800;
+}
+
+/* Build with AI (/build): the chat, the live steps and the box. */
+.build-notes {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+  color: var(--muted);
+}
+
+.build-log {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.build-log > li {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.build-log > li.from-you {
+  margin-left: clamp(0rem, 10vw, 4rem);
+  border-color: var(--border-strong);
+}
+
+.build-log > li.from-builder {
+  margin-right: clamp(0rem, 10vw, 4rem);
+}
+
+.build-log > li.is-problem {
+  border-style: dashed;
+}
+
+.build-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.build-steps > li {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.build-steps > li.is-current {
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.build-steps > li.is-done::before {
+  content: "✓ ";
+}
+
+.build-form {
+  max-width: 44rem;
+}
+
+.build-history {
+  margin-top: 2rem;
+}
+
+.build-chats {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.build-chats > li {
+  margin: 0 0 0.4rem;
 }

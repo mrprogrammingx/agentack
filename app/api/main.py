@@ -23,7 +23,7 @@ from app.api.service import (
     TrialLimits,
     system_clock,
 )
-from app.api.trial import TrialKeys
+from app.api.trial import TrialKeys, origin_of
 from app.api.turnstile import TurnstileVerifier, Verifier
 from app.config import Settings, get_settings, load_zone
 from app.legal import Legal
@@ -39,6 +39,7 @@ from app.ui.pages import (
     ProductFacts,
     TrialInfo,
     about_page,
+    build_page,
     cv_page,
     mcp_page,
     personal_page,
@@ -115,6 +116,8 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.service = service
+    # POST /v1/build-tokens checks that browser requests come from here (routes.from_this_origin).
+    app.state.api_origin = origin_of(settings.api_base_url)
     app.state.name_checks = PerKeyLimit(NAME_CHECKS_PER_MINUTE)
     app.state.trial_keys = trial_keys
     mailer = mailer or email_login.make_mailer(settings)
@@ -174,6 +177,8 @@ def create_app(
         legal=legal,
         founder=founder.from_settings(settings),
         sites_domain=settings.sites_domain,
+        build_url=settings.build_url,
+        build_providers=settings.build_providers,
     )
     # The founder's photo, read once above; served from memory at /about/founder.<ext>.
     app.state.founder_photo = facts.founder.photo if facts.founder is not None else None
@@ -219,6 +224,7 @@ def create_app(
         contact_email=settings.contact_email,
         legal=legal,
         sites_domain=settings.sites_domain,
+        build=bool(settings.build_url),
     )
     # The email sign-in pages (/auth/verify) use the same light header.
     app.state.ag_header_html = ag_header(facts)
@@ -229,6 +235,11 @@ def create_app(
     app.state.agents_dashboard_page = dashboard_page(
         settings.sites_base_url, keep_on, analytics, agents=True, legal=legal, sites_domain=settings.sites_domain
     )
+    # Build with AI (README "Build with AI"): /build and /build.js only with a build URL. Its
+    # CSP may connect to the build service; no other page's may.
+    app.state.build_page = build_page(facts, ag_header(facts)) if settings.build_url else None
+    app.state.build_page_session = build_page(facts, ag_header(facts), signed_in=True) if settings.build_url else None
+    app.state.build_csp = pages.build_csp(origin_of(settings.build_url)) if settings.build_url else None
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

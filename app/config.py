@@ -83,6 +83,14 @@ class Settings:
     # The project's source repository, linked as "GitHub" in the API home page header.
     # Empty (default): the link is left out.
     github_url: str = ""
+    # The AI site builder (README "Build with AI"): the separate build service's address,
+    # e.g. https://build.example.com. Set: the /build page exists, the dashboard and the home
+    # page link to it, its CSP may connect there, and the Privacy page describes it. Empty
+    # (default): none of that.
+    build_url: str = ""
+    # Who the build service sends people's requests to, named on the Privacy page, e.g.
+    # "Google (Gemini) and OpenRouter". Plain text. Read only while build_url is set.
+    build_providers: str = ""
     # The internal key endpoint for agentack-mcp (POST /internal/v1/accounts/key), served by
     # a separate app on its own port, reachable only on the Docker network. Empty secret: that
     # app does not start. A secret: only in .env, only the API (try: openssl rand -hex 32).
@@ -177,6 +185,21 @@ def _env_url(name: str) -> str:
     return value
 
 
+# An http(s) origin with an optional plain path: what the page's fetch() calls and its CSP
+# names, so nothing that could break out of a CSP source (";", ",", spaces, quotes) gets in.
+_BUILD_URL_RE = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~-]+)*/?")
+
+
+def _env_build_url() -> str:
+    value = _env("AGENTACK_BUILD_URL", "").strip()
+    if value and not _BUILD_URL_RE.fullmatch(value):
+        raise ValueError(
+            "AGENTACK_BUILD_URL must be an http(s) address like https://build.example.com "
+            f"(an optional path, no query), got {value!r}"
+        )
+    return value.rstrip("/")
+
+
 def _env_text(name: str, limit: int) -> str:
     value = _env(name, "").strip()
     if len(value) > limit:
@@ -235,6 +258,8 @@ def load_settings() -> Settings:
         index_user_sites=_env_bool("AGENTACK_INDEX_USER_SITES", False),
         mcp_url=_env_url("AGENTACK_MCP_URL"),
         github_url=_env_url("AGENTACK_GITHUB_URL"),
+        build_url=_env_build_url(),
+        build_providers=" ".join(_env_text("AGENTACK_BUILD_PROVIDERS", 200).split()),
         internal_secret=_env("AGENTACK_INTERNAL_SECRET", "").strip(),
         internal_port=_env_int("AGENTACK_INTERNAL_PORT", 8002),
         resend_api_key=_env("AGENTACK_RESEND_API_KEY", "").strip(),

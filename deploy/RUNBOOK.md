@@ -569,6 +569,15 @@ recreated and Healthy, and `$AP_API/admin` shows a sign-in form. Empty the value
 the same `up` to turn the page off again (`/admin` becomes a 404). Five wrong passwords
 from one IP lock that IP out for 15 minutes; a restart of the api signs everyone out.
 
+Behind Cloudflare, also turn off Email Obfuscation for the admin pages, or every email on
+`/admin/keys` shows as `[email protected]`: Cloudflare swaps addresses for a script that
+decodes them, and the admin CSP allows no scripts. In the dashboard of the product zone:
+**Rules → Configuration Rules → Create rule**, name it `Email for Admin`, Custom filter
+expression, Field `URI Path`, Operator `starts with`, Value `/admin` (the preview reads
+`(starts_with(http.request.uri.path, "/admin"))`), then under the settings **+ Add**
+Email Obfuscation with its toggle **Off**, and Deploy. Expected: after a hard reload, the
+Keys page shows full email addresses; every other page keeps Email Obfuscation on.
+
 ### Abuse reports
 
 If someone reports a trial site (phishing, malware, spam), take the site's name from the URL

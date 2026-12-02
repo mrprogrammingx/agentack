@@ -1,6 +1,7 @@
-"""The home page's first screen (the "Works today with your agent" hero: the chat demo, the
-connect buttons and the "Try it in your browser" popup), its "Coming soon" section, and the
-/connect page for people."""
+"""The home page's "use your own agent" part (the chat demo, the connect buttons and the "Try
+it in your browser" popup): the first screen without a build URL, the section right under
+the prompt box with one (tests/test_build_page.py covers the box). And the /connect page
+for people."""
 
 from __future__ import annotations
 
@@ -36,10 +37,6 @@ def _facts(trial: bool = True, mcp: bool = True, keep: bool = True) -> ProductFa
 def _section(page: str) -> str:
     """The hero: from its <section> to the end of the demo that closes it."""
     return re.search(r'<section class="ag-hero".*?</figure>\n</section>\n', page, re.S).group(0)
-
-
-def _soon(page: str) -> str:
-    return re.search(r'<section class="section soon-band".*?</section>\n', page, re.S).group(0)
 
 
 def _main(section: str) -> str:
@@ -119,7 +116,7 @@ def test_no_script_no_style_and_nothing_offsite(kwargs):
     assert scripts and all(a == {"type": "application/ld+json"} for a in scripts)
     assert " style=" not in page and "<style" not in page
     assert offsite_references(page) == []
-    for part in (_section(page), _soon(page)):
+    for part in (_section(page),):
         for tag, attrs in parse_page(part).tags:
             for name in ("href", "src"):
                 if name in attrs:
@@ -180,39 +177,32 @@ def test_with_neither_it_is_only_start_free():
     assert "demo-fact" not in main and "Other MCP clients" not in main
 
 
-# Coming soon ----------------------------------------------------------------------------
+# No "Coming soon" ---------------------------------------------------------------------
 
 
-def test_coming_soon_sits_after_how_it_works_and_before_the_faq():
-    page = _home()
-    soon = _soon(page)
-    assert page.index('class="how"') < page.index('class="section ag-example"') < page.index("soon-band") < page.index('id="faq"')
-    # Right above the FAQ: nothing in between.
-    assert page[page.index(soon) + len(soon):].startswith('<section id="faq"')
-    assert '<p class="soon-badge">Coming soon</p>' in soon
-    assert '<h2 id="soon-title">No agent needed</h2>' in soon
-    assert ("<p>Describe your site to AgenTack directly and it builds and publishes it. "
-            "Today, use your own agent.</p>") in soon
-    assert ('<a class="soon-link" href="/connect#claude">Add to Claude <span aria-hidden="true">→</span></a>'
-            in soon)
+@pytest.mark.parametrize("kwargs", [{}, {"trial": False}, {"mcp": False}])
+def test_there_is_no_coming_soon_section(kwargs):
+    page = _home(**kwargs)
+    assert "Coming soon" not in page and "soon-band" not in page and "builder is coming soon" not in page
+    # Right after the hosting section comes the FAQ.
+    assert page.index('id="hosting-title"') < page.index('<section id="faq"')
 
 
-def test_coming_soon_picture_is_hidden_and_has_nothing_to_press():
-    soon = _soon(_home())
-    tags = parse_page(soon).tags
-    assert not [t for t, _ in tags if t in FORM_TAGS]
-    box = re.search(r'<div class="soon-box" aria-hidden="true">(.*?)</div>', soon, re.S).group(1)
-    assert "<a " not in box and "tabindex" not in box
-    assert '<p class="soon-quote">“A page for my bakery with the menu and opening hours”</p>' in box
-    assert '<span class="soon-label">Preview only</span>' in box
-    # The section's own text says it all without the picture.
-    assert soon.index("No agent needed") < soon.index('class="soon-box"')
+def test_with_a_build_url_the_agent_part_is_the_section_under_the_prompt_box():
+    from app.ui.pages import _ag_hero
 
-
-def test_coming_soon_without_an_mcp_url_links_to_login():
-    soon = _soon(_home(mcp=False))
-    assert '<a class="soon-link" href="/login">Start free <span aria-hidden="true">→</span></a>' in soon
-    assert "/connect" not in soon
+    below = _ag_hero(_facts(), below=True)
+    assert below.startswith('<section class="section agent-band" aria-labelledby="agent-title">\n')
+    assert '<p class="eyebrow">Or use your own agent</p>' in below
+    assert '<h2 id="agent-title">Ask your agent for a site. Get a live link back.</h2>' in below
+    assert "<h1" not in below and "ag-glow" not in below
+    # Everything else is kept: the definition, Add to Claude, the popup and the chat demo.
+    assert f'<p class="ag-sub">{DEFINITION}</p>' in below
+    assert 'href="/connect#claude"' in below and 'popovertarget="start-choice"' in below
+    assert '<figure class="demo">' in below
+    page = api_home(replace(_facts(), build_url="https://build.example.com")).decode()
+    assert page.count("<h1") == 1 and page.count('id="start-choice"') == 1
+    assert page.index('id="home-form"') < page.index('class="section agent-band"') < page.index('class="how"')
 
 
 def test_the_old_builder_box_css_is_gone():

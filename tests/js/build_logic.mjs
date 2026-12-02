@@ -49,6 +49,7 @@ function check(label, ok, detail) {
 const PAGE = [
   ["build", "section", { "data-build-url": BUILD, "data-sites-frame": SITES, "data-login-path": "/login", "data-max-chars": "4000", "data-max-photos": "3", "data-max-photo-bytes": "6000000" }],
   ["build-signin", "div"],
+  ["build-signin-note", "p", {}, { hidden: true }],
   ["build-chat", "div", {}, { hidden: true, className: "build-studio" }],
   ["build-limits", "p", {}, { hidden: true }],
   ["build-log", "ol"],
@@ -57,6 +58,7 @@ const PAGE = [
   ["build-form", "form"],
   ["build-message", "textarea"],
   ["build-photo-input", "input", { type: "file", accept: "image/png,image/jpeg,image/webp" }],
+  ["build-photo-add", "button"],
   ["build-photos", "ul"],
   ["build-photo-error", "p"],
   ["build-send", "button"],
@@ -65,8 +67,10 @@ const PAGE = [
   ["build-chats", "ul"],
   ["build-more", "button", {}, { hidden: true }],
   ["build-preview", "section", {}, { hidden: true }],
-  ["build-preview-toggle", "button", { "aria-expanded": "true" }],
-  ["build-preview-body", "div"],
+  ["build-scroll", "div"],
+  ["build-views", "div", {}, { hidden: true }],
+  ["build-view-chat", "button", { "aria-pressed": "true" }],
+  ["build-view-preview", "button", { "aria-pressed": "false" }],
   ["build-width-desktop", "button", { "aria-pressed": "true" }],
   ["build-width-phone", "button", { "aria-pressed": "false" }],
   ["build-page", "select", {}, { disabled: true }],
@@ -143,7 +147,89 @@ function photo(name, type, size) {
 // A fresh page. replies: "METHOD url" -> list of answers (each used once, in order). With
 // nothing queued, "Your builds" (GET /v1/chats) answers an empty list; anything else fails
 // like a network error.
-async function page({ search = "", session = {}, replies = {}, now = Date.UTC(2026, 11, 2, 12) } = {}) {
+// A small IndexedDB with one database the way compose.js leaves it: open() -> onsuccess,
+// transaction(store).objectStore(store).get/put/delete, then tx.oncomplete. Every read and
+// delete is recorded. broken: open() fails, as in browsers that block IndexedDB.
+function fakeIndexedDB(records, broken) {
+  const stores = new Map(Object.entries(records || {}).map(([k, v]) => [k, new Map(Object.entries(v))]));
+  const log = [];
+  const later = (fn) => setImmediate(fn);
+  return {
+    log,
+    stores,
+    open(name, version) {
+      log.push(["open", name, version]);
+      const request = { result: null };
+      later(() => {
+        if (broken) {
+          request.onerror && request.onerror();
+          return;
+        }
+        const db = {
+          closed: false,
+          createObjectStore(store) {
+            stores.set(name + "/" + store, new Map());
+          },
+          transaction(store, mode) {
+            const map = stores.get(name + "/" + store) || new Map();
+            stores.set(name + "/" + store, map);
+            const tx = {};
+            let pending = 0;
+            const done = () => later(() => {
+              if (pending === 0 && tx.oncomplete) tx.oncomplete();
+            });
+            tx.objectStore = () => ({
+              get(key) {
+                log.push(["get", key, mode]);
+                const r = {};
+                pending++;
+                later(() => {
+                  r.result = map.get(key);
+                  r.onsuccess && r.onsuccess();
+                  pending--;
+                  done();
+                });
+                return r;
+              },
+              put(value, key) {
+                log.push(["put", key]);
+                map.set(key, value);
+                done();
+              },
+              delete(key) {
+                log.push(["delete", key]);
+                pending++;
+                later(() => {
+                  map.delete(key);
+                  pending--;
+                  done();
+                });
+              },
+            });
+            return tx;
+          },
+          close() {
+            this.closed = true;
+          },
+        };
+        request.result = db;
+        if (!stores.has(name + "/photos")) {
+          request.onupgradeneeded && request.onupgradeneeded();
+        }
+        request.onsuccess && request.onsuccess();
+      });
+      return request;
+    },
+  };
+}
+
+// A photo as IndexedDB gives it back: a Blob with its size and bytes.
+function blob(size) {
+  const bytes = new Uint8Array(size).map((_, i) => i % 251);
+  return { size, arrayBuffer: async () => bytes.buffer.slice(0) };
+}
+
+async function page({ search = "", session = {}, replies = {}, now = Date.UTC(2026, 11, 2, 12), idb = {}, idbBroken = false } = {}) {
   const document = {
     activeElement: null,
     byId: {},
@@ -205,7 +291,9 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
   }
   const history = [];
   const location = { pathname: "/build", search };
+  const indexedDB = fakeIndexedDB(idb, idbBroken);
   const window = {
+    indexedDB,
     sessionStorage: storage(session),
     location,
     history: {
@@ -251,6 +339,9 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
     history,
     blobs,
     frameWrites,
+    indexedDB,
+    session: window.sessionStorage,
+    location,
     work: () => calls.filter((c) => !c.url.startsWith(BUILD + "/v1/chats?")),
     builds: () => calls.filter((c) => c.url === BUILD + "/v1/build"),
     bodies: () => calls.filter((c) => c.url === BUILD + "/v1/build").map((c) => JSON.parse(c.options.body)),
@@ -374,7 +465,9 @@ const FIRST_BUILD = [
   });
   check("session: the chat shows", p.$("build-chat").hidden === false && p.$("build-signin").hidden === true);
   const limits = p.$("build-limits").textContent;
-  check("session: the limits are explained", !p.$("build-limits").hidden && limits.includes("1 of 3 sites") && limits.includes("2 of 10"), limits);
+  check("session: the limits show as a short pill", !p.$("build-limits").hidden && limits === "1 of 3 sites · 2 of 10 updates", limits);
+  const limitsTitle = p.$("build-limits").getAttribute("title");
+  check("session: the limits are explained in full in its title", limitsTitle.includes("You have 1 of 3 sites.") && limitsTitle.includes("Updates used: 2 of 10"), limitsTitle);
   const account = p.calls[0];
   check("session: AgenTack calls send the cookie, no Authorization, no referrer, no redirects",
     account.options.credentials === "same-origin" && !("Authorization" in account.options.headers) &&
@@ -464,11 +557,12 @@ const FIRST_BUILD = [
   const before = p.frameWrites.length;
   await p.click(p.$("build-reload"));
   check("preview: Reload loads the same page again", p.frameWrites.length === before + 1 && p.frameSrc() === SITE + "about/team.html");
-  await p.click(p.$("build-preview-toggle"));
-  check("preview: collapsible (phones), with aria-expanded", p.$("build-preview-body").hidden === true &&
-    p.$("build-preview-toggle").getAttribute("aria-expanded") === "false" && p.$("build-preview-toggle").textContent === "Show preview");
-  await p.click(p.$("build-preview-toggle"));
-  check("preview: and open again", p.$("build-preview-body").hidden === false && p.$("build-preview-toggle").getAttribute("aria-expanded") === "true");
+  check("preview: the phone Chat/Preview switch shows once there is a preview", p.$("build-views").hidden === false);
+  await p.click(p.$("build-view-preview"));
+  check("preview: on a phone, Preview shows the preview alone", p.$("build-chat").getAttribute("data-view") === "preview" &&
+    p.$("build-view-preview").getAttribute("aria-pressed") === "true" && p.$("build-view-chat").getAttribute("aria-pressed") === "false");
+  await p.click(p.$("build-view-chat"));
+  check("preview: and Chat goes back to the chat", p.$("build-chat").getAttribute("data-view") === "chat" && p.$("build-view-chat").getAttribute("aria-pressed") === "true");
   // A suggestion fills the box; nothing is sent until Send.
   const sentBefore = p.builds().length;
   await p.click(suggestion);
@@ -486,6 +580,7 @@ const FIRST_BUILD = [
   await p.click(p.$("build-new"));
   check("new chat: clears the chat, the preview and the address", p.logText().length === 0 && p.history.at(-1) === "/build" &&
     p.$("build-new").hidden === true && p.$("build-preview").hidden === true && p.frameSrc() === null);
+  check("new chat: the Chat/Preview switch goes away", p.$("build-views").hidden === true && p.$("build-chat").getAttribute("data-view") === "chat");
 }
 
 // 3. Questions: the card, submit, skip, write your own
@@ -601,7 +696,7 @@ const AFTER_ANSWERS = sse([["chat", { chat_id: CHAT }], ["planning", {}], ["plan
   const list = p.$("build-photos").children;
   check("photos: each picked photo is listed with a thumbnail", list.length === 2 && list[0].children[0].tagName === "IMG" &&
     list[0].children[0].getAttribute("src") === "blob:https://www.example.com/1" && list[0].children[0].getAttribute("alt") === "");
-  check("photos: the name and size show as text", list[1].textContent.startsWith("shop.jpg (1 KB)"));
+  check("photos: the name and size are there as text", list[1].textContent.startsWith("shop.jpg (1 KB)") && list[1].getAttribute("title") === "shop.jpg");
   const role = p.find(list[0], (n) => n.tagName === "SELECT");
   check("photos: a role for each (photo, logo or a caption), photo first",
     role.children.map((o) => o.value).join(",") === "photo,logo,caption" && role.value === "photo" && p.find(list[0], (n) => n.tagName === "LABEL").getAttribute("for") === role.id);
@@ -645,7 +740,7 @@ const AFTER_ANSWERS = sse([["chat", { chat_id: CHAT }], ["planning", {}], ["plan
   await p.pickPhotos([photo("c.png", "image/png", 10), photo("d.png", "image/png", 10)]);
   check("photos: at most 3", p.$("build-photos").children.length === 3 && p.$("build-photo-error").textContent.includes("up to 3 photos, so d.png was left out"));
   const remove = p.find(p.$("build-photos").children[0], (n) => n.tagName === "BUTTON");
-  check("photos: Remove names its photo", remove.textContent === "Remove" && remove.getAttribute("aria-label") === "Remove big.jpg");
+  check("photos: × names its photo", remove.textContent === "×" && remove.getAttribute("aria-label") === "Remove big.jpg");
   await p.click(remove);
   check("photos: Remove takes it out and frees its blob: URL", p.$("build-photos").children.length === 2 && p.blobs.revoked.includes("blob:https://www.example.com/1"));
 }
@@ -972,7 +1067,8 @@ for (const [code, expect] of [
   });
   const [account] = p.calls;
   check("key: AgenTack calls carry the key and no cookie", account.options.headers.Authorization === "Bearer " + KEY && account.options.credentials === "omit");
-  check("key: a guest is invited to try, never told it can't", p.$("build-limits").textContent.includes("As a guest you can try the AI builder") && !p.$("build-limits").textContent.includes("can't build"));
+  check("key: a guest is invited to try, never told it can't", p.$("build-limits").textContent.startsWith("Guest · ") &&
+    p.$("build-limits").getAttribute("title").includes("As a guest you can try the AI builder") && !p.$("build-limits").getAttribute("title").includes("can't build"));
   await p.pickPhotos([photo("a.png", "image/png", 10)]);
   await p.send("x");
   check("key: the token is minted with the key", p.mints()[0].options.headers.Authorization === "Bearer " + KEY);
@@ -1003,6 +1099,122 @@ for (const [code, expect] of [
   check("tokens: AgenTack's token limit is explained and nothing is sent to the builder",
     p.$("build-error").textContent.includes("about 10 minutes") && p.builds().length === 0 && p.logText().length === 0, p.$("build-error").textContent);
 }
+// 12. The home page's hand-off (compose.js): text in sessionStorage, photos in IndexedDB
+const HANDOFF = "agentack.build.handoff";
+const HANDOFF_STORE = "agentack-handoff/photos";
+const NOW = Date.UTC(2026, 11, 2, 12);
+const ASK = "A site for my <bakery>, with the menu";
+const handoff = (extra) => ({ [HANDOFF]: JSON.stringify({ text: ASK, photos: false, at: NOW - 5000, ...extra }) });
+const neverInAUrl = (p, words) => p.calls.every((c) => !c.url.includes(words) && !c.url.includes(encodeURIComponent(words))) &&
+  p.history.every((h) => !h.includes(words) && !h.includes(encodeURIComponent(words))) && !p.location.search.includes(encodeURIComponent(words));
+{
+  const p = await page({
+    session: handoff(),
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["planning", {}], PUBLISHED(1)])] },
+  });
+  check("handoff: the home page's text is read once, deleted, and sent on a new chat",
+    p.bodies().length === 1 && JSON.stringify(p.bodies()[0]) === JSON.stringify({ message: ASK, chat_id: null }) &&
+    p.session.getItem(HANDOFF) === null && p.logText()[0] === ASK, p.bodies());
+  check("handoff: without photos, IndexedDB is never opened", p.indexedDB.log.length === 0, p.indexedDB.log);
+  check("handoff: the text never appears in a URL", neverInAUrl(p, ASK) && p.history.at(-1) === "/build?chat=" + CHAT, p.history);
+}
+{
+  const files = [{ name: "logo.png", type: "image/png", data: blob(300) }, { name: "shop.webp", type: "image/webp", data: blob(600) }];
+  const p = await page({
+    session: handoff({ photos: true }),
+    idb: { [HANDOFF_STORE]: { next: { at: NOW - 5000, files } } },
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], PUBLISHED(1)])] },
+  });
+  const sent = p.bodies()[0];
+  const expectB64 = (n) => Buffer.from(new Uint8Array(n).map((_, i) => i % 251)).toString("base64");
+  check("handoff: photos are read from IndexedDB, deleted, checked again and sent",
+    sent && sent.message === ASK && JSON.stringify(sent.images) === JSON.stringify([
+      { name: "logo.png", role: "photo", data: expectB64(300) }, { name: "shop.webp", role: "photo", data: expectB64(600) }]) &&
+    !p.indexedDB.stores.get(HANDOFF_STORE).has("next") &&
+    JSON.stringify(p.indexedDB.log.filter((e) => e[0] !== "open")) === JSON.stringify([["get", "next", "readwrite"], ["delete", "next"]]),
+    [sent && sent.images && sent.images.map((i) => i.name), p.indexedDB.log]);
+  check("handoff: the photos never appear in a URL", neverInAUrl(p, "logo.png") && p.session.getItem(HANDOFF) === null);
+}
+{
+  const files = [
+    { name: "a.png", type: "image/png", data: blob(10) }, { name: "b.gif", type: "image/gif", data: blob(10) },
+    { name: "big.jpg", type: "image/jpeg", data: blob(6000001) },
+  ];
+  const p = await page({ session: handoff({ photos: true }), idb: { [HANDOFF_STORE]: { next: { at: NOW - 5000, files } } }, replies: { ...SIGNED_IN } });
+  check("handoff: photos that break the rules are left out and explained, and nothing is sent until they choose",
+    p.builds().length === 0 && p.$("build-photos").children.length === 1 && p.$("build-message").value === ASK &&
+    p.$("build-photo-error").textContent.includes("b.gif isn't a PNG, JPG or WebP image.") && p.$("build-photo-error").textContent.includes("big.jpg is too big") &&
+    !p.indexedDB.stores.get(HANDOFF_STORE).has("next"), p.$("build-photo-error").textContent);
+}
+{
+  const p = await page({ session: handoff({ photos: true }), replies: { ...SIGNED_IN } });
+  check("handoff: photos that didn't come along are asked for, and nothing is sent",
+    p.builds().length === 0 && p.$("build-message").value === ASK && p.$("build-photo-error").textContent.includes("didn't come along"));
+}
+{
+  const p = await page({ session: handoff({ photos: true }), idbBroken: true, replies: { ...SIGNED_IN } });
+  check("handoff: a browser without IndexedDB keeps the text and asks for the photos", p.builds().length === 0 && p.$("build-message").value === ASK &&
+    p.$("build-photo-error").textContent.includes("didn't come along") && p.session.getItem(HANDOFF) === null);
+}
+{
+  const p = await page({ session: handoff({ at: NOW - 31 * 60 * 1000 }), replies: { ...SIGNED_IN } });
+  check("handoff: a request older than 30 minutes is deleted unread", p.builds().length === 0 && p.$("build-message").value === "" && p.session.getItem(HANDOFF) === null);
+}
+{
+  const p = await page({ session: { [HANDOFF]: "{not json" }, replies: { ...SIGNED_IN } });
+  check("handoff: a malformed one is deleted and ignored", p.builds().length === 0 && p.session.getItem(HANDOFF) === null && p.$("build-error").textContent === "");
+}
+{
+  const p = await page({ session: handoff(), replies: { "GET /v1/account": [ERR(401, "unauthorized")] } });
+  check("handoff: signed out, it waits in this tab and the sign-in card says so",
+    p.session.getItem(HANDOFF) !== null && p.$("build-signin-note").hidden === false && p.builds().length === 0 && p.indexedDB.log.length === 0);
+}
+{
+  const p = await page({ replies: { "GET /v1/account": [ERR(401, "unauthorized")] } });
+  check("handoff: without one, the sign-in card has no note", p.$("build-signin-note").hidden === true);
+}
+{
+  const p = await page({ search: "?chat=" + CHAT, session: handoff(), replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [CHAT_GET]: [json(200, { chat_id: CHAT, messages: [], build: { running: false } })] } });
+  check("handoff: coming back to a chat leaves the request alone", p.builds().length === 0 && p.session.getItem(HANDOFF) !== null);
+}
+
+// 13. The prompt box: Enter, the photo button, the current step
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["planning", {}], ["building", {}], PUBLISHED(1)])] },
+  });
+  const key = async (k, shift) => {
+    const event = { key: k, shiftKey: !!shift, isComposing: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    for (const h of p.$("build-message").listeners.keydown || []) await h(event);
+    await flush();
+    return event;
+  };
+  p.$("build-message").value = "a bakery";
+  const shifted = await key("Enter", true);
+  check("composer: Shift+Enter makes a new line and sends nothing", p.builds().length === 0 && !shifted.defaultPrevented);
+  await p.click(p.$("build-photo-add"));
+  check("composer: the photo button opens the file picker", p.$("build-photo-input").clicks === 1);
+  const entered = await key("Enter");
+  check("composer: Enter sends", p.builds().length === 1 && entered.defaultPrevented && p.bodies()[0].message === "a bakery");
+  check("progress: once the build ends no step shows as running", p.$("build-log").children.every((li) => li.getAttribute("data-current") === null));
+}
+{
+  // A build cut off mid-way: the last step is the running one, and only it.
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["planning", {}], ["building", {}]])] },
+  });
+  const seen = [];
+  const log = p.$("build-log");
+  const append = log.append.bind(log);
+  log.append = (...nodes) => {
+    append(...nodes);
+    seen.push(log.children.filter((li) => li.getAttribute("data-current") !== null).map((li) => li.textContent));
+  };
+  await p.send("a bakery");
+  check("progress: the current step is marked (a small spinner), and only it",
+    JSON.stringify(seen.slice(1)) === JSON.stringify([["Planning your site…"], ["Writing the site…"]]), seen);
+}
+
 check("source: never innerHTML, eval, EventSource or localStorage", !/innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function|EventSource\(|localStorage/.test(SCRIPT));
 check("source: never touches the frame's sandbox or adds allow-same-origin", !/sandbox|allow-same-origin|srcdoc/.test(SCRIPT.replace(/^\s*\/\/.*$/gm, "")));
 check("source: no inline styles", !/\.style\.|\.style\s*=(?!=)|setAttribute\("style"/.test(SCRIPT));

@@ -15,6 +15,7 @@ from app.ui import (
     ANALYTICS_JS_BYTES,
     ANALYTICS_SCRIPT,
     BUILD_JS_BYTES,
+    COMPOSE_JS_BYTES,
     DASHBOARD_JS_BYTES,
     FAVICON_CACHE,
     FAVICONS,
@@ -32,6 +33,7 @@ from app.ui.pages import (
     AGENTS_LOGIN_PATH,
     BUILD_PATH,
     BUILD_SCRIPT,
+    COMPOSE_SCRIPT,
     CONNECT_PATH,
     CV_PATH,
     DASHBOARD_PATH,
@@ -263,6 +265,14 @@ async def build_script(request: Request) -> Response:
     if request.app.state.build_page is None:
         raise HTTPException(404)
     return static_response(request, BUILD_JS_BYTES, JS)
+
+
+@router.api_route(COMPOSE_SCRIPT, methods=["GET", "HEAD"], include_in_schema=False)
+async def compose_script(request: Request) -> Response:
+    """The home page's prompt box, only with a build URL (like /build.js)."""
+    if request.app.state.build_page is None:
+        raise HTTPException(404)
+    return static_response(request, COMPOSE_JS_BYTES, JS)
 
 
 @router.api_route("/dashboard.js", methods=["GET", "HEAD"], include_in_schema=False)

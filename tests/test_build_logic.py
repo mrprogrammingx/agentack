@@ -3,7 +3,8 @@ against a fake DOM and a fake build service shaped exactly like agentack-agents'
 (POST /v1/build streaming every event with ": ping" comments; GET /v1/chats/{id}; GET
 /v1/chats), and checks sign-in, build tokens, the progress feed, question cards, the summary
 and its suggestions, the preview frame's rules, photos, every error code, coming back to a
-chat and "Your builds".
+chat, "Your builds" and the hand-off from the home page. tests/js/compose_logic.mjs runs
+app/ui/compose.js, the home page's prompt box, the same way.
 Needs `node`; no npm packages."""
 
 import re
@@ -57,14 +58,38 @@ REQUIRED = (
     "return: a waiting chat shows its question card",
     "builds: Show more sends the cursor and adds the page",
     "key: the key never goes to the build service",
+    # The hand-off from the home page's prompt box (compose.js): read once, deleted, never in a URL.
+    "handoff: the home page's text is read once, deleted, and sent on a new chat",
+    "handoff: the text never appears in a URL",
+    "handoff: photos are read from IndexedDB, deleted, checked again and sent",
+    "handoff: the photos never appear in a URL",
+    "handoff: photos that break the rules are left out and explained, and nothing is sent until they choose",
+    "handoff: a request older than 30 minutes is deleted unread",
+    "handoff: signed out, it waits in this tab and the sign-in card says so",
+    "composer: Enter sends",
+    "composer: Shift+Enter makes a new line and sends nothing",
+)
+
+# The home page's side of the hand-off (tests/js/compose_logic.mjs).
+COMPOSE_HARNESS = ROOT / "tests" / "js" / "compose_logic.mjs"
+COMPOSE_JS = ROOT / "app" / "ui" / "compose.js"
+COMPOSE_REQUIRED = (
+    "empty: an empty box does nothing",
+    "send: goes to /build, exactly, with nothing in the address",
+    "send: the text waits in sessionStorage with the time, no photos",
+    "send: the photos wait in IndexedDB as Blobs with their names, then /build opens",
+    "keys: Enter sends",
+    "keys: Shift+Enter makes a new line and sends nothing",
+    "photos: up to 6 MB in all and at most 3",
+    "source: the text never goes in an address",
 )
 
 
-def test_build_logic_checks_all_pass():
+def _run(harness: Path, script: Path) -> list[str]:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not on PATH; the build page checks run in Node")
-    result = subprocess.run([node, str(HARNESS), str(BUILD_JS)], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    result = subprocess.run([node, str(harness), str(script)], cwd=ROOT, capture_output=True, text=True, timeout=120)
     report = result.stdout + result.stderr
     assert result.returncode == 0, report
     lines = result.stdout.splitlines()
@@ -73,5 +98,16 @@ def test_build_logic_checks_all_pass():
     summary = re.fullmatch(r"(\d+) of (\d+) checks passed", lines[-1])
     assert summary is not None, report
     assert int(summary[1]) == int(summary[2]) == len(passed) > 0
+    return passed
+
+
+def test_build_logic_checks_all_pass():
+    passed = _run(HARNESS, BUILD_JS)
     for label in REQUIRED:
+        assert f"PASS  {label}" in passed, label
+
+
+def test_compose_logic_checks_all_pass():
+    passed = _run(COMPOSE_HARNESS, COMPOSE_JS)
+    for label in COMPOSE_REQUIRED:
         assert f"PASS  {label}" in passed, label

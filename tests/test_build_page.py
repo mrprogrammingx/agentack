@@ -53,7 +53,10 @@ def test_without_a_build_url_there_is_no_page_and_no_link(off):
         page = off.get(path).text
         assert "/build" not in page.replace("/build.js", ""), path
         assert "Build with AI" not in page, path
-    assert "Coming soon" in off.get("/").text
+    home = off.get("/").text
+    # No builder: no prompt box and no "Coming soon"; using your own agent is the first screen.
+    assert "Coming soon" not in home and "soon-band" not in home and 'id="home-form"' not in home
+    assert "/compose.js" not in home and off.get("/compose.js").status_code == 404
 
 
 def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
@@ -67,34 +70,47 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     assert all(not name.startswith("on") for _, attrs in parts.tags for name in attrs)
     assert all(same_origin_or_data(attrs.get("src")) for tag, attrs in parts.tags if tag in ("img", "script"))
     assert '<meta name="robots" content="noindex">' in r.text
-    assert 'class="ag-home ag-app"' in r.text
+    assert 'class="ag-home ag-app ag-build"' in r.text
     assert f'data-build-url="{BUILD}"' in r.text
     # Signed out: the sign-in card first, the chat hidden.
     assert '<div id="build-signin" class="card signin-card">' in r.text
     assert '<div id="build-chat" class="build-studio" hidden>' in r.text
-    for words in ("3 to 6 minutes", "leave this page and come back", "Never type personal or secret information"):
+    for words in ("3 to 6 minutes", "you can leave and come back", "Never type personal or secret information"):
         assert words in r.text
     assert 'id="build-message"' in r.text and 'id="build-send"' in r.text
     # The build service takes messages of up to 4000 characters (agentack-agents BuildRequest).
     assert 'maxlength="4000"' in r.text and 'data-max-chars="4000"' in r.text
     # "Your builds" (GET /v1/chats), filled by build.js, hidden until there is one.
     assert '<section id="build-history" class="build-history" aria-labelledby="build-history-title" hidden>' in r.text
-    assert 'id="build-chats"' in r.text and '<button type="button" id="build-more" class="secondary" hidden>' in r.text
+    assert 'id="build-chats"' in r.text and '<button type="button" id="build-more" class="build-ghost" hidden>' in r.text
     # The split view: the chat, then the preview with its sandboxed frame (no src until a draft).
     assert '<div id="build-chat" class="build-studio" hidden>' in r.text
-    assert '<section id="build-preview" class="build-preview" aria-labelledby="build-preview-title" hidden>' in r.text
+    assert '<section id="build-preview" class="build-preview" aria-label="Preview" hidden>' in r.text
     frames = [attrs for tag, attrs in parts.tags if tag == "iframe"]
     assert frames == [{"id": "build-frame", "title": "Preview of your site", "sandbox": "allow-scripts allow-forms allow-popups",
                        "referrerpolicy": "no-referrer", "hidden": None}]
     assert "allow-same-origin" not in r.text and "srcdoc" not in r.text
     for words in ('id="build-width-desktop"', 'id="build-width-phone"', 'aria-pressed="true"', 'id="build-page"',
-                  'id="build-reload"', 'id="build-open"', 'aria-controls="build-preview-body" aria-expanded="true"'):
+                  'id="build-reload"', 'id="build-open"', 'id="build-view-chat"', 'id="build-view-preview"'):
         assert words in r.text, words
     # Photos: 3, PNG / JPEG / WebP, 6 MB in all; metadata removed, part of the public site.
-    assert '<input type="file" id="build-photo-input" accept="image/png,image/jpeg,image/webp" multiple' in r.text
+    assert ('<input type="file" id="build-photo-input" class="visually-hidden" accept="image/png,image/jpeg,image/webp" '
+            'multiple tabindex="-1" aria-hidden="true">') in r.text
     assert 'data-max-photos="3" data-max-photo-bytes="6000000"' in r.text
-    for words in ("Up to 6 MB in all", "removes their metadata", "become part of your site, which is public"):
+    for words in ("up to 3 and 6 MB in all", "Photos lose their metadata", "part of your public site"):
         assert words in r.text, words
+    # The prompt box: the photo button (an inline image-plus icon, no icon font or CDN) and
+    # the round send arrow; the chat column docks it at the bottom.
+    buttons = {attrs.get("id"): attrs for tag, attrs in parts.tags if tag == "button"}
+    assert buttons["build-photo-add"]["aria-label"] == "Add photos" and buttons["build-photo-add"]["class"] == "composer-icon"
+    assert buttons["build-send"] == {"type": "submit", "id": "build-send", "class": "composer-send", "aria-label": "Send"}
+    assert '<form id="build-form" class="composer" method="post" novalidate>' in r.text
+    assert r.text.index('id="build-log"') < r.text.index('class="build-dock"') < r.text.index('id="build-form"')
+    assert "Choose Files" not in r.text and "<details" not in r.text
+    # One heading, the limits as a pill, the Privacy Policy link kept.
+    assert r.text.count("<h1") == 1 and '<h1 id="build-title" class="build-title">Build with AI</h1>' in r.text
+    assert '<p id="build-limits" data-clarity-mask="True" class="build-pill" hidden></p>' in r.text
+    assert 'href="/privacy#builder">Privacy Policy</a>' in r.text
     assert 'data-sites-frame="http://localhost:8001"' in r.text  # path mode: the sites host
     assert "build-steps" not in r.text  # the progress feed replaced the stage pills
     js = on.get("/build.js")
@@ -147,7 +163,7 @@ def test_a_signed_in_browser_starts_on_the_chat(build_settings, clock, mailer):
 def test_home_dashboard_and_header_link_to_build(on):
     home = on.get("/").text
     assert '<a href="/build">Build with AI</a>' in home  # header
-    assert 'href="/build" data-track="build_click"' in home and "Coming soon" not in home
+    assert 'id="home-form"' in home and "Coming soon" not in home
     dashboard = on.get("/dashboard").text
     assert 'id="build-card"' in dashboard and '<a class="button" href="/build">Build with AI</a>' in dashboard
     assert 'id="build-card"' not in on.get("/agents/dashboard").text
@@ -206,3 +222,37 @@ def test_the_providers_setting_is_plain_text(monkeypatch):
     monkeypatch.setenv("AGENTACK_BUILD_PROVIDERS", "x" * 201)
     with pytest.raises(ValueError):
         config.load_settings()
+
+
+def test_the_home_page_prompt_box_hands_over_to_build(on):
+    r = on.get("/")
+    home = r.text
+    # The first screen: the headline, then the prompt box; using your own agent right under it.
+    assert '<h1 id="ag-title">Build a website by describing it</h1>' in home and home.count("<h1") == 1
+    assert home.index('class="ag-hero ag-hero-build"') < home.index('id="home-form"') < home.index('class="section agent-band"')
+    assert '<p class="eyebrow">Or use your own agent</p>' in home
+    assert '<h2 id="agent-title">Ask your agent for a site. Get a live link back.</h2>' in home
+    # The box: + bottom left, the send arrow bottom right; no mic, no "Build ▾".
+    assert '<form id="home-form" class="composer" method="post" novalidate data-max-chars="4000" ' in home
+    parts = parse_page(home)
+    buttons = {attrs.get("id"): attrs for tag, attrs in parts.tags if tag == "button" and attrs.get("id")}
+    assert buttons["home-photo-add"]["aria-label"] == "Add photos" and buttons["home-send"]["aria-label"] == "Send"
+    assert "Voice" not in home and "ag-mode" not in home and "▾" not in home
+    assert 'aria-disabled="true"' not in home and "Coming soon" not in home
+    assert '<textarea id="home-message" data-clarity-mask="True"' in home
+    # Its only script is /compose.js; no inline script, and the home page's CSP is unchanged
+    # (data: thumbnails, no blob:, no build service).
+    assert [attrs.get("src") for attrs, _ in parts.scripts if attrs.get("src")] == ["/compose.js"]
+    assert all(text.strip() == "" for attrs, text in parts.scripts if attrs.get("type") != "application/ld+json")
+    assert r.headers["content-security-policy"] == PAGE_CSP and "form-action 'none'" in PAGE_CSP
+    js = on.get("/compose.js")
+    assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript")
+    assert js.headers["content-security-policy"] == PAGE_CSP
+    # It hands over under the same names build.js reads.
+    from app.ui.pages import BUILD_HANDOFF_DB, BUILD_HANDOFF_KEY
+
+    build_js = on.get("/build.js").text
+    for name in (BUILD_HANDOFF_KEY, BUILD_HANDOFF_DB):
+        assert f'"{name}"' in js.text and f'"{name}"' in build_js, name
+    # The sign-in card can say a request waits for sign-in.
+    assert 'id="build-signin-note" class="hint" hidden' in on.get("/build").text

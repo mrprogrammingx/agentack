@@ -707,11 +707,18 @@ starts at `# Build with AI` from it. Set `AGENTACK_BUILD_URL` to the build servi
 address (e.g. `https://build.example.com`, no trailing query) and `AGENTACK_BUILD_PROVIDERS`
 to the providers it really uses (e.g. `Google (Gemini) and OpenRouter`). Expected: api
 recreated and Healthy, the two lines, then `200`, a CSP whose `connect-src` is
-`'self' https://build.example.com` (your address's origin), and `1`. A malformed address
+`'self' https://build.example.com` (your address's origin), whose `frame-src` is that origin
+and the sites (`https://*.example.com` with `AGENTACK_SITES_DOMAIN`, else the sites host),
+and whose `img-src` has `blob:`, and `1`. A malformed address
 stops the api at startup (`docker compose logs api` names the setting); fix it and run `up`
 again. In a browser: the header shows "Build with AI", and `/build` signed out shows the
-sign-in card; signed in, a short request ("a one-page site for a bakery") shows the steps and
-then a link, and the site appears on `/dashboard`.
+sign-in card; signed in, a short request ("a one-page site for a bakery") shows the steps,
+a draft in the preview beside the chat, the summary, then a link and the live site in the
+preview, and the site appears on `/dashboard`. A vague request ("a website for my bakery")
+shows question cards first. If the preview stays blank while the chat shows steps, the
+browser console names the cause: a `frame-src` CSP error means `AGENTACK_BUILD_URL` or the
+sites settings don't match the addresses the service sends; a `frame-ancestors` error from
+the build service means its `AGENT_ALLOWED_ORIGIN` isn't this origin.
 
 The build service allows CORS from exactly one origin, its `AGENT_ALLOWED_ORIGIN`: set it to
 the origin of `$AP_API` (no path, no trailing slash) in agentack-agents' `.env` (its

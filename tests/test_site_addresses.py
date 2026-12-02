@@ -32,7 +32,7 @@ from app.config import load_settings
 from app.sites import banner
 from app.sites.main import TRIAL_CSP, error_pages
 from app.sites.main import create_app as create_sites
-from app.siteurl import SLUG_PLACEHOLDER, host_name, site_url, slug_for_host
+from app.siteurl import SLUG_PLACEHOLDER, host_name, site_url, sites_frame_source, slug_for_host
 from app.storage.layout import RESERVED_LABELS
 from app.ui.pages import DEMO_SLUG, SITES_404
 from app.ui.seo import SITE_ROBOTS_TXT, SITES_ROBOTS_TXT, sites_robots_txt
@@ -723,3 +723,17 @@ def test_there_is_no_cors_for_a_sites_origin(web, make_key):
     ok = web.options("/v1/trial-keys", headers={"Origin": SITES, "Access-Control-Request-Method": "POST"})
     assert ok.headers["access-control-allow-origin"] == SITES
     assert "access-control-allow-credentials" not in ok.headers
+
+
+@pytest.mark.parametrize(
+    ("base", "domain", "expected"),
+    [
+        ("https://sites.example.com", "", "https://sites.example.com"),
+        ("https://Sites.Example.com/", "", "https://sites.example.com"),
+        ("https://sites.example.com", "Example.com", "https://*.example.com"),
+        ("http://localhost:8001", "localhost:8001", "http://*.localhost:8001"),
+    ],
+)
+def test_the_frame_source_matches_every_site_address(base, domain, expected):
+    """/build's CSP frame-src for the live site: one source covering site_url()'s answers."""
+    assert sites_frame_source(base, domain) == expected

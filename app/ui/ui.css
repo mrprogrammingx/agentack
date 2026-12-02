@@ -3562,7 +3562,34 @@ td {
   font-weight: 800;
 }
 
-/* Build with AI (/build): the chat, the live steps and the box. */
+/* Build with AI (/build): the chat with its progress feed, question cards and summary on
+   the left, the preview on the right; stacked on phones, the preview below and collapsible. */
+.build-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .build-studio.has-preview {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+
+  .build-preview {
+    position: sticky;
+    top: 1rem;
+  }
+
+  /* Side by side there is room for both: the preview can't be collapsed. */
+  .build-preview-toggle {
+    display: none;
+  }
+
+  .build-preview-body[hidden] {
+    display: block;
+  }
+}
 .build-notes {
   margin: 0 0 1rem;
   padding-left: 1.2rem;
@@ -3598,30 +3625,183 @@ td {
   border-style: dashed;
 }
 
-.build-steps {
+/* One short line per progress event: quieter than the messages. */
+.build-log > li.from-progress {
+  margin: 0 0 0.35rem;
+  padding: 0.1rem 0 0.1rem 0.75rem;
+  border: 0;
+  border-left: 3px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.build-log > li.from-progress ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.2rem;
+  white-space: normal;
+}
+
+.build-log > li.build-question-item,
+.build-log > li.build-summary {
+  white-space: normal;
+}
+
+.build-questions fieldset {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.build-questions legend {
+  padding: 0 0.25rem;
+  font-weight: 700;
+}
+
+.build-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.5rem;
+  align-items: baseline;
+  margin: 0.4rem 0;
+}
+
+.build-option > .hint,
+.build-option > input[type="text"] {
+  grid-column: 2;
+}
+
+.build-recommended {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.build-question-item.is-answered {
+  opacity: 0.7;
+}
+
+.build-made-up {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+}
+
+.build-made-up h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.build-made-up ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.build-suggestions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0 0 1rem;
+  align-items: center;
+}
+
+.build-suggestions > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.build-photos {
+  margin: 0.75rem 0;
+}
+
+.build-photo-list {
+  margin: 0.5rem 0 0;
   padding: 0;
   list-style: none;
 }
 
-.build-steps > li {
-  padding: 0.25rem 0.75rem;
+.build-photo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0 0 0.5rem;
+  padding: 0.5rem;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--muted);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
 }
 
-.build-steps > li.is-current {
-  border-color: var(--border-strong);
+.build-photo img {
+  width: 4rem;
+  height: 4rem;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.build-photo-name {
+  flex: 1 1 10rem;
+}
+
+.build-preview {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.build-preview-head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.build-preview-head h2 {
+  margin: 0;
+}
+
+.build-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0 0.5rem;
+}
+
+.build-widths {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.build-widths button[aria-pressed="true"] {
+  border-color: var(--accent);
   color: var(--text);
-  font-weight: 600;
+  font-weight: 700;
 }
 
-.build-steps > li.is-done::before {
-  content: "✓ ";
+.build-page-label {
+  margin: 0;
+}
+
+.build-frame-box {
+  margin: 0 auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.build-frame-box.is-phone {
+  max-width: 390px;
+}
+
+.build-frame-box iframe {
+  display: block;
+  width: 100%;
+  height: min(75vh, 48rem);
+  border: 0;
 }
 
 .build-form {

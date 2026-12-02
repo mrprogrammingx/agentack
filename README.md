@@ -849,33 +849,52 @@ share one).
 
 ### The chat page
 
-`/build` (on the API host, in the light AgenTack look) has one text box, a Send button and
-the live steps: Planning, Building, Checking, Reviewing, Fixing (round n), then the site's
-link, or the refusal or error in plain words. Follow-ups in the same chat ("make it blue")
-update the same site, and "call it sweet-lisbon" renames it. Below the box, "Your builds"
-lists the account's earlier chats with their sites. Signed out, it shows a sign-in card
-first; it works with the email session or the API key the dashboard keeps for the tab.
+`/build` (on the API host, in the light AgenTack look) is a split view: the chat on the
+left, a live preview of the site on the right (on phones, the preview sits below and can be
+collapsed). Signed out, it shows a sign-in card first; it works with the email session or
+the API key the dashboard keeps for the tab.
 
-`/build.js` (same origin, no inline script) gets a build token, and a new one whenever the
-one it has would end within 15 minutes, so a build never starts on a token about to run
-out; a 401 from the service gets one fresh token and one retry. It sends
-`POST /v1/build {"message", "chat_id"}` to the build service with `fetch()` and the token as
-a Bearer header (not `EventSource`, which can't send one), with no cookies and no referrer,
-and reads its Server-Sent Events stream (`chat`, the stages, then `published`, `renamed`,
-`refused` or `failed`). Builds take 3 to 6 minutes, and the page says so: the chat id goes
-in the address (`/build?chat=...`), so people can leave and come back, and the page then
-fetches the chat (`GET /v1/chats/{id}`) and checks a running build every 10 seconds. It
-explains the account's limits from `GET /v1/account` and the service's error codes
-(`rate_limited`, `busy`, `guest_builds_off`, `build_running`, `agentack_unavailable`, and
-failures such as `quota_exhausted` or AgenTack's `site_limit_reached`) in friendly words.
-Only `/build`'s CSP adds the build service's origin to `connect-src`; it has no analytics.
-The build service's API, as the page uses it, is in
-[docs/DESIGN.md](docs/DESIGN.md#build-with-ai).
+- **The chat:** a text box, Send, and up to three photos or a logo. Each step of the build
+  shows as a short line: the plan (summary, pages, style), "Writing menu.html…", the checks'
+  problems, the review's issues, "Fixing (round 1)…", then the site's link, or the refusal
+  or error in plain words. Follow-ups in the same chat ("make it blue") update the same
+  site, and "call it sweet-lisbon" renames it.
+- **Questions:** a vague first message ("a website for my bakery") may get up to three
+  questions first, as cards with the recommended answer chosen, "Write your own" where the
+  builder allows it, Submit and Skip.
+- **The summary:** what was built, a "Made up (please check)" list of every detail the
+  builder invented (hours, prices, an address…), and suggested next messages as buttons
+  that fill the box to edit and send.
+- **The preview:** each round's draft in a sandboxed frame (`sandbox="allow-scripts
+  allow-forms allow-popups"`, never `allow-same-origin`), with a desktop / phone width
+  switch, a page picker and Reload; once published, the live site and "Open site". Draft
+  links come from the build service, last 30 minutes and work only inside the frame. A
+  guest's live site refuses frames, so for guests it is a link. A refused build never
+  shows a preview.
+- **Photos:** PNG, JPG or WebP, up to 6 MB together, each with a role (logo, photo or a
+  short caption), checked in the page before anything is sent. The page says that their
+  metadata is removed and that they become part of the public site.
+- **Coming back:** builds take 3 to 6 minutes, and the page says so. The chat id goes in the
+  address (`/build?chat=...`), so people can leave and come back to the messages, the
+  questions, the draft or the live site; a running build is checked every 10 seconds.
+  "Your builds" lists the account's earlier chats.
 
-While `AGENTACK_BUILD_URL` is set, `/privacy` says what the builder sends where (the
-request and the generated files go to the build service, which sends them to the providers
-named by `AGENTACK_BUILD_PROVIDERS`, whose free tiers may use them to improve their models)
-and tells people never to type personal or secret information into it.
+`/build.js` (same origin, no inline script or style) gets a build token, and a new one
+whenever the one it has would end within 15 minutes; a 401 from the service gets one fresh
+token and one retry. It talks to the build service with `fetch()` and the token as a Bearer
+header (not `EventSource`, which can't send one), with no cookies and no referrer, shows
+everything the service sends with `textContent`, and explains every error code in friendly
+words. Only `/build`'s CSP adds the build service's origin to `connect-src` and
+`frame-src`, the sites to `frame-src` and `blob:` to `img-src` (the photo thumbnails); it
+has no analytics. The contract is agentack-agents' `docs/API.md`; how this page follows it
+is in [docs/DESIGN.md](docs/DESIGN.md#build-with-ai).
+
+While `AGENTACK_BUILD_URL` is set, `/privacy` says what the builder sends where: the request
+and the generated files go to the build service, which sends them to the providers named by
+`AGENTACK_BUILD_PROVIDERS` (whose free tiers may use them to improve their models). Photos go
+to the build service only, which removes their metadata and publishes them as part of the
+site; the providers get each photo's place in the site, its size and its role, never the
+photo. It tells people never to type personal or secret information into the builder.
 
 ## Try the sample site
 

@@ -187,55 +187,112 @@ expiry still applies (a guest's token ends with the guest time: `key_expired`).
   `expires_at` (always older than the hour the limit counts).
 
 **The page.** `/build` and `/build.js` are 404 without the setting. The page's CSP is
-`PAGE_CSP` with the build service's **origin** added to `connect-src`; no other response
-gets it. No analytics. `build.js` reads `data-build-url`, signs in with the email session
-or the tab's dashboard key (`sessionStorage`, as the dashboard keeps it), and keeps the
-token only in memory, getting a new one when less than 15 minutes are left. Calls to the
-build service send `credentials: "omit"`, `referrerPolicy: "no-referrer"`,
-`redirect: "error"` and the token as a Bearer; the API key never goes there. Everything
-the service returns is shown with `textContent`; a site link must parse as http(s) and
-opens with `rel="noopener noreferrer"`. Chat ids must match `^[A-Za-z0-9_-]{1,100}$`.
+`PAGE_CSP` plus, on `/build` only: the build service's **origin** in `connect-src` (its
+`fetch()` calls) and in `frame-src` (draft previews); the sites in `frame-src`
+(`siteurl.sites_frame_source`: `<scheme>://*.<AGENTACK_SITES_DOMAIN>` with subdomains, else
+the sites host's origin), for the live site; and `blob:` in `img-src`, for the thumbnails
+of the photos picked to upload, which the page makes itself. `frame-ancestors 'none'` and
+`X-Frame-Options: DENY` stay, so `/build` itself can't be framed. No analytics. `build.js`
+reads `data-build-url` and `data-sites-frame`, signs in with the email session or the tab's
+dashboard key (`sessionStorage`, as the dashboard keeps it), and keeps the token only in
+memory, getting a new one when less than 15 minutes are left. Calls to the build service
+send `credentials: "omit"`, `referrerPolicy: "no-referrer"`, `redirect: "error"` and the
+token as a Bearer; the API key never goes there. Everything the service returns is shown
+with `textContent` (no `innerHTML`, no inline scripts or styles); a link must parse as
+http(s) and opens with `rel="noopener noreferrer"`. Chat ids must match
+`^[A-Za-z0-9_-]{1,100}$`, question ids `^[a-z][a-z0-9_]{0,29}$`.
 
-**The build service's API, as `/build.js` uses it.** agentack-agents serves it (its
-`agent/service.py`, `agent/pipeline.py` and README); this page must follow it, not the other
-way round. The base is `AGENTACK_BUILD_URL`. Its CORS allows exactly one origin, AgenTack's
-product origin (`AGENT_ALLOWED_ORIGIN`): `GET` and `POST` with `Authorization` and
-`Content-Type`, `Retry-After` exposed, never credentials. Every call carries the build token
-as a Bearer; the service checks it with AgenTack's `GET /v1/account` and keys chats and
-build counters by an HMAC of `account_id`, so chats survive a new token or a rotated key.
+**The contract.** The build service's API is defined in **agentack-agents' `docs/API.md`**
+(checked against its code by that repository's `tests/test_api_doc.py`); the page is built
+only from it, and follows it, not the other way round. In short, as `/build.js` uses it:
+the base is `AGENTACK_BUILD_URL`; CORS allows exactly one origin, AgenTack's product origin
+(`AGENT_ALLOWED_ORIGIN`), for `GET` and `POST` with `Authorization` and `Content-Type`,
+`Retry-After` exposed, never credentials. Every call carries the build token as a Bearer;
+the service checks it with AgenTack's `GET /v1/account` and keeps chats by account, so they
+survive a new token or a rotated key.
 
-| Request | Answer |
+| Request | As the page uses it |
 |---|---|
-| `POST /v1/build` `{"message", "chat_id": null \| "<id>"}` | A new build (`null`) or a follow-up in that chat (a rename-only message, such as "call it sweet-lisbon", is a rename with no AI call). `message` is 1 to 4000 characters, so the page's box allows 4000. `200 text/event-stream`, or a JSON error. |
-| `GET /v1/chats/{chat_id}` | `{"chat_id", "created_at", "updated_at", "messages": [{"role": "user" \| "service", "text", "at"}], "site": {"id", "url", "version"} \| null, "build": {"running": true, "stage"} \| {"running": false}}`, `no-store`. 404 `not_found` for an unknown chat or another account's. |
-| `GET /v1/chats?limit=&cursor=` | The account's chats, most recently updated first: `{"chats": [{"chat_id", "title", "created_at", "updated_at", "site", "build"}], "next_cursor"}`; `title` is the first message cut to 80 characters; `limit` 1 to 50 (the page asks for 10); `next_cursor` is `null` on the last page. |
+| `POST /v1/build` `{"message", "chat_id": null \| "<id>", "images"?}` | A new chat (`null`) or a follow-up. `message` 1 to 4000 characters; `images` 0 to 3 `{"name", "role", "data"}` (`role` `logo`, `photo` or a caption of up to 80 characters, `data` standard base64). The whole body is at most 8 MiB, so the page lets the photos add up to 6,000,000 bytes. |
+| `POST /v1/build` `{"chat_id", "answers": {"<question id>": "<option value or own text>"} \| "skip"}` | Only for a chat waiting for answers; no `images`. |
+| `GET /v1/chats/{chat_id}` | `messages` (`user` / `service`; a service message may carry `questions`, or `made_up` and `suggestions`), `site`, `build` (`running`, `stage`), `questions` (the ones it waits for, or `null`) and `draft` (`{"url", "round"}`, a fresh 30-minute link, or `null`). |
+| `GET /v1/chats?limit=&cursor=` | `{"chats": [{"chat_id", "title", "site", "build", "waiting_for_answers", ...}], "next_cursor"}`. |
 
-The stream (`event: <name>` and one `data:` line of JSON per event): `chat {"chat_id"}`
-first; then `planning`, `building`, `checking`, `reviewing` (each `{}`, and `checking` and
-`reviewing` can repeat) and `fixing {"n_issues", "round"}` (at most 2 rounds); then exactly
-one of `published {"url", "site_id", "version"}`, `renamed {"url", "site_id", "name"}`,
-`refused {"reason"}` or `failed {"code"}` (sometimes with an AgenTack `"status"`). A
-`: ping` comment comes every 15 seconds and is skipped. The build runs to the end even if
-the page leaves. A stream that ends without one of the four outcomes is treated as cut off:
-the page says the build may still be running and polls `GET /v1/chats/{id}` every 10
-seconds until `build.running` is false. The chat's `service` messages are the service's own
-summaries ("Published version 2: …", "Refused: …", "Failed: <code>"); the page shows them,
-with a failure code in plain words.
+The stream (`event: <name>`, one JSON `data:` line; `: ping` comments are skipped) and what
+the chat shows for each event, one short line each:
+
+| Event | Shown |
+|---|---|
+| `chat {"chat_id"}` | Nothing; the id goes in the address (`/build?chat=<id>`). |
+| `questions {"questions"}` | A question card; the stream ends. |
+| `planning`, `building`, `checking`, `reviewing` | "Planning your site…", "Writing the site…", "Checking the code…", "Reviewing the site…". |
+| `plan {"summary", "pages", "style"}` | "Plan: …", "Pages: …", "Style: …". |
+| `file {"path", "round"}` | "Writing <path>…"; an `.html` path joins the page picker. |
+| `preview {"url", "round"}` | A draft (a URL under `<AGENTACK_BUILD_URL>/preview/`) loads in the frame. The live site's `preview`, right before `published`, is left to `published`. |
+| `checks {"problems"}`, `review {"issues", "round"}` | "The checks passed." / "The checks found n problems:" with the list; "The review approved the site." / "The review asks for changes:" with the list. |
+| `fixing {"n_issues", "round"}` | "Fixing (round n): n issues to fix…". |
+| `summary {"text", "made_up", "suggestions"}` | A summary card: the text, a "Made up (please check)" list (`what: value`), and the suggestions as buttons. |
+| `published {"url", "site_id", "version"}`, `renamed {"url", "site_id", "name"}` | The link in the chat; the preview shows the live site, with "Open site". |
+| `refused {"reason"}` | The reason, marked; the preview is cleared at once (the service deletes the draft). Nothing after it is read. |
+| `failed {"code", "status"?}` | The code in plain words; a draft on screen is marked "not published". |
+
+The status line (`role="status"`) says what runs now; the live steps' pills are gone, since
+the feed shows every step they showed, and more. A stream that ends without one of the
+outcomes is treated as cut off: the page says the build may still be running and polls
+`GET /v1/chats/{id}` every 10 seconds until `build.running` is false. Coming back to a chat
+shows its messages (summaries as cards, "Failed: <code>" in plain words), its question card
+if it waits, its draft or its live site, and the running stage.
+
+**Question cards.** One `<fieldset>` per question with its text as the `<legend>`, a native
+radio per option (label, and description tied with `aria-describedby`), the recommended
+option marked "(recommended)" and preselected, and, only with `allow_custom`, a "Write your
+own" radio with a text field (200 characters; typing in it selects it). Submit sends
+`{"chat_id", "answers": {id: value}}` with every question answered (an empty own answer is
+asked for, nothing sent); Skip sends `"answers": "skip"`. A message sent instead goes as a
+message, and the service drops the questions. `409 not_waiting` reloads the chat.
+
+**Suggestions** put their `message` into the box (focused, editable); nothing is sent until
+Send.
+
+**The preview.** An `<iframe sandbox="allow-scripts allow-forms allow-popups"
+referrerpolicy="no-referrer">` from the page's HTML; `build.js` sets only its `src`, never
+its sandbox (never `allow-same-origin`, which would let a draft's scripts reach the build
+service's origin). It loads only (1) a draft URL under `<AGENTACK_BUILD_URL>/preview/<token>/`
+(pages stay under that prefix; the service answers 403 to a preview opened in a tab of its
+own, so there is no link to one) and (2) a live site's address that matches
+`data-sites-frame`. A guest's live site sends `frame-ancestors 'none'`, so for guests the
+live site is only a link. A desktop / phone width switch (`aria-pressed`), a page picker
+(the `file` events' `.html` paths that are relative, with no `..`), and Reload (after 25
+minutes a draft link is swapped for the fresh one `GET /v1/chats/{id}` gives). The same
+round's draft is not reloaded when the chat is polled. On wide screens the chat and the
+preview sit side by side; on phones the preview is below, and "Hide preview" collapses it.
+
+**Photos.** Up to 3, PNG, JPEG or WebP (by the browser's type, or the extension when it
+has none), not empty, at most 6,000,000 bytes together, all checked before anything is
+read; each problem is explained. Each gets a thumbnail (`URL.createObjectURL`, revoked when
+it is removed or sent), its name and size, a role (Photo, Logo, or Caption… with a field of
+up to 80 characters) and Remove. They are read and sent only with a message, and cleared
+once the build starts; on an error before it, they stay. The page says that their metadata
+is removed and that they become part of the public site. The service checks them again by
+their bytes (`image_invalid`, `image_too_large`, `413 payload_too_large`).
 
 JSON errors are `{"error": {"code", "message"}}`: 401 `unauthorized` (the page gets one
 fresh token and retries once), 403 `guest_builds_off`, 404 `not_found`, 409 `build_running`
-(the page polls that chat), 422 `validation_error`, 429 `rate_limited` and 503 `busy` (both
-with `Retry-After`, up to midnight UTC for daily caps), 502 `agentack_unavailable`. The page
-has words for each, and for the `failed` codes `quota_exhausted`, `shutdown`,
-`internal_error` and AgenTack's `site_limit_reached`, `update_limit`, `trial_limit`,
-`name_unavailable`, `name_not_allowed` and `key_expired`; anything else shows the service's
-message (at most 300 characters).
+(the page polls that chat) and `not_waiting`, 413 `payload_too_large`, 422
+`validation_error`, `image_invalid` and `image_too_large`, 429 `rate_limited` and 503
+`busy` (both with `Retry-After`), 502 `agentack_unavailable`. The page has words for each,
+and for the `failed` codes `quota_exhausted`, `llm_timeout`, `llm_unreachable`,
+`llm_invalid_output`, `llm_http_<status>`, `rate_limited`, `shutdown`, `internal_error` and
+AgenTack's `site_limit_reached`, `update_limit`, `trial_limit`, the name codes,
+`agentack_timeout`, `agentack_unreachable` and `key_expired`; anything else shows the
+service's message (at most 300 characters). Before an error, the message goes back in the
+box.
 
 "Your builds" on `/build` lists `GET /v1/chats` (10 at a time, "Show more" passes
-`next_cursor`): each title links to `/build?chat=<id>`, with the site's link or "Building
-now". It loads quietly: without a token it just stays hidden. Each page load gets one token
-(for this list), so loading `/build` more than 20 times an hour in one account runs into the
-token limit until the hour passes.
+`next_cursor`): each title links to `/build?chat=<id>`, with the site's link, "Building
+now" or "Waiting for your answers". It loads quietly: without a token it just stays hidden.
+Each page load gets one token (for this list), so loading `/build` more than 20 times an
+hour in one account runs into the token limit until the hour passes.
 
 ## API contract
 

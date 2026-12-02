@@ -74,3 +74,14 @@ def slug_for_host(host: str, sites_domain: str) -> str | None:
     if not is_site_label(label):
         return None
     return label
+
+
+def sites_frame_source(sites_base_url: str, sites_domain: str = "") -> str:
+    """The CSP source that matches every site's address, for /build's frame-src: with
+    subdomains "<scheme>://*.<domain>" (the port kept), else the sites host's origin, since
+    every site lives under it at /s/<slug>/. Built from settings only, like site_url()."""
+    base = urlsplit(sites_base_url.rstrip("/"))
+    scheme = base.scheme or "https"
+    if sites_domain:
+        return f"{scheme}://*.{sites_domain.strip().lower()}"
+    return f"{scheme}://{base.netloc.lower()}"

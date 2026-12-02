@@ -27,6 +27,7 @@ from app.api.trial import TrialKeys, origin_of
 from app.api.turnstile import TurnstileVerifier, Verifier
 from app.config import Settings, get_settings, load_zone
 from app.legal import Legal
+from app.siteurl import sites_frame_source
 from app.storage import mime
 from app.storage.layout import Layout
 from app.ui import Analytics
@@ -236,10 +237,14 @@ def create_app(
         settings.sites_base_url, keep_on, analytics, agents=True, legal=legal, sites_domain=settings.sites_domain
     )
     # Build with AI (README "Build with AI"): /build and /build.js only with a build URL. Its
-    # CSP may connect to the build service; no other page's may.
+    # CSP may connect to the build service and frame its drafts and the sites; no other page's may.
     app.state.build_page = build_page(facts, ag_header(facts)) if settings.build_url else None
     app.state.build_page_session = build_page(facts, ag_header(facts), signed_in=True) if settings.build_url else None
-    app.state.build_csp = pages.build_csp(origin_of(settings.build_url)) if settings.build_url else None
+    app.state.build_csp = (
+        pages.build_csp(origin_of(settings.build_url), sites_frame_source(settings.sites_base_url, settings.sites_domain))
+        if settings.build_url
+        else None
+    )
     install_error_handlers(app)
     app.include_router(router)
     app.include_router(trial.router)

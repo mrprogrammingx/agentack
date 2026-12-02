@@ -80,10 +80,15 @@ def page_csp(analytics: Analytics, ga_only: bool = False) -> str:
     )
 
 
-def build_csp(build_origin: str) -> str:
+def build_csp(build_origin: str, sites_source: str) -> str:
     """/build's CSP: PAGE_CSP, plus connect-src for the build service's origin (its fetch()
-    calls go there). Nothing else changes, and no other page gets that source."""
-    return PAGE_CSP.replace("connect-src 'self';", f"connect-src 'self' {build_origin};")
+    calls go there), frame-src for that origin (draft previews) and the sites (the live
+    site), and img-src blob: (thumbnails of the photos picked to upload, made in the page).
+    Nothing else changes, and no other page gets these sources."""
+    return (
+        PAGE_CSP.replace("connect-src 'self';", f"connect-src 'self' {build_origin}; frame-src {build_origin} {sites_source};")
+        .replace("img-src 'self' data:;", "img-src 'self' data: blob:;")
+    )
 
 
 def static_response(

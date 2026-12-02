@@ -71,7 +71,7 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     assert f'data-build-url="{BUILD}"' in r.text
     # Signed out: the sign-in card first, the chat hidden.
     assert '<div id="build-signin" class="card signin-card">' in r.text
-    assert '<div id="build-chat" hidden>' in r.text
+    assert '<div id="build-chat" class="build-studio" hidden>' in r.text
     for words in ("3 to 6 minutes", "leave this page and come back", "Never type personal or secret information"):
         assert words in r.text
     assert 'id="build-message"' in r.text and 'id="build-send"' in r.text
@@ -80,18 +80,51 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     # "Your builds" (GET /v1/chats), filled by build.js, hidden until there is one.
     assert '<section id="build-history" class="build-history" aria-labelledby="build-history-title" hidden>' in r.text
     assert 'id="build-chats"' in r.text and '<button type="button" id="build-more" class="secondary" hidden>' in r.text
+    # The split view: the chat, then the preview with its sandboxed frame (no src until a draft).
+    assert '<div id="build-chat" class="build-studio" hidden>' in r.text
+    assert '<section id="build-preview" class="build-preview" aria-labelledby="build-preview-title" hidden>' in r.text
+    frames = [attrs for tag, attrs in parts.tags if tag == "iframe"]
+    assert frames == [{"id": "build-frame", "title": "Preview of your site", "sandbox": "allow-scripts allow-forms allow-popups",
+                       "referrerpolicy": "no-referrer", "hidden": None}]
+    assert "allow-same-origin" not in r.text and "srcdoc" not in r.text
+    for words in ('id="build-width-desktop"', 'id="build-width-phone"', 'aria-pressed="true"', 'id="build-page"',
+                  'id="build-reload"', 'id="build-open"', 'aria-controls="build-preview-body" aria-expanded="true"'):
+        assert words in r.text, words
+    # Photos: 3, PNG / JPEG / WebP, 6 MB in all; metadata removed, part of the public site.
+    assert '<input type="file" id="build-photo-input" accept="image/png,image/jpeg,image/webp" multiple' in r.text
+    assert 'data-max-photos="3" data-max-photo-bytes="6000000"' in r.text
+    for words in ("Up to 6 MB in all", "removes their metadata", "become part of your site, which is public"):
+        assert words in r.text, words
+    assert 'data-sites-frame="http://localhost:8001"' in r.text  # path mode: the sites host
+    assert "build-steps" not in r.text  # the progress feed replaced the stage pills
     js = on.get("/build.js")
     assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript")
     assert js.headers["content-security-policy"] == PAGE_CSP
 
 
-def test_only_the_build_page_may_connect_to_the_build_service(on):
+def test_only_the_build_page_may_connect_to_frame_and_show_blobs(on):
     csp = on.get("/build").headers["content-security-policy"]
-    assert csp == PAGE_CSP.replace("connect-src 'self';", f"connect-src 'self' {BUILD};")
-    assert "script-src 'self';" in csp and "frame-ancestors 'none'" in csp
-    for path in ("/", "/dashboard", "/login", "/privacy", "/agents/dashboard", "/dashboard.js"):
-        assert BUILD not in on.get(path).headers["content-security-policy"], path
+    # Path mode (no AGENTACK_SITES_DOMAIN): every site lives on the sites host.
+    assert csp == (
+        PAGE_CSP.replace("connect-src 'self';", f"connect-src 'self' {BUILD}; frame-src {BUILD} http://localhost:8001;")
+        .replace("img-src 'self' data:;", "img-src 'self' data: blob:;")
+    )
+    assert "script-src 'self';" in csp and "frame-ancestors 'none'" in csp and "default-src 'none'" in csp
+    assert "child-src" not in csp and "unsafe" not in csp
+    for path in ("/", "/dashboard", "/login", "/privacy", "/agents/dashboard", "/dashboard.js", "/build.js"):
+        other = on.get(path).headers["content-security-policy"]
+        assert BUILD not in other and "frame-src" not in other and "blob:" not in other, path
     assert BUILD not in on.get("/v1/healthz").headers.get("content-security-policy", "")
+    r = on.get("/build")
+    assert r.headers["x-frame-options"] == "DENY"  # /build itself still can't be framed
+
+
+def test_with_site_subdomains_the_frame_source_is_the_sites_wildcard(build_settings, clock, mailer):
+    settings = replace(build_settings, sites_base_url="https://sites.example.com", sites_domain="example.com")
+    with client_for(settings, clock, mailer) as c:
+        r = c.get("/build")
+        assert f"frame-src {BUILD} https://*.example.com;" in r.headers["content-security-policy"]
+        assert 'data-sites-frame="https://*.example.com"' in r.text
 
 
 def test_a_build_url_with_a_path_allows_only_its_origin(build_settings, clock, mailer):
@@ -107,7 +140,7 @@ def test_a_signed_in_browser_starts_on_the_chat(build_settings, clock, mailer):
         r = web.get("/build")
         assert r.headers["vary"] == "Cookie"
         assert '<div id="build-signin" class="card signin-card" hidden>' in r.text
-        assert '<div id="build-chat">' in r.text and "Loading…" in r.text
+        assert '<div id="build-chat" class="build-studio">' in r.text and "Loading…" in r.text
         assert web.post("/v1/build-tokens", headers=SAME).status_code == 201
 
 
@@ -130,6 +163,13 @@ def test_privacy_says_what_the_builder_sends_where(on):
         "Free tiers of these providers may use what they receive to improve their models",
         "Never type personal or secret information into the builder",
         "Build tokens",
+        # Photos: to the build service only; the providers get the place, size and role.
+        "Photos you add",
+        "removes their metadata",
+        "publishes them as part of your site",
+        "the original photos you sent are never stored or logged",
+        "The AI model providers do not receive the photos themselves",
+        "A preview link works for 30 minutes",
     ):
         assert words in text, words
 

@@ -109,6 +109,9 @@ TRIAL_ENV = {
     "AGENTACK_INTERNAL_PORT": ({"api"}, "8002"),
     "AGENTACK_RESEND_API_KEY": ({"api"}, ""),
     "AGENTACK_MAIL_FROM": ({"api"}, ""),
+    # Build with AI (API only: the /build page, its CSP and /privacy).
+    "AGENTACK_BUILD_URL": ({"api"}, ""),
+    "AGENTACK_BUILD_PROVIDERS": ({"api"}, ""),
     # Who runs AgenTack (the About, Privacy and Terms pages; the footer).
     "AGENTACK_OPERATOR_NAME": ({"api", "sites"}, ""),
     "AGENTACK_OPERATOR_COUNTRY": ({"api"}, ""),

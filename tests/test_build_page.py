@@ -1,0 +1,168 @@
+"""Build with AI (/build): the page, its script and CSP, the links to it, the Privacy
+section, and the AGENTACK_BUILD_URL / AGENTACK_BUILD_PROVIDERS settings."""
+
+from __future__ import annotations
+
+import html
+from dataclasses import replace
+
+import pytest
+from helpers import BROWSER_BASE_URL, parse_page, same_origin_or_data
+from starlette.testclient import TestClient
+from test_email_login import SAME, FakeMailer, sign_in
+from test_trial_keys import SALT, clock  # noqa: F401 (fixtures)
+
+from app import config
+from app.api.main import create_app as create_api
+from app.api.pages import PAGE_CSP
+
+BUILD = "https://build.example.com"
+PROVIDERS = "Google (Gemini) & <OpenRouter>"
+
+
+@pytest.fixture
+def mailer() -> FakeMailer:
+    return FakeMailer()
+
+
+def client_for(settings, clock, mailer, base_url="http://localhost:8000"):
+    return TestClient(create_api(settings, clock=clock, mailer=mailer), base_url=base_url, raise_server_exceptions=False)
+
+
+@pytest.fixture
+def build_settings(settings):
+    return replace(settings, ip_hash_salt=SALT, build_url=BUILD, build_providers=PROVIDERS)
+
+
+@pytest.fixture
+def on(build_settings, clock, mailer):
+    with client_for(build_settings, clock, mailer) as c:
+        yield c
+
+
+@pytest.fixture
+def off(settings, clock, mailer):
+    with client_for(replace(settings, ip_hash_salt=SALT), clock, mailer) as c:
+        yield c
+
+
+def test_without_a_build_url_there_is_no_page_and_no_link(off):
+    assert off.get("/build").status_code == 404
+    assert off.get("/build.js").status_code == 404
+    for path in ("/", "/dashboard", "/privacy"):
+        page = off.get(path).text
+        assert "/build" not in page.replace("/build.js", ""), path
+        assert "Build with AI" not in page, path
+    assert "Coming soon" in off.get("/").text
+
+
+def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
+    r = on.get("/build")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    parts = parse_page(r.text)
+    scripts = [attrs.get("src") for attrs, text in parts.scripts]
+    assert scripts == ["/build.js"]
+    assert all(text.strip() == "" for _, text in parts.scripts)  # no inline script
+    assert not parts.styles
+    assert all(not name.startswith("on") for _, attrs in parts.tags for name in attrs)
+    assert all(same_origin_or_data(attrs.get("src")) for tag, attrs in parts.tags if tag in ("img", "script"))
+    assert '<meta name="robots" content="noindex">' in r.text
+    assert 'class="ag-home ag-app"' in r.text
+    assert f'data-build-url="{BUILD}"' in r.text
+    # Signed out: the sign-in card first, the chat hidden.
+    assert '<div id="build-signin" class="card signin-card">' in r.text
+    assert '<div id="build-chat" hidden>' in r.text
+    for words in ("3 to 6 minutes", "leave this page and come back", "Never type personal or secret information"):
+        assert words in r.text
+    assert 'id="build-message"' in r.text and 'id="build-send"' in r.text
+    # The build service takes messages of up to 4000 characters (agentack-agents BuildRequest).
+    assert 'maxlength="4000"' in r.text and 'data-max-chars="4000"' in r.text
+    # "Your builds" (GET /v1/chats), filled by build.js, hidden until there is one.
+    assert '<section id="build-history" class="build-history" aria-labelledby="build-history-title" hidden>' in r.text
+    assert 'id="build-chats"' in r.text and '<button type="button" id="build-more" class="secondary" hidden>' in r.text
+    js = on.get("/build.js")
+    assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript")
+    assert js.headers["content-security-policy"] == PAGE_CSP
+
+
+def test_only_the_build_page_may_connect_to_the_build_service(on):
+    csp = on.get("/build").headers["content-security-policy"]
+    assert csp == PAGE_CSP.replace("connect-src 'self';", f"connect-src 'self' {BUILD};")
+    assert "script-src 'self';" in csp and "frame-ancestors 'none'" in csp
+    for path in ("/", "/dashboard", "/login", "/privacy", "/agents/dashboard", "/dashboard.js"):
+        assert BUILD not in on.get(path).headers["content-security-policy"], path
+    assert BUILD not in on.get("/v1/healthz").headers.get("content-security-policy", "")
+
+
+def test_a_build_url_with_a_path_allows_only_its_origin(build_settings, clock, mailer):
+    with client_for(replace(build_settings, build_url="https://example.com/builder"), clock, mailer) as c:
+        csp = c.get("/build").headers["content-security-policy"]
+        assert "connect-src 'self' https://example.com;" in csp
+        assert 'data-build-url="https://example.com/builder"' in c.get("/build").text
+
+
+def test_a_signed_in_browser_starts_on_the_chat(build_settings, clock, mailer):
+    with client_for(build_settings, clock, mailer, BROWSER_BASE_URL) as web:
+        sign_in(web, mailer)
+        r = web.get("/build")
+        assert r.headers["vary"] == "Cookie"
+        assert '<div id="build-signin" class="card signin-card" hidden>' in r.text
+        assert '<div id="build-chat">' in r.text and "Loading…" in r.text
+        assert web.post("/v1/build-tokens", headers=SAME).status_code == 201
+
+
+def test_home_dashboard_and_header_link_to_build(on):
+    home = on.get("/").text
+    assert '<a href="/build">Build with AI</a>' in home  # header
+    assert 'href="/build" data-track="build_click"' in home and "Coming soon" not in home
+    dashboard = on.get("/dashboard").text
+    assert 'id="build-card"' in dashboard and '<a class="button" href="/build">Build with AI</a>' in dashboard
+    assert 'id="build-card"' not in on.get("/agents/dashboard").text
+
+
+def test_privacy_says_what_the_builder_sends_where(on):
+    page = on.get("/privacy").text
+    text = html.unescape(page)
+    assert 'id="builder"' in page
+    assert PROVIDERS in text and html.escape(PROVIDERS) in page  # escaped, named
+    for words in (
+        "AgenTack’s build service",
+        "Free tiers of these providers may use what they receive to improve their models",
+        "Never type personal or secret information into the builder",
+        "Build tokens",
+    ):
+        assert words in text, words
+
+
+def test_privacy_without_named_providers_still_reads_well(build_settings, clock, mailer):
+    with client_for(replace(build_settings, build_providers=""), clock, mailer) as c:
+        text = html.unescape(c.get("/privacy").text)
+        assert "sends them to its AI model providers to plan" in text
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("", ""), ("https://build.example.com/", "https://build.example.com"), ("http://localhost:8010", "http://localhost:8010"),
+     ("https://example.com/a/b", "https://example.com/a/b")],
+)
+def test_the_build_url_setting(monkeypatch, raw, expected):
+    monkeypatch.setenv("AGENTACK_BUILD_URL", raw)
+    assert config.load_settings().build_url == expected
+
+
+@pytest.mark.parametrize(
+    "raw", ["build.example.com", "ftp://example.com", "https://example.com; script-src *", "https://a.example, https://b",
+            "https://example.com/?x=1", "https://exa mple.com", "javascript:alert(1)"],
+)
+def test_a_bad_build_url_stops_the_start(monkeypatch, raw):
+    monkeypatch.setenv("AGENTACK_BUILD_URL", raw)
+    with pytest.raises(ValueError, match="AGENTACK_BUILD_URL"):
+        config.load_settings()
+
+
+def test_the_providers_setting_is_plain_text(monkeypatch):
+    monkeypatch.setenv("AGENTACK_BUILD_PROVIDERS", "  Google (Gemini)   and OpenRouter ")
+    assert config.load_settings().build_providers == "Google (Gemini) and OpenRouter"
+    monkeypatch.setenv("AGENTACK_BUILD_PROVIDERS", "x" * 201)
+    with pytest.raises(ValueError):
+        config.load_settings()

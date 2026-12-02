@@ -79,6 +79,10 @@ services:
       AGENTACK_INDEX_USER_SITES: ${AGENTACK_INDEX_USER_SITES:-false}
       # The hosted agentack-mcp endpoint shown on the home page, /docs and llms.txt (public, not a secret). Empty: not shown.
       AGENTACK_MCP_URL: ${AGENTACK_MCP_URL:-}
+      # Build with AI (README "Build with AI"): the separate build service's public address
+      # (public, not a secret) and the AI providers it uses, named on /privacy. Empty URL: no /build.
+      AGENTACK_BUILD_URL: ${AGENTACK_BUILD_URL:-}
+      AGENTACK_BUILD_PROVIDERS: ${AGENTACK_BUILD_PROVIDERS:-}
       # The internal key endpoint for agentack-mcp (README "Internal key endpoint"): a separate
       # app on this port, reachable only on agentack_net, never published, never in the tunnel.
       # The secret is a secret: only in .env, only the API. Empty: the internal app does not start.

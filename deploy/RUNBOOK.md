@@ -684,6 +684,51 @@ To turn trial keys off again, empty `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_K
 `.env` and run `docker compose up -d --wait`. Existing trial keys keep working until they
 expire.
 
+### Build with AI (the /build page)
+
+The AI site builder runs in the separate agentack-agents service (its own repository,
+container and `docs/DEPLOY.md`); AgenTack only needs its public address. Build tokens
+(`POST /v1/build-tokens`) and `account_id` on `GET /v1/account` work as soon as a version
+that has them is shipped (step j), with nothing to set. To turn on the page, first deploy
+agentack-agents and check that its address answers, then, VPS:
+
+```sh
+cd /opt/agentack
+nano .env
+docker compose up -d --wait
+grep -E '^AGENTACK_BUILD_(URL|PROVIDERS)=' .env
+curl -sS -o /dev/null -w '%{http_code}\n' "$AP_API/build"
+curl -sSI "$AP_API/build" | grep -i '^content-security-policy'
+curl -sS "$AP_API/privacy" | grep -c 'id="builder"'
+```
+
+A `.env` made from an older `deploy/prod.env.example` lacks the lines: copy the block that
+starts at `# Build with AI` from it. Set `AGENTACK_BUILD_URL` to the build service's public
+address (e.g. `https://build.example.com`, no trailing query) and `AGENTACK_BUILD_PROVIDERS`
+to the providers it really uses (e.g. `Google (Gemini) and OpenRouter`). Expected: api
+recreated and Healthy, the two lines, then `200`, a CSP whose `connect-src` is
+`'self' https://build.example.com` (your address's origin), and `1`. A malformed address
+stops the api at startup (`docker compose logs api` names the setting); fix it and run `up`
+again. In a browser: the header shows "Build with AI", and `/build` signed out shows the
+sign-in card; signed in, a short request ("a one-page site for a bakery") shows the steps and
+then a link, and the site appears on `/dashboard`.
+
+The build service allows CORS from exactly one origin, its `AGENT_ALLOWED_ORIGIN`: set it to
+the origin of `$AP_API` (no path, no trailing slash) in agentack-agents' `.env` (its
+`deploy/RUNBOOK.md`). The API the page uses is in docs/DESIGN.md "Build with AI". If `/build` shows
+"Could not reach the builder", open the browser's console: a CORS or CSP error there points
+at the build service's CORS settings or at a mistyped `AGENTACK_BUILD_URL`.
+
+The Privacy page changes while the setting is on. If that should count as a new version of
+the policy (accounts asked to agree again at their next email sign-in), bump
+`LEGAL_VERSION` in `app/legal.py` in the release that turns it on.
+
+To stop every build token of one account at once, revoke or delete its key (Admin page, or
+`agentack revoke-key KEY_ID`); its tokens stop on the next request. To turn the page off,
+empty `AGENTACK_BUILD_URL` and run `docker compose up -d --wait`: `/build` becomes a 404
+and the links go away. Tokens already given out still work until they expire (at most an
+hour); expired ones are deleted by the purger.
+
 ## k. Rollback
 
 ### Rolling back an update

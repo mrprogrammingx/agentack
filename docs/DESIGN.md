@@ -147,6 +147,96 @@ files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependenc
   `BEGIN IMMEDIATE`, so the API and the CLI can both run it); existing rows get the
   defaults, so existing keys stay standard with no expiry.
 
+## Build with AI
+
+The AI site builder (README "Build with AI") lives in **agentack-agents**, a separate
+service and container that uses only the public `/v1` API with the person's own account.
+AgenTack adds a stable account id, short-lived build tokens and the `/build` page, all off
+until `AGENTACK_BUILD_URL` is set (the account id and the token endpoints are always on).
+
+**Account id.** `keys.account_id`: `acct_` + `secrets.token_urlsafe(16)`, made in
+`db.create_key`, so it never encodes the key, its row id or the email. Key rotation
+(`rotate_account_key`) copies it to the new key, and keeping guest sites
+(`keep_trial_key`) copies the guest key's id to the kept key. A key with an email gets it
+at email sign-in from that same row, so one email account has one id. `migrate()` gives
+older keys ids (keys sharing an email share one). Not unique on purpose: a rotated
+(revoked) key keeps the id of the account it was.
+
+**Tokens.** Table `build_tokens(token_hash, account_id, created_at, expires_at,
+revoked_at)`; `token_hash` is SHA-256 of `ap_bt_` + `token_urlsafe(32)`. A token names an
+account, not a key: `build_token_key` resolves it on every request to the account's one
+unrevoked key, so it follows a rotation and stops the moment the account has no unrevoked
+key (revoked or deleted), or more than one (ambiguous, for the operator). The key's own
+expiry still applies (a guest's token ends with the guest time: `key_expired`).
+
+- `require_site_access` (auth.py) accepts `BUILD_TOKEN_RE` Bearers, then falls back to
+  `require_key`. Only `GET /v1/account` and the `/v1/sites` routes use it. `require_key`
+  can't accept a token (`KEY_RE` needs exactly 43 characters after `ap_`, `trial_` or
+  `kept_`), so every other route refuses one with the usual 401.
+- `POST /v1/build-tokens` and `DELETE /v1/build-tokens` use `require_key` behind
+  `routes.from_this_origin`: with the session cookie, `email_login.same_origin` (the check
+  every cookie write uses); with a Bearer key, refused when `Sec-Fetch-Site` is anything but
+  `same-origin` or `none`, or `Origin` is another origin; a program with neither header
+  passes. No key and no cookie is the usual 401.
+- Minting runs under the write lock: at most `BUILD_TOKENS_PER_HOUR` (20) rows with
+  `created_at` in the last hour per account, revoked ones included, else 429 with
+  `Retry-After` until the oldest leaves the window. A token lasts `BUILD_TOKEN_MINUTES` (60).
+  The response is `no-store`.
+- `DELETE` sets `revoked_at` on the account's live tokens. `delete_key` deletes the
+  account's tokens once no unrevoked key has its id. The purger deletes rows past
+  `expires_at` (always older than the hour the limit counts).
+
+**The page.** `/build` and `/build.js` are 404 without the setting. The page's CSP is
+`PAGE_CSP` with the build service's **origin** added to `connect-src`; no other response
+gets it. No analytics. `build.js` reads `data-build-url`, signs in with the email session
+or the tab's dashboard key (`sessionStorage`, as the dashboard keeps it), and keeps the
+token only in memory, getting a new one when less than 15 minutes are left. Calls to the
+build service send `credentials: "omit"`, `referrerPolicy: "no-referrer"`,
+`redirect: "error"` and the token as a Bearer; the API key never goes there. Everything
+the service returns is shown with `textContent`; a site link must parse as http(s) and
+opens with `rel="noopener noreferrer"`. Chat ids must match `^[A-Za-z0-9_-]{1,100}$`.
+
+**The build service's API, as `/build.js` uses it.** agentack-agents serves it (its
+`agent/service.py`, `agent/pipeline.py` and README); this page must follow it, not the other
+way round. The base is `AGENTACK_BUILD_URL`. Its CORS allows exactly one origin, AgenTack's
+product origin (`AGENT_ALLOWED_ORIGIN`): `GET` and `POST` with `Authorization` and
+`Content-Type`, `Retry-After` exposed, never credentials. Every call carries the build token
+as a Bearer; the service checks it with AgenTack's `GET /v1/account` and keys chats and
+build counters by an HMAC of `account_id`, so chats survive a new token or a rotated key.
+
+| Request | Answer |
+|---|---|
+| `POST /v1/build` `{"message", "chat_id": null \| "<id>"}` | A new build (`null`) or a follow-up in that chat (a rename-only message, such as "call it sweet-lisbon", is a rename with no AI call). `message` is 1 to 4000 characters, so the page's box allows 4000. `200 text/event-stream`, or a JSON error. |
+| `GET /v1/chats/{chat_id}` | `{"chat_id", "created_at", "updated_at", "messages": [{"role": "user" \| "service", "text", "at"}], "site": {"id", "url", "version"} \| null, "build": {"running": true, "stage"} \| {"running": false}}`, `no-store`. 404 `not_found` for an unknown chat or another account's. |
+| `GET /v1/chats?limit=&cursor=` | The account's chats, most recently updated first: `{"chats": [{"chat_id", "title", "created_at", "updated_at", "site", "build"}], "next_cursor"}`; `title` is the first message cut to 80 characters; `limit` 1 to 50 (the page asks for 10); `next_cursor` is `null` on the last page. |
+
+The stream (`event: <name>` and one `data:` line of JSON per event): `chat {"chat_id"}`
+first; then `planning`, `building`, `checking`, `reviewing` (each `{}`, and `checking` and
+`reviewing` can repeat) and `fixing {"n_issues", "round"}` (at most 2 rounds); then exactly
+one of `published {"url", "site_id", "version"}`, `renamed {"url", "site_id", "name"}`,
+`refused {"reason"}` or `failed {"code"}` (sometimes with an AgenTack `"status"`). A
+`: ping` comment comes every 15 seconds and is skipped. The build runs to the end even if
+the page leaves. A stream that ends without one of the four outcomes is treated as cut off:
+the page says the build may still be running and polls `GET /v1/chats/{id}` every 10
+seconds until `build.running` is false. The chat's `service` messages are the service's own
+summaries ("Published version 2: …", "Refused: …", "Failed: <code>"); the page shows them,
+with a failure code in plain words.
+
+JSON errors are `{"error": {"code", "message"}}`: 401 `unauthorized` (the page gets one
+fresh token and retries once), 403 `guest_builds_off`, 404 `not_found`, 409 `build_running`
+(the page polls that chat), 422 `validation_error`, 429 `rate_limited` and 503 `busy` (both
+with `Retry-After`, up to midnight UTC for daily caps), 502 `agentack_unavailable`. The page
+has words for each, and for the `failed` codes `quota_exhausted`, `shutdown`,
+`internal_error` and AgenTack's `site_limit_reached`, `update_limit`, `trial_limit`,
+`name_unavailable`, `name_not_allowed` and `key_expired`; anything else shows the service's
+message (at most 300 characters).
+
+"Your builds" on `/build` lists `GET /v1/chats` (10 at a time, "Show more" passes
+`next_cursor`): each title links to `/build?chat=<id>`, with the site's link or "Building
+now". It loads quietly: without a token it just stays hidden. Each page load gets one token
+(for this list), so loading `/build` more than 20 times an hour in one account runs into the
+token limit until the hour passes.
+
 ## API contract
 
 All API routes are under `/v1`. Every route except `/v1/healthz` needs a key. Requests and
@@ -554,6 +644,9 @@ threat that matters, so the dashboard is built to leave no opening:
 | Key persisted in the browser | Kept in a variable for the tab only. Only if the owner ticks the box is it also kept in that tab's `sessionStorage`, cleared on tab close, sign-out, any 401 and untick; never in localStorage, cookies, the URL or the DOM. Scripts on the API origin can read it there; the strict CSP and the absence of HTML-injection sinks are the mitigation. |
 | Clickjacking the dashboard | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
 | A forged, replayed or misclicked admin action | Only a POST from the API's own origin, with a valid admin session, a one-time token bound to that session, action and item, and `ADMIN_PASSWORD` again (wrong ones count toward the sign-in lockout). A done token never acts twice. Buttons sit only on detail pages and open a confirmation page first; every attempt is in the append-only admin log. |
+| A build token stolen from the build service or the page | It opens only `GET /v1/account` and the site routes, for one account, for at most 60 minutes; never key management, sign-in or more tokens. Stored only as a hash; `DELETE /v1/build-tokens`, revoking the key or deleting the account stops it at once. |
+| Another site minting tokens with someone's session | `POST /v1/build-tokens` takes the cookie only from this origin (`Sec-Fetch-Site`/`Origin`), like every cookie write; a user's site on a sibling subdomain is `same-site`, not `same-origin`, and is refused. |
+| The build page talking to more hosts than it needs | Only `/build`'s CSP adds a `connect-src` source, and only the build service's origin; the setting is validated so nothing can break out of the CSP source. |
 | Error pages leaking request data | One static 404 body for every cause; nothing from the request is reflected. |
 
 ## Known limits and trade-offs

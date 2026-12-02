@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException
 from app.ui import (
     ANALYTICS_JS_BYTES,
     ANALYTICS_SCRIPT,
+    BUILD_JS_BYTES,
     DASHBOARD_JS_BYTES,
     FAVICON_CACHE,
     FAVICONS,
@@ -29,6 +30,8 @@ from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
 from app.ui.pages import (
     AGENTS_DASHBOARD_PATH,
     AGENTS_LOGIN_PATH,
+    BUILD_PATH,
+    BUILD_SCRIPT,
     CONNECT_PATH,
     CV_PATH,
     DASHBOARD_PATH,
@@ -75,6 +78,12 @@ def page_csp(analytics: Analytics, ga_only: bool = False) -> str:
         f"img-src 'self' data:{extra['img-src']}; connect-src 'self'{extra['connect-src']}; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
+
+
+def build_csp(build_origin: str) -> str:
+    """/build's CSP: PAGE_CSP, plus connect-src for the build service's origin (its fetch()
+    calls go there). Nothing else changes, and no other page gets that source."""
+    return PAGE_CSP.replace("connect-src 'self';", f"connect-src 'self' {build_origin};")
 
 
 def static_response(
@@ -229,6 +238,26 @@ async def dashboard(request: Request) -> Response:
 async def agents_dashboard(request: Request) -> Response:
     state = request.app.state
     return static_response(request, state.agents_dashboard_page, HTML, state.dashboard_csp)
+
+
+# Build with AI: only with AGENTACK_BUILD_URL (else both are 404).
+@router.api_route(BUILD_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def build(request: Request) -> Response:
+    state = request.app.state
+    if state.build_page is None:
+        raise HTTPException(404)
+    session = state.email_login is not None and bool(session_cookie(request)[0])
+    page = state.build_page_session if session else state.build_page
+    response = static_response(request, page, HTML, state.build_csp)
+    response.headers["Vary"] = "Cookie"
+    return response
+
+
+@router.api_route(BUILD_SCRIPT, methods=["GET", "HEAD"], include_in_schema=False)
+async def build_script(request: Request) -> Response:
+    if request.app.state.build_page is None:
+        raise HTTPException(404)
+    return static_response(request, BUILD_JS_BYTES, JS)
 
 
 @router.api_route("/dashboard.js", methods=["GET", "HEAD"], include_in_schema=False)

@@ -743,6 +743,11 @@ def _agents_signin(legal: Legal = NO_LEGAL) -> str:
 # agent pages; dashboard.js keeps the address in step).
 LOGIN_PATH = "/login"
 DASHBOARD_PATH = "/dashboard"
+# Build with AI (README "Build with AI"): only with AGENTACK_BUILD_URL.
+BUILD_PATH = "/build"
+BUILD_SCRIPT = "/build.js"
+# The build service accepts messages of up to 4000 characters.
+BUILD_MAX_CHARS = 4000
 
 
 def _email_signin(legal: Legal = NO_LEGAL) -> str:
@@ -838,12 +843,14 @@ def dashboard_page(
     contact_email: str = "",
     legal: Legal = NO_LEGAL,
     sites_domain: str = "",
+    build: bool = False,
 ) -> bytes:
     """The dashboard shell. All behaviour is in /dashboard.js; nothing inline. agents=True is
     the agent dashboard (/agents/login and /agents/dashboard): API key sign-in only. Otherwise
     the human one (/login and /dashboard), in the light AgenTack style with the product
     header (header_html): with a guest_url (free keys on) it leads with "Try as a guest" and
-    folds the API key form away."""
+    folds the API key form away. build: a "Build with AI" card linking to /build (only
+    with AGENTACK_BUILD_URL)."""
     signin = (
         _agents_signin(legal)
         if agents
@@ -890,6 +897,16 @@ def dashboard_page(
             if keep_enabled
             else ""
         )
+        + (
+            '<div id="build-card" class="publish-card">\n'
+            "<h3>Build with AI</h3>\n"
+            '<p class="hint">Describe the site you want; the builder makes it and publishes it here, '
+            "in about 3 to 6 minutes.</p>\n"
+            f'<p><a class="button" href="{BUILD_PATH}">Build with AI</a></p>\n'
+            "</div>\n"
+            if build
+            else ""
+        )
         # data-address: every site's address with "<slug>" in it; the script shows the
         # address for the name being typed (README "Site names").
         + f'<div id="publish" class="publish-card" data-address="{escape(site_url(SLUG_PLACEHOLDER, sites_base_url, sites_domain))}">\n'
@@ -933,6 +950,69 @@ def dashboard_page(
         "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True,
         header_html=header_html, favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
         footer=site_footer(legal),
+    ).encode("utf-8")
+
+
+def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False) -> bytes:
+    """/build: one text box, a Send button and the build's live steps. All behaviour is in
+    /build.js (nothing inline); it reads the build service's address from data-build-url.
+    Signed out, the sign-in card shows first. signed_in (the browser sent a session cookie)
+    starts on the chat instead, so a reload doesn't flash the sign-in; build.js shows the
+    card again if the session turns out to be dead. No analytics: people type their
+    requests here."""
+    legal = facts.legal
+    chat_hidden, signin_hidden = ("", " hidden") if signed_in else (" hidden", "")
+    body = (
+        '<section class="ag-app-hero">\n'
+        "<h1>Build with AI</h1>\n"
+        '<p class="ag-sub">Describe the website you want. AgenTack’s builder plans it, writes it, checks it '
+        "and publishes it to your account.</p>\n"
+        "</section>\n"
+        '<noscript><p class="error">Build with AI needs JavaScript.</p></noscript>\n'
+        f'<section id="build" data-build-url="{escape(facts.build_url, quote=True)}" '
+        f'data-login-path="{LOGIN_PATH}" data-max-chars="{BUILD_MAX_CHARS}" aria-label="Build with AI">\n'
+        f'<div id="build-signin" class="card signin-card"{signin_hidden}>\n'
+        "<h2>Sign in to build</h2>\n"
+        "<p>The builder publishes the site to your AgenTack account, so sign in first. Then come back "
+        "to this page.</p>\n"
+        f'<p><a class="button" href="{LOGIN_PATH}">Sign in</a></p>\n'
+        "</div>\n"
+        f'<div id="build-chat"{chat_hidden}>\n'
+        '<p id="build-limits" data-clarity-mask="True" class="status" hidden></p>\n'
+        '<ul class="build-notes">\n'
+        "<li>A build takes about 3 to 6 minutes. You can leave this page and come back: the address in "
+        "your browser brings you back to this chat.</li>\n"
+        "<li>Ask for changes in the same chat (“make it blue”) and the same site is updated.</li>\n"
+        f'<li>Never type personal or secret information: what you type goes to the build service and its '
+        f'AI model providers (see the <a href="{escape(legal.privacy_href)}#builder">Privacy Policy</a>).</li>\n'
+        "</ul>\n"
+        '<ol id="build-log" data-clarity-mask="True" class="build-log" aria-label="Chat" aria-live="polite"></ol>\n'
+        '<ol id="build-steps" class="build-steps" aria-label="Progress" hidden></ol>\n'
+        '<p id="build-status" class="status" role="status" aria-live="polite">'
+        + ("Loading…" if signed_in else "")
+        + "</p>\n"
+        '<p id="build-error" class="error" role="alert"></p>\n'
+        '<form id="build-form" class="build-form" novalidate>\n'
+        '<label for="build-message">What should your site be?</label>\n'
+        f'<textarea id="build-message" data-clarity-mask="True" rows="3" maxlength="{BUILD_MAX_CHARS}" '
+        f'placeholder="{escape(SOON_EXAMPLE, quote=True)}" required></textarea>\n'
+        '<div class="toolbar">\n'
+        '<button type="submit" id="build-send">Send</button>\n'
+        '<button type="button" id="build-new" class="secondary" hidden>New chat</button>\n'
+        "</div>\n"
+        "</form>\n"
+        # The account's earlier builds (GET /v1/chats on the build service), filled by build.js.
+        '<section id="build-history" class="build-history" aria-labelledby="build-history-title" hidden>\n'
+        '<h2 id="build-history-title">Your builds</h2>\n'
+        '<ul id="build-chats" data-clarity-mask="True" class="build-chats"></ul>\n'
+        '<button type="button" id="build-more" class="secondary" hidden>Show more</button>\n'
+        "</section>\n"
+        "</div>\n"
+        "</section>"
+    )
+    return render_page(
+        "Build with AI", body, "link", noindex=True, scripts=(BUILD_SCRIPT,), header_html=header_html,
+        favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app", footer=site_footer(legal),
     ).encode("utf-8")
 
 
@@ -1032,6 +1112,10 @@ class ProductFacts:
     founder: Founder | None = None
     # AGENTACK_SITES_DOMAIN: where sites live (app/siteurl.py). Empty: <sites>/s/<slug>/.
     sites_domain: str = ""
+    # AGENTACK_BUILD_URL and AGENTACK_BUILD_PROVIDERS (README "Build with AI"). Empty
+    # build_url: no /build page, no link to it, nothing about it on /privacy.
+    build_url: str = ""
+    build_providers: str = ""
 
     @property
     def api(self) -> str:
@@ -1292,9 +1376,11 @@ AGENTACK_FAVICON_LINKS = (
 
 def ag_header(facts: ProductFacts) -> str:
     """The header on the people's pages. Only people's pages here: Connect (when there is an
-    MCP URL, so /connect exists), Dashboard and Start free; the agent pages are reached
+    MCP URL, so /connect exists), Build with AI (when there is a build URL, so /build
+    exists), Dashboard and Start free; the agent pages are reached
     from the sections marked "For developers"."""
     connect = f'<a href="{CONNECT_PATH}">Connect</a>\n' if facts.mcp_url else ""
+    connect += f'<a href="{BUILD_PATH}">Build with AI</a>\n' if facts.build_url else ""
     github = (
         f'<a href="{escape(facts.github_url)}" rel="noopener">GitHub</a>\n' if facts.github_url else ""
     )
@@ -1484,9 +1570,26 @@ SOON_EXAMPLE = "A page for my bakery with the menu and opening hours"
 
 
 def _coming_soon(facts: ProductFacts) -> str:
-    """The builder that needs no agent, not live yet: a badge, one line that makes sense on
-    its own, a link to what works today, and a picture of the box (aria-hidden: nothing to
-    type in or press, nothing focusable)."""
+    """The builder that needs no agent: with a build URL, live (a link to /build); without,
+    "Coming soon": a badge, one line that makes sense on its own, a link to what works
+    today, and a picture of the box (aria-hidden: nothing to type in or press, nothing
+    focusable)."""
+    if facts.build_url:
+        return (
+            '<section class="section soon-band" aria-labelledby="soon-title">\n'
+            '<div class="soon-copy">\n'
+            '<p class="soon-badge">New</p>\n'
+            '<h2 id="soon-title">No agent needed: build with AI</h2>\n'
+            "<p>Describe your site in a sentence. AgenTack’s builder makes it, checks it and publishes it, "
+            "in about 3 to 6 minutes.</p>\n"
+            f'<p><a class="soon-link" href="{BUILD_PATH}" data-track="build_click">Build with AI '
+            '<span aria-hidden="true">→</span></a></p>\n'
+            "</div>\n"
+            '<div class="soon-box" aria-hidden="true">\n'
+            f'<p class="soon-quote">“{escape(SOON_EXAMPLE)}”</p>\n'
+            "</div>\n"
+            "</section>\n"
+        )
     link = (
         f'<a class="soon-link" href="{CONNECT_PATH}#claude">Add to Claude <span aria-hidden="true">→</span></a>'
         if facts.mcp_url
@@ -1911,7 +2014,9 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
         analytics.append(
             "The dashboards get Google Analytics page views only"
             + (", never Clarity." if data.clarity else ".")
-            + " This page, the Terms and About, and the sign-in confirmation pages have no analytics."
+            + " This page, the Terms and About, "
+            + ("Build with AI, " if facts.build_url else "")
+            + "and the sign-in confirmation pages have no analytics."
         )
         analytics.append("The sites people publish never get analytics from AgenTack.")
     else:
@@ -1945,6 +2050,12 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
         "<strong>Your agreement</strong> to the Terms and this policy: which version you agreed to, and when.",
         *analytics,
     ]
+    if facts.build_url:
+        collected.append(
+            "<strong>Build tokens</strong>: when you use Build with AI, your browser gets a short-lived code "
+            "that lets the builder publish to your account for an hour. We store it only as a hash and delete "
+            "it once it has expired."
+        )
 
     processors = [
         "<strong>Cloudflare</strong>: delivers all traffic to AgenTack, and runs the Turnstile bot check behind "
@@ -1955,6 +2066,8 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
         processors.append("<strong>Google</strong>: Google Analytics, as described above.")
     if data.clarity:
         processors.append("<strong>Microsoft</strong>: Microsoft Clarity, as described above.")
+    if facts.build_url:
+        processors.append(_builder_processor(facts))
     processors.append("<strong>Our hosting provider</strong>: the servers that store and serve AgenTack and your sites.")
 
     keep_words = " unless you keep them" if trial is None or trial.keep_enabled else ""
@@ -2002,6 +2115,7 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
         + _section("processors", "Who processes data for us", _ul(processors)
                    + "<p>We share data with them only to run AgenTack. We don’t sell personal data.</p>\n")
         + _section("retention", "How long we keep it", _ul(retention))
+        + (_section("builder", "Build with AI", _builder_privacy(facts)) if facts.build_url else "")
         + _section(
             "rights",
             "Your rights",
@@ -2028,6 +2142,31 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
         + "</article>\n"
     )
     return _legal_page(facts, "Privacy Policy", _seo(facts, PRIVACY_TITLE, PRIVACY_DESCRIPTION, PRIVACY_PATH), body)
+
+
+def _providers(facts: ProductFacts) -> str:
+    return escape(facts.build_providers) if facts.build_providers else "its AI model providers"
+
+
+def _builder_processor(facts: ProductFacts) -> str:
+    named = f" ({escape(facts.build_providers)})" if facts.build_providers else ""
+    return (
+        "<strong>The AgenTack build service and its AI model providers</strong>" + named + ": when you use "
+        "Build with AI, they receive what you type and the files of the site being built."
+    )
+
+
+def _builder_privacy(facts: ProductFacts) -> str:
+    """What Build with AI sends where (only while AGENTACK_BUILD_URL is set)."""
+    return (
+        f'<p>When you use <a href="{BUILD_PATH}">Build with AI</a>, what you type and the files of the site it '
+        "makes are sent to AgenTack’s build service, a separate server. It sends them to "
+        f"{_providers(facts)} to plan, write and review your site. Free tiers of these providers may use "
+        "what they receive to improve their models.</p>\n"
+        "<p><strong>Never type personal or secret information into the builder</strong>: no passwords, "
+        "keys, health or bank details, and nothing about other people you wouldn’t publish. The site it "
+        "builds is public, like every AgenTack site.</p>\n"
+    )
 
 
 def terms_page(facts: ProductFacts) -> bytes:

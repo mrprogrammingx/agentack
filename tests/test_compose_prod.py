@@ -218,6 +218,8 @@ def test_prod_env_example_has_placeholders_only():
         "AGENTACK_OPERATOR_ADDRESS",
         "AGENTACK_INDEX_USER_SITES",
         "AGENTACK_MCP_URL",
+        "AGENTACK_BUILD_URL",
+        "AGENTACK_BUILD_PROVIDERS",
         "AGENTACK_INTERNAL_SECRET",
         "AGENTACK_INTERNAL_PORT",
         "AGENTACK_RESEND_API_KEY",
@@ -229,6 +231,7 @@ def test_prod_env_example_has_placeholders_only():
     assert env["AGENTACK_CLIENT_IP_HEADER"] == "CF-Connecting-IP"
     assert env["AGENTACK_GA_ID"] == env["AGENTACK_CLARITY_ID"] == env["AGENTACK_PRIVACY_URL"] == ""
     assert env["AGENTACK_MCP_URL"] == ""  # optional; the real hostname is set only on the server
+    assert env["AGENTACK_BUILD_URL"] == env["AGENTACK_BUILD_PROVIDERS"] == ""  # likewise
     # A secret, generated on the server; never filled in here.
     assert env["AGENTACK_INTERNAL_SECRET"] == "" and env["AGENTACK_INTERNAL_PORT"] == "8002"
     assert env["AGENTACK_RESEND_API_KEY"] == env["AGENTACK_MAIL_FROM"] == ""

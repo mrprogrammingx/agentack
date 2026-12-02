@@ -12,7 +12,7 @@ from dataclasses import dataclass
 # "Last updated" on both pages, and the version people accept when they make an account
 # (stored on the account). Bump it when either page changes in substance; accounts that
 # accepted an older version are asked again at their next email sign-in.
-LEGAL_VERSION = "2026-12-01"
+LEGAL_VERSION = "2026-12-02"
 
 ABOUT_PATH = "/about"
 PRIVACY_PATH = "/privacy"

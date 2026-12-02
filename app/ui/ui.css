@@ -1830,6 +1830,28 @@ td {
   color: var(--success);
 }
 
+/* /admin actions: the Danger zone on detail pages and the confirmation form. */
+.admin-danger {
+  margin: 2rem 0 0;
+  border-color: var(--danger-border);
+}
+
+.admin-danger h2 {
+  margin-top: 0;
+}
+
+.admin-danger form {
+  margin: 0;
+}
+
+.admin-confirm {
+  max-width: 28rem;
+}
+
+.admin-confirm input[type="password"] {
+  width: 100%;
+}
+
 /* API host home page: the AgenTack brand. Light only, scoped to body.ag-home so the other
    pages keep their own look. The glow is pure radial-gradients; the prompt box is shown
    disabled (the builder is not live yet). Text pairs meet WCAG AA on --ag-bg and white. */

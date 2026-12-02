@@ -25,7 +25,7 @@ from app.api.service import (
 )
 from app.api.trial import TrialKeys
 from app.api.turnstile import TurnstileVerifier, Verifier
-from app.config import Settings, get_settings
+from app.config import Settings, get_settings, load_zone
 from app.legal import Legal
 from app.storage import mime
 from app.storage.layout import Layout
@@ -123,7 +123,9 @@ def create_app(
         if mailer is not None and len(settings.ip_hash_salt) >= trial.MIN_SALT_LENGTH
         else None
     )
-    # /admin exists only when ADMIN_PASSWORD is set (and long enough).
+    # /admin exists only when ADMIN_PASSWORD is set (and long enough). An unknown
+    # AGENTACK_ADMIN_TIMEZONE stops the start either way.
+    admin_zone = load_zone(settings.admin_timezone)
     app.state.admin = (
         admin.AdminAuth(
             settings.admin_password,
@@ -131,6 +133,7 @@ def create_app(
             settings.client_ip_header,
             clock,
             settings.data_dir,
+            zone=admin_zone,
         )
         if settings.admin_password
         else None

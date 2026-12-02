@@ -266,7 +266,8 @@ support can tell them apart.
 | `TRIAL_KEY_TTL_MINUTES` | both | 60 | How long a trial key works. |
 | `TRIAL_KEYS_PER_IP_PER_DAY` | both | 3 | Trial keys per visitor IP in any 24 hours. |
 | `PURGE_INTERVAL_SECONDS` | purger | 300 | How often expired trial sites are deleted. |
-| `ADMIN_PASSWORD` | API | empty | Turns on the read-only `/admin` pages (stats, sites, keys, names); at least 16 characters. Empty: `/admin` is a 404. A secret: only in `.env`. |
+| `ADMIN_PASSWORD` | API | empty | Turns on the `/admin` pages (stats, sites, keys, names, the admin log, and the operator actions); at least 16 characters. Empty: `/admin` is a 404. A secret: only in `.env`. |
+| `AGENTACK_ADMIN_TIMEZONE` | API | empty | An IANA time zone such as `Europe/Berlin`: the `/admin` pages show times in it, with UTC in brackets. Display only; everything is stored, compared and logged in UTC, and the per-day counts stay UTC days. Empty: UTC. An unknown name stops the API at startup. |
 | `AGENTACK_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
 | `AGENTACK_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
 | `AGENTACK_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
@@ -583,7 +584,7 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 | `http://localhost:8000/pricing` | For people: what is free (guest sites, free accounts, with their limits from the trial settings), what a full account adds (the API's limits), and how to get one today: no checkout; an email step only with a contact address, then the operator's `upgrade-key`. No prices or plan names. |
 | `http://localhost:8000/security` | For people: how every site is sandboxed, how keys and sign-in cookies are protected, the name filter, and how to report a site (the abuse address, else the About page). |
 | `http://localhost:8000/.well-known/security.txt` | RFC 9116: `Contact` (`AGENTACK_ABUSE_EMAIL`), `Expires` (computed at startup, 364 days ahead), `Preferred-Languages`, `Canonical` and `Policy` (`/security`). No file (404) without an abuse address. |
-| `http://localhost:8000/admin` | For the operator, read-only, behind `ADMIN_PASSWORD`: stats, and lists of sites, temporary sites, keys and names under `/admin/…`. A 404 when it isn't set. See below. |
+| `http://localhost:8000/admin` | For the operator, behind `ADMIN_PASSWORD`: stats, lists of sites, temporary sites, keys and names, the admin log, and the operator actions under `/admin/…`. A 404 when it isn't set. See below. |
 
 Pages for people stay at the top (`/`, `/dashboard`); pages for agents and developers live
 under `/agents/`. The API server serves these HTML routes: `/`, `/login`, `/dashboard`, `/agents/docs`,
@@ -658,8 +659,8 @@ the usual 404. After changing the logo, redraw the social card with
 `uv run python scripts/make_og_image.py`.
 
 **Admin page.** Set `ADMIN_PASSWORD` (at least 16 characters; try
-`openssl rand -base64 24`) to get `/admin`, a read-only view of the server for its
-operator. Every page has the same sections:
+`openssl rand -base64 24`) to get `/admin`: the operator's view of the server, and the
+browser way to run the operator commands. Every page has the same sections:
 
 | Path | What it shows |
 | --- | --- |
@@ -667,23 +668,51 @@ operator. Every page has the same sections:
 | `/admin/sites` | Every live site: name, address, kind, owner key, version, files and size, created, updated, trial expiry, key revoked, expired awaiting purge, old names. Search by name or site id; filter by kind, key id or renamed; sort; 50 per page. `/admin/sites/{id}` adds its old names with their hold end and redirect, the trial marker on disk, and its files. |
 | `/admin/temporary` | Live trial sites, soonest expiry first, with time left and their key's sites and updates against the trial limits; then the recently purged ones (their "expired" marker) with when they were purged. |
 | `/admin/keys` | Every key: id, name, kind and state, email, created, expires, revoked, kept, sites and updates against its limits, publishes. Search by id, name or email; filter by kind and state; sort. `/admin/keys/{id}` lists its sites. |
-| `/admin/names` | The latest renames, then every released name (deleted or renamed sites'): when, the hold end, who it is held from, and where a renamed one redirects. |
+| `/admin/names` | The latest renames, then every released name (deleted or renamed sites'): when, the hold end, who it is held from, and where a renamed one redirects. `/admin/names/{name}` shows everything that holds one name (a live site, its release record, its "expired" notice, its redirect). |
+| `/admin/log` | The admin log, newest first, filterable by action: every operator action from the page or the CLI, with when, where from, the item (linked while it exists) and the result. `/admin/log/{id}` is one line; it is also the result page after an action. |
 
-Times are UTC with a relative hint ("in 23 min"). Every number is read from the database
-or the data folder, with the same code the API and the CLI use (limits, name holds, file
-sizes). The pages never show an API key, a key hash, an IP hash or a session token; email
-addresses appear only on the key pages, for answering the people they belong to. Abuse
-reports arrive by email (`AGENTACK_ABUSE_EMAIL`) and the server records none, so there is
-no abuse list. Nothing can be changed from the page yet: the operator commands
-(`delete-site`, `revoke-key`, `delete-key`, `upgrade-key`, `trial-disable`,
-`release-name`) stay in the CLI.
+Times are UTC with a relative hint ("in 23 min"); with `AGENTACK_ADMIN_TIMEZONE` set
+(say `Europe/Berlin`) they read "2026-12-02 12:30 (11:30 UTC)", the UTC date added when it
+differs, and every page names the zone. Every number is read from the database or the data
+folder, with the same code the API and the CLI use (limits, name holds, file sizes). The
+pages never show an API key, a key hash, an IP hash or a session token; email addresses
+appear only on the key pages, for answering the people they belong to. Abuse reports arrive
+by email (`AGENTACK_ABUSE_EMAIL`) and the server records none, so there is no abuse list.
+
+**Admin actions.** Each detail page has a "Danger zone" with the operator commands that
+apply to it. Each runs the same service method as its CLI command, so both give the same
+result, and none can be undone:
+
+| Action | CLI command | Button on | What it changes |
+| --- | --- | --- | --- |
+| Delete a site | `delete-site NAME --yes` | `/admin/sites/{id}` | Unpublished at once (a plain 404), files and database row deleted; its name held from every key, its owner's too, for 90 days; its old names stop redirecting. The key keeps working. |
+| Revoke a key | `revoke-key ID` | `/admin/keys/{id}` | The key stops working at once; its sites stay live, its email stays. |
+| Upgrade a key | `upgrade-key ID` | `/admin/keys/{id}` (kept keys) | A kept key becomes standard: trial limits lifted from it and its sites. |
+| Delete a key | `delete-key ID --yes` | `/admin/keys/{id}` | Every site of the key deleted as above (names held 90 days), then the key and its email. |
+| Release a name | `release-name NAME` | `/admin/names/{name}` | Anyone may take the name now: its hold, "expired" notice and redirect end. Refused while a live site has it. |
+| Revoke all trial keys | `trial-disable --yes` | `/admin/temporary` | Every valid trial key revoked, their sites shown as expired at once (the purger deletes the files). New visitors still get trial keys until `TURNSTILE_SECRET_KEY` is emptied and the api restarted. |
+
+The purge has no button: the purger already runs every `PURGE_INTERVAL_SECONDS`.
+
+- A button only opens a confirmation page, which names the item, says what will happen and
+  that it can't be undone, and asks for `ADMIN_PASSWORD` again. Cancel comes first.
+- A wrong password does nothing and counts toward the same lockout as the sign-in.
+- The form carries a one-time token: an HMAC (with the session key) of the session cookie,
+  the action, the item and a random nonce. Another session, item or action, or a forged
+  token, is refused. One action runs at a time, and a form whose token already completed
+  an action only answers "already done" (the SHA-256 of its nonce is in the log line).
+- After an action, a 303 to `/admin/log/{id}`, which says what changed.
+- The admin log (table `admin_log`) gets one line per action, done or refused, from the page
+  and from the CLI alike: when (UTC), where from (`admin page` or `cli`), the action, the
+  site id and name, key id or name, and the result. Never a key, hash, IP, email, password
+  or token. Database triggers refuse every UPDATE and DELETE on it.
 
 - The password is compared in constant time. After 5 wrong passwords from one IP in
   15 minutes, that IP gets 429 even for the right one until the window passes.
 - Signing in sets an `HttpOnly`, `SameSite=Strict` cookie (`Secure` over https) for 12
   hours, signed with a key that is random per process: a restart signs you out, and no
   session is stored.
-- Sign-in and sign-out must come from the API's own origin. The pages send
+- Sign-in, sign-out and every action must come from the API's own origin. The pages send
   `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` and a CSP with no scripts;
   search, filters and paging are plain GET forms and links.
 

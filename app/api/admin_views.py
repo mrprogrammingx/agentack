@@ -1,6 +1,6 @@
-"""The /admin lists and detail pages: sites, temporary (trial) sites, keys and names.
-
-Read-only. Every number comes from the DB (app/storage/db.py, admin_* queries) or the data
+"""The /admin lists and detail pages: sites, temporary (trial) sites, keys, names and the
+admin log. The pages only read; actions start from their Danger zone buttons
+(app/api/admin_actions.py). Every number comes from the DB (app/storage/db.py, admin_* queries) or the data
 layout (app/storage/layout.py); every rule (limits, name holds, file sizes) comes from the
 same SiteService methods the API and the CLI use, never a copy. Pages are plain HTML with
 GET forms, so they work under the admin CSP, which allows no scripts at all.
@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 
 from app.api.purge import MARKER_DAYS
 from app.api.service import SiteService
-from app.names import RELEASE_DAYS
+from app.names import RELEASE_DAYS, is_site_label
 from app.storage import db
 from app.storage.layout import SITE_ID_RE
 
@@ -35,6 +35,7 @@ SECTIONS = (
     ("/admin/temporary", "Temporary sites"),
     ("/admin/keys", "Keys"),
     ("/admin/names", "Names"),
+    ("/admin/log", "Log"),
 )
 
 esc = html.escape
@@ -75,15 +76,41 @@ def relative(moment: datetime, now: datetime) -> str:
     return f"in {words}" if seconds > 0 else f"{words} ago"
 
 
+def zone_name(now: datetime) -> str:
+    """The display zone's IANA name, or "" for UTC. `now` carries the zone (admin._show
+    passes the clock converted to AGENTACK_ADMIN_TIMEZONE)."""
+    key = getattr(now.tzinfo, "key", "") or ""
+    return "" if key in ("", "UTC", "Etc/UTC") else key
+
+
+def clock_text(moment: datetime, now: datetime) -> str:
+    """"2026-12-02 12:30 UTC", or with a zone set "2026-12-02 13:30 (12:30 UTC)"; the UTC
+    date is repeated only when it differs from the local one (near midnight)."""
+    utc = moment.astimezone(UTC)
+    if not zone_name(now):
+        return f"{utc:%Y-%m-%d %H:%M} UTC"
+    local = moment.astimezone(now.tzinfo)
+    in_utc = f"{utc:%H:%M}" if local.date() == utc.date() else f"{utc:%Y-%m-%d %H:%M}"
+    return f"{local:%Y-%m-%d %H:%M} ({in_utc} UTC)"
+
+
+def times_hint(now: datetime) -> str:
+    """The "Times in ..." line every page shows, naming the display zone."""
+    zone = zone_name(now)
+    where = f"{esc(zone)} time, UTC in brackets" if zone else "UTC"
+    return f"Times in {where}, as of {esc(clock_text(now, now))}"
+
+
 def when(stamp: str | None, now: datetime) -> str:
-    """A UTC time with a relative hint, or a dash."""
+    """A time (stored in UTC) in the display zone, with a relative hint, or a dash. The
+    <time> element keeps the UTC ISO value."""
     if not stamp:
         return '<span class="hint">–</span>'
     moment = _parse(stamp)
     if moment is None:
         return esc(stamp)
     return (
-        f'<time datetime="{esc(stamp)}">{esc(stamp[:16].replace("T", " "))} UTC</time>'
+        f'<time datetime="{esc(stamp)}">{esc(clock_text(moment, now))}</time>'
         f' <span class="hint">{relative(moment, now)}</span>'
     )
 
@@ -111,6 +138,40 @@ def _key_link(key_id: int, label: str | None = None) -> str:
 def _address(service: SiteService, slug: str) -> str:
     url = service.site_url(slug)
     return f'<a href="{esc(url)}" rel="noreferrer">{esc(url)}</a>'
+
+
+# Danger zone: the buttons that start an action (app/api/admin_actions.py)
+
+# action -> (what its item is, button label on the detail page)
+ACTIONS: dict[str, tuple[str, str]] = {
+    "delete-site": ("site", "Delete this site…"),
+    "revoke-key": ("key", "Revoke this key…"),
+    "upgrade-key": ("key", "Upgrade to a standard key…"),
+    "delete-key": ("key", "Delete this key and its sites…"),
+    "release-name": ("name", "Release this name now…"),
+    "trial-disable": ("all", "Revoke all valid trial keys…"),
+}
+
+
+def button(action: str, item: str) -> str:
+    """A detail page's button: a POST to the confirmation page."""
+    return (
+        f'<form method="post" action="/admin/act/{esc(action)}/{esc(item)}">'
+        f'<button type="submit" class="danger">{esc(ACTIONS[action][1])}</button></form>'
+    )
+
+
+def danger_zone(buttons: list[str]) -> str:
+    if not buttons:
+        return ""
+    return (
+        '<section class="card admin-danger" aria-labelledby="danger-title">\n'
+        '<h2 id="danger-title">Danger zone</h2>\n'
+        '<p class="hint">Each button first shows what it will do and asks for the admin password again. '
+        "None of these can be undone.</p>\n"
+        '<div class="actions">' + "".join(buttons) + "</div>\n</section>\n"
+    )
+
 
 
 # Page parts
@@ -272,7 +333,7 @@ def sites_body(service: SiteService, now: datetime, params: Mapping[str, str]) -
                       'maxlength="19" size="8"></label>')
     return (
         '<section class="admin">\n'
-        + head("Sites", f"Every live site. Times in UTC, as of {esc(db.iso(now))}.", "/admin/sites")
+        + head("Sites", f"Every live site. {times_hint(now)}.", "/admin/sites")
         + filters("/admin/sites", q, "Name or site id", selects)
         + table(_SITE_HEADERS, [_site_row(service, r, now) for r in rows], "No sites match.")
         + pager("/admin/sites", current, page, total)
@@ -314,7 +375,7 @@ def site_body(service: SiteService, now: datetime, site_id: str) -> str | None:
     }.get(marker, f"trial, expires {marker}" if marker else "")
     return (
         '<section class="admin">\n'
-        + head(f"Site {row['slug']}", f"Site id <code>{esc(row['id'])}</code>. Times in UTC.", "/admin/sites")
+        + head(f"Site {row['slug']}", f"Site id <code>{esc(row['id'])}</code>. {times_hint(now)}.", "/admin/sites")
         + facts([
             ("Address", _address(service, row["slug"])),
             ("Kind and state", _site_state(row, now)),
@@ -331,6 +392,7 @@ def site_body(service: SiteService, now: datetime, site_id: str) -> str | None:
         + "<h2>Files</h2>\n"
         + table(["Path", "Size"], file_rows, "No files on disk for the live version.")
         + more
+        + danger_zone([button("delete-site", row["id"])])
         + "</section>"
     )
 
@@ -372,7 +434,7 @@ def temporary_body(service: SiteService, now: datetime, params: Mapping[str, str
     ]
     return (
         '<section class="admin">\n'
-        + head("Temporary sites", f"Free trial sites, soonest expiry first. Times in UTC, as of {esc(db.iso(now))}.",
+        + head("Temporary sites", f"Free trial sites, soonest expiry first. {times_hint(now)}.",
                "/admin/temporary")
         + f'<p class="hint">Every trial key may have {limits.max_sites} sites and {limits.max_updates} updates; each '
         f"site up to {limits.max_files} files, {size(limits.max_file_bytes)} per file and "
@@ -385,6 +447,7 @@ def temporary_body(service: SiteService, now: datetime, params: Mapping[str, str
         "then the marker is removed.</p>\n"
         + table(["Name", "Purged", "Marker removed"], purged, f"No trial site purged in the last {MARKER_DAYS} days.")
         + pager("/admin/temporary", {"page": str(page) if page > 1 else ""}, purged_page, len(markers), "ppage")
+        + danger_zone([button("trial-disable", "all")])
         + "</section>"
     )
 
@@ -447,7 +510,7 @@ def keys_body(service: SiteService, now: datetime, params: Mapping[str, str]) ->
     return (
         '<section class="admin">\n'
         + head("Keys", "Every API key: its record, never the key itself. Emails are personal data: "
-               "use them only to answer or contact the person.", "/admin/keys")
+               f"use them only to answer or contact the person. {times_hint(now)}.", "/admin/keys")
         + filters("/admin/keys", q, "Key id, name or email", selects)
         + table(_KEY_HEADERS, [_key_cells(service, r, now) for r in rows], "No keys match.")
         + pager("/admin/keys", current, page, total)
@@ -470,7 +533,7 @@ def key_body(service: SiteService, now: datetime, raw_id: str) -> str | None:
     caps = service.key_limits(row["kind"])
     return (
         '<section class="admin">\n'
-        + head(f"Key {key_id}", "The key's record, never the key itself. Times in UTC.", "/admin/keys")
+        + head(f"Key {key_id}", f"The key's record, never the key itself. {times_hint(now)}.", "/admin/keys")
         + facts([
             ("Name", esc(row["name"])),
             ("Kind and state", _key_state(row, now)),
@@ -488,6 +551,11 @@ def key_body(service: SiteService, now: datetime, raw_id: str) -> str | None:
         + f'<h2>Its sites</h2>\n<p class="hint"><a href="/admin/sites?key={key_id}">Open in the sites list</a></p>\n'
         + table([h for h in _SITE_HEADERS if h != "Owner key"],
                 [_site_row(service, r, now, with_key=False) for r in sites], "This key has no sites.")
+        + danger_zone(
+            ([] if row["revoked_at"] else [button("revoke-key", str(key_id))])
+            + ([button("upgrade-key", str(key_id))] if row["kind"] == db.KIND_KEPT else [])
+            + [button("delete-key", str(key_id))]
+        )
         + "</section>"
     )
 
@@ -509,7 +577,7 @@ def _name_cells(service: SiteService, row, now: datetime, hold_start: str) -> li
         what = "deleted site" if not row["moved_site"] else "renamed site, since deleted"
         redirect = '<span class="hint">none</span>'
     return [
-        esc(row["name"]),
+        f'<a href="/admin/names/{esc(row["name"])}">{esc(row["name"])}</a>',
         what,
         when(row["released_at"], now),
         when(service.hold_end(row["released_at"]), now),
@@ -543,7 +611,7 @@ def names_body(service: SiteService, now: datetime, params: Mapping[str, str]) -
     return (
         '<section class="admin">\n'
         + head("Names", f"Names of deleted and renamed sites. A name is held for {RELEASE_DAYS} days: only the key that "
-               "gave it up can take it back meanwhile (after an operator delete, nobody can).", "/admin/names")
+               f"gave it up can take it back meanwhile (after an operator delete, nobody can). {times_hint(now)}.", "/admin/names")
         + "<h2>Latest renames</h2>\n"
         + table(_NAME_HEADERS, [_name_cells(service, r, now, hold_start) for r in renames], "No renames on record.")
         + "<h2>Released names</h2>\n"
@@ -553,6 +621,119 @@ def names_body(service: SiteService, now: datetime, params: Mapping[str, str]) -
         + '<p class="hint">A name leaves this list when a site takes it again, or when the operator releases it early '
         "(<code>agentack release-name</code>).</p>\n"
         "</section>"
+    )
+
+
+def name_body(service: SiteService, now: datetime, raw: str) -> str | None:
+    """/admin/names/{name}: everything that holds a name: a live site, its release record, its
+    "expired" marker and its redirect file."""
+    name = raw.lower()
+    if not is_site_label(name):
+        return None
+    hold_start = service.hold_start()
+    with _connect(service) as conn:
+        row = db.released_name(conn, name)
+        site = db.get_site_by_slug(conn, name)
+    expired = service.layout.is_expired(name)
+    moved = service.layout.read_moved(name)
+    if row is None and site is None and not expired and moved is None:
+        return None
+    items: list[tuple[str, str]] = [("Live site", _site_link(site["id"], name) if site else "none")]
+    if row is not None:
+        cells = _name_cells(service, row, now, hold_start)
+        items += [("What happened", cells[1]), ("Released", cells[2]), ("Hold ends", cells[3]), ("State", cells[4])]
+    else:
+        items.append(("Release record", "none"))
+    items.append(("“Expired” notice", "shown (a purged trial site)" if expired else "none"))
+    items.append(("Redirect", f"to {esc(moved[0])} until {when(moved[1], now)}" if moved else "none"))
+    can_release = site is None and (row is not None or expired or moved is not None)
+    return (
+        '<section class="admin">\n'
+        + head(f"Name {name}", f"What holds this name. {times_hint(now)}.", "/admin/names")
+        + facts(items)
+        + danger_zone([button("release-name", name)] if can_release else [])
+        + "</section>"
+    )
+
+
+# The admin log (append-only; app/storage/db.py)
+
+
+def _log_item(conn, row) -> str:
+    """The item a log line names, linked if it still exists."""
+    parts = []
+    if row["site_id"] or row["site_name"]:
+        label = row["site_name"] or row["site_id"]
+        live = row["site_id"] and SITE_ID_RE.fullmatch(row["site_id"]) and conn.execute(
+            "SELECT 1 FROM sites WHERE id = ?", (row["site_id"],)).fetchone()
+        parts.append("site " + (_site_link(row["site_id"], label) if live else esc(label)))
+    if row["key_id"] is not None:
+        live = conn.execute("SELECT 1 FROM keys WHERE id = ?", (row["key_id"],)).fetchone()
+        parts.append(_key_link(row["key_id"]) if live else f"key {int(row['key_id'])}")
+    if row["name"]:
+        parts.append(f'name <a href="/admin/names/{esc(row["name"])}">{esc(row["name"])}</a>'
+                     if is_site_label(row["name"]) else "name " + esc(row["name"]))
+    if parts:
+        return ", ".join(parts)
+    return "all trial keys" if row["action"] == "trial-disable" else "–"
+
+
+def _result(row) -> str:
+    return _badge("done", "ok") if row["result"] == "done" else _badge("refused", "warn")
+
+
+def log_body(service: SiteService, now: datetime, params: Mapping[str, str]) -> str:
+    action = param(params, "action", db.LOG_ACTIONS)
+    page = page_number(params)
+    with _connect(service) as conn:
+        total, rows = db.admin_log(conn, action=action, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+        cells = [
+            [f'<a href="/admin/log/{int(r["id"])}">{when(r["at"], now)}</a>', esc(r["source"]), esc(r["action"]),
+             _log_item(conn, r), _result(r), esc(r["detail"])]
+            for r in rows
+        ]
+    selects = [_select("action", "Action", [("", "All actions"), *((a, a) for a in db.LOG_ACTIONS)], action)]
+    return (
+        '<section class="admin">\n'
+        + head("Log", f"Every operator action, from this page or the CLI, newest first. Lines are never changed "
+               f"or removed. {times_hint(now)}.", "/admin/log")
+        + f'<form class="admin-filters" method="get" action="/admin/log">\n{"".join(selects)}\n'
+        '<button type="submit">Apply</button>\n<a href="/admin/log">Clear</a>\n</form>\n'
+        + table(["When", "From", "Action", "Item", "Result", "Detail"], cells, "No operator actions yet.")
+        + pager("/admin/log", {"action": action}, page, total)
+        + "</section>"
+    )
+
+
+def log_entry_body(service: SiteService, now: datetime, arg: tuple[str, bool]) -> str | None:
+    """/admin/log/{id}: one line; also the result page after an action."""
+    raw, again = arg
+    if not raw.isdigit() or not 1 <= int(raw) <= 2**63 - 1:
+        return None
+    with _connect(service) as conn:
+        row = db.get_log(conn, int(raw))
+        if row is None:
+            return None
+        item = _log_item(conn, row)
+    title = "Done" if row["result"] == "done" else "Refused"
+    banner = (
+        '<p class="error" role="status">Already done: this form was sent before, so nothing changed this time.</p>\n'
+        if again else ""
+    )
+    return (
+        '<section class="admin">\n'
+        + head(f"{title}: {row['action']}", f"Admin log line {int(row['id'])}. {times_hint(now)}.", "/admin/log")
+        + banner
+        + facts([
+            ("Result", _result(row)),
+            ("What happened", esc(row["detail"])),
+            ("Action", esc(row["action"])),
+            ("Item", item),
+            ("When", when(row["at"], now)),
+            ("From", esc(row["source"])),
+        ])
+        + '<p><a href="/admin/log">All log lines</a> · <a href="/admin">Overview</a></p>\n'
+        + "</section>"
     )
 
 

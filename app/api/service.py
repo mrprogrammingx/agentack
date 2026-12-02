@@ -245,6 +245,22 @@ def check_trial_files(files: list[UploadFile], limits: TrialLimits) -> None:
                 raise TrialRejected(reason, f"{f.path!r}: {message}.")
 
 
+@dataclass(frozen=True)
+class OperatorResult:
+    """What an operator action (SiteService.op_*) did. message is one line for the operator,
+    with no secret in it; reason is a short code when refused. log_id: its admin_log line."""
+
+    done: bool
+    message: str
+    log_id: int
+    reason: str = ""
+    count: int = 0
+    extra: int = 0
+    key_id: int | None = None
+    site_id: str | None = None
+    name: str | None = None
+
+
 class PurgeRefused(Exception):
     """The purge was asked to delete a site whose key is not an expired trial key."""
 
@@ -857,7 +873,106 @@ class SiteService:
                 removed += 1
         return removed
 
-    # Operator actions (CLI only)
+    # Operator actions: the CLI and /admin both call the op_* methods, which hold every check
+    # (the CLI used to make some of them itself), call the methods below, and write one
+    # admin_log line, done or refused. The same action gives the same result from either.
+
+    def _log(self, source: str, action: str, done: bool, detail: str, *, nonce_hash: str | None = None,
+             site_id: str | None = None, site_name: str | None = None, key_id: int | None = None,
+             name: str | None = None) -> int:
+        with self._connect() as conn:
+            return db.add_log(
+                conn, at=self.now(), source=source, action=action, result="done" if done else "refused",
+                detail=detail, site_id=site_id, site_name=site_name, key_id=key_id, name=name, nonce_hash=nonce_hash,
+            )
+
+    def log_refused(self, source: str, action: str, reason: str, message: str, **item: Any) -> OperatorResult:
+        log_id = self._log(source, action, False, message, **item)  # a refusal never uses up a token
+        return OperatorResult(False, message, log_id, reason=reason,
+                              key_id=item.get("key_id"), site_id=item.get("site_id"),
+                              name=item.get("name") or item.get("site_name"))
+
+    def op_delete_site(self, raw_name: str, *, source: str, nonce_hash: str | None = None) -> OperatorResult:
+        """agentack delete-site: any site, by name, at once (an abuse report)."""
+        name = raw_name.strip().lower()
+        row = self.operator_delete_site(name) if names.is_site_label(name) else None
+        if row is None:
+            return self.log_refused(source, "delete-site", "missing", f"no live site named {name!r}", site_name=name)
+        detail = (f"deleted site {row['slug']} of key {row['key_id']}; its name is held from every key for "
+                  f"{names.RELEASE_DAYS} days")
+        log_id = self._log(source, "delete-site", True, detail, nonce_hash=nonce_hash, site_id=row["id"],
+                           site_name=row["slug"], key_id=int(row["key_id"]))
+        return OperatorResult(True, detail, log_id, key_id=int(row["key_id"]), site_id=row["id"], name=row["slug"])
+
+    def op_revoke_key(self, key_id: int, *, source: str, nonce_hash: str | None = None) -> OperatorResult:
+        """agentack revoke-key: the key stops working at once; its sites stay live."""
+        with self._connect() as conn:
+            db.begin(conn)
+            try:
+                row = db.get_key(conn, key_id)
+                if row is None or row["revoked_at"] is not None:
+                    db.rollback(conn)
+                else:
+                    db.revoke_key(conn, key_id, self.now())
+                    db.commit(conn)
+            except BaseException:
+                db.rollback(conn)
+                raise
+        if row is None:
+            return self.log_refused(source, "revoke-key", "missing", f"no key with id {key_id}", key_id=key_id)
+        if row["revoked_at"] is not None:
+            return self.log_refused(source, "revoke-key", "already",
+                                f"key {key_id} was already revoked at {row['revoked_at']}", key_id=key_id)
+        log_id = self._log(source, "revoke-key", True, f"revoked key {key_id}; its sites stay live",
+                           nonce_hash=nonce_hash, key_id=key_id)
+        return OperatorResult(True, f"revoked key {key_id}", log_id, key_id=key_id, name=row["name"])
+
+    def op_delete_key(self, key_id: int, *, source: str, nonce_hash: str | None = None) -> OperatorResult:
+        """agentack delete-key: every site of the key, then the key and its email."""
+        try:
+            sites = self.delete_key(key_id)
+        except RuntimeError as exc:
+            return self.log_refused(source, "delete-key", "busy", str(exc), key_id=key_id)
+        if sites is None:
+            return self.log_refused(source, "delete-key", "missing", f"no key with id {key_id}", key_id=key_id)
+        detail = f"deleted key {key_id}, its {sites} sites and its email"
+        log_id = self._log(source, "delete-key", True, detail, nonce_hash=nonce_hash, key_id=key_id)
+        return OperatorResult(True, detail, log_id, count=sites, key_id=key_id)
+
+    def op_upgrade_key(self, key_id: int, *, source: str, nonce_hash: str | None = None) -> OperatorResult:
+        """agentack upgrade-key: a kept key becomes standard."""
+        try:
+            sites = self.upgrade_key(key_id)
+        except ValueError as exc:
+            return self.log_refused(source, "upgrade-key", "not_kept", str(exc), key_id=key_id)
+        detail = f"key {key_id} is now a standard key; trial restrictions lifted from it and its {sites} sites"
+        log_id = self._log(source, "upgrade-key", True, detail, nonce_hash=nonce_hash, key_id=key_id)
+        return OperatorResult(True, detail, log_id, count=sites, key_id=key_id)
+
+    def op_disable_trials(self, *, source: str, nonce_hash: str | None = None) -> OperatorResult:
+        """agentack trial-disable: revoke every valid trial key, show its sites as expired now."""
+        keys, sites = self.disable_trials()
+        detail = f"revoked {keys} trial keys; {sites} sites now show as expired"
+        log_id = self._log(source, "trial-disable", True, detail, nonce_hash=nonce_hash)
+        return OperatorResult(True, detail, log_id, count=keys, extra=sites)
+
+    def op_release_name(self, raw_name: str, *, source: str, nonce_hash: str | None = None) -> OperatorResult:
+        """agentack release-name: anyone may take a held name now."""
+        name = raw_name.strip().lower()
+        if not names.is_site_label(name):
+            return self.log_refused(source, "release-name", "invalid", f"{name!r} can't name a site", name=name[:64])
+        with self._connect() as conn:
+            taken = db.name_taken(conn, name)
+        if taken:
+            return self.log_refused(source, "release-name", "taken",
+                                f"a live site is named {name!r}; delete it first", name=name)
+        if not self.release_name_early(name):
+            return self.log_refused(source, "release-name", "not_held",
+                                f"{name!r} was not held; any key can already take it", name=name)
+        detail = f"released {name!r}: any key can take it now"
+        log_id = self._log(source, "release-name", True, detail, nonce_hash=nonce_hash, name=name)
+        return OperatorResult(True, detail, log_id, name=name)
+
 
     def operator_delete_site(self, slug: str) -> sqlite3.Row | None:
         """Delete any site by slug, whatever its key (an abuse report). Same delete path as

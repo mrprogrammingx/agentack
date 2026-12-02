@@ -549,12 +549,15 @@ but their sites stay live.
 
 ### Admin page
 
-The read-only operator pages at `$AP_API/admin`: the overview (the same numbers as
-`trial-stats`, as charts, plus disk use and a 14-day table), and lists with search, filters
-and paging of every site (`/admin/sites`), the trial sites by expiry and the recently purged
-ones (`/admin/temporary`), every key with its email if it has one (`/admin/keys`), and the
-held and renamed names (`/admin/names`). No keys, hashes or IP hashes are ever shown. It
-changes nothing: every action is still a CLI command. To turn it on, VPS:
+The operator pages at `$AP_API/admin`: the overview (the same numbers as `trial-stats`, as
+charts, plus disk use and a 14-day table), and lists with search, filters and paging of
+every site (`/admin/sites`), the trial sites by expiry and the recently purged ones
+(`/admin/temporary`), every key with its email if it has one (`/admin/keys`), the held and
+renamed names (`/admin/names`) and the admin log (`/admin/log`). No keys, hashes or IP
+hashes are ever shown. The detail pages have a "Danger zone" with the operator commands
+(delete a site, revoke, upgrade or delete a key, release a name, revoke all trial keys):
+each asks for the password again and writes a line in the admin log, as the CLI commands
+do. To turn it on, VPS:
 
 ```sh
 cd /opt/agentack
@@ -567,7 +570,14 @@ Put the generated value in `.env` as `ADMIN_PASSWORD=…` (at least 16 character
 in your password manager, never in a chat or screenshot). Expected: the api container is
 recreated and Healthy, and `$AP_API/admin` shows a sign-in form. Empty the value and run
 the same `up` to turn the page off again (`/admin` becomes a 404). Five wrong passwords
-from one IP lock that IP out for 15 minutes; a restart of the api signs everyone out.
+from one IP, at the sign-in or on an action, lock that IP out for 15 minutes; a restart of
+the api signs everyone out.
+
+To see times in your own time zone, add `AGENTACK_ADMIN_TIMEZONE=Europe/Berlin` (any IANA
+name) to `.env` and run the same `up`. Expected: the pages say "Times in Europe/Berlin time,
+UTC in brackets" and show times like `2026-12-02 12:30 (11:30 UTC)`. A misspelt name stops
+the api at startup (`docker compose logs api` names the setting); fix it and run `up` again.
+Stored times, the CLI, the purger and the admin log stay UTC.
 
 Behind Cloudflare, also turn off Email Obfuscation for the admin pages, or every email on
 `/admin/keys` shows as `[email protected]`: Cloudflare swaps addresses for a script that
@@ -581,9 +591,16 @@ Keys page shows full email addresses; every other page keeps Email Obfuscation o
 ### Abuse reports
 
 If someone reports a trial site (phishing, malware, spam), take the site's name from the URL
-(the first label of `https://<name>.<zone>/`, or the part after `/s/` in an old link). With
-the admin page on, `$AP_API/admin/sites?q=NAME` shows the site, its key and that key's other
-sites (the same as `site-info`). Then, VPS:
+(the first label of `https://<name>.<zone>/`, or the part after `/s/` in an old link).
+
+In the browser (admin page on): open `$AP_API/admin/sites?q=NAME`, then the site. Its page
+shows the owner key; under Danger zone, **Delete this site…**, check the name and address on
+the confirmation page, enter the admin password, **Delete the site**. Expected: the result
+page says "Done: delete-site" and the address answers 404. To stop the key too, open it
+(the Owner key link) and use **Revoke this key…** the same way. Both lines are on
+`$AP_API/admin/log`.
+
+The CLI does the same (and writes the same log lines), VPS:
 
 ```sh
 cd /opt/agentack
@@ -597,7 +614,10 @@ files at once (the URL becomes a plain 404) and prints the `revoke-key` line to 
 key. The deleted site's name stays unavailable to every key, its owner's too, for 90 days, so
 nobody can reuse the reported address (nor the site's earlier names, if it was renamed; their
 redirects end at once); `agentack release-name NAME` frees a name early
-(only when you mean to hand it to someone else). If trial keys are being abused at scale, stop them all:
+(only when you mean to hand it to someone else; in the browser: the name's page under
+`$AP_API/admin/names`, **Release this name now…**). If trial keys are being abused at scale,
+stop them all, in the browser from `$AP_API/admin/temporary`, **Revoke all valid trial keys…**,
+or:
 
 ```sh
 docker compose exec api agentack trial-disable --yes

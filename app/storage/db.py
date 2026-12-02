@@ -114,6 +114,31 @@ CREATE TABLE IF NOT EXISTS site_renames (
     renamed_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS site_renames_site ON site_renames(site_id, renamed_at);
+-- Operator actions (README "Admin page"): one line per action, from the admin page or the CLI.
+-- Append-only: the triggers below refuse every UPDATE and DELETE, and no code path tries one.
+-- Never a key, hash, IP, email, password or token: nonce_hash is the SHA-256 of a one-time
+-- form token's random part, so a replayed admin form is recognised and does nothing twice.
+CREATE TABLE IF NOT EXISTS admin_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    at          TEXT NOT NULL,
+    source      TEXT NOT NULL CHECK (source IN ('admin page', 'cli')),
+    action      TEXT NOT NULL,
+    result      TEXT NOT NULL CHECK (result IN ('done', 'refused')),
+    detail      TEXT NOT NULL DEFAULT '',
+    site_id     TEXT,
+    site_name   TEXT,
+    key_id      INTEGER,
+    name        TEXT,
+    nonce_hash  TEXT
+);
+CREATE INDEX IF NOT EXISTS admin_log_at ON admin_log(at);
+CREATE INDEX IF NOT EXISTS admin_log_action ON admin_log(action, at);
+CREATE UNIQUE INDEX IF NOT EXISTS admin_log_nonce_done ON admin_log(nonce_hash)
+    WHERE nonce_hash IS NOT NULL AND result = 'done';
+CREATE TRIGGER IF NOT EXISTS admin_log_no_update BEFORE UPDATE ON admin_log
+BEGIN SELECT RAISE(ABORT, 'admin_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS admin_log_no_delete BEFORE DELETE ON admin_log
+BEGIN SELECT RAISE(ABORT, 'admin_log is append-only'); END;
 """
 )
 
@@ -969,3 +994,68 @@ def admin_names(conn: sqlite3.Connection, *, hold_start: str, q: str = "", state
         "released_names r LEFT JOIN sites s ON s.id = r.moved_site", where, args,
         NAME_SORTS.get(sort, NAME_SORTS["newest"]), limit, offset,
     )
+
+
+# Admin log (append-only; see the admin_log table). Only INSERT and SELECT here.
+
+LOG_SOURCES = ("admin page", "cli")
+LOG_ACTIONS = ("delete-site", "revoke-key", "delete-key", "upgrade-key", "release-name", "trial-disable")
+
+
+def add_log(conn: sqlite3.Connection, *, at: str, source: str, action: str, result: str, detail: str = "",
+            site_id: str | None = None, site_name: str | None = None, key_id: int | None = None,
+            name: str | None = None, nonce_hash: str | None = None) -> int:
+    """One line in the admin log; returns its id. Works inside or outside a transaction."""
+    cur = conn.execute(
+        "INSERT INTO admin_log (at, source, action, result, detail, site_id, site_name, key_id, name, nonce_hash)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (at, source, action, result, detail, site_id, site_name, key_id, name, nonce_hash),
+    )
+    return int(cur.lastrowid)
+
+
+_LOG_COLUMNS = "id, at, source, action, result, detail, site_id, site_name, key_id, name"
+
+
+def get_log(conn: sqlite3.Connection, log_id: int) -> sqlite3.Row | None:
+    return conn.execute(f"SELECT {_LOG_COLUMNS} FROM admin_log WHERE id = ?", (log_id,)).fetchone()
+
+
+def log_done_with_nonce(conn: sqlite3.Connection, nonce_hash: str) -> sqlite3.Row | None:
+    """The action a one-time admin token already completed, if any."""
+    return conn.execute(
+        f"SELECT {_LOG_COLUMNS} FROM admin_log WHERE nonce_hash = ? AND result = 'done'", (nonce_hash,)
+    ).fetchone()
+
+
+def admin_log(conn: sqlite3.Connection, *, action: str = "", limit: int = 50,
+              offset: int = 0) -> tuple[int, list[sqlite3.Row]]:
+    """Newest first, for /admin/log."""
+    where = ["action = ?"] if action in LOG_ACTIONS else []
+    args = [action] if where else []
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    total = int(conn.execute(f"SELECT COUNT(*) AS n FROM admin_log{clause}", args).fetchone()["n"])
+    rows = conn.execute(
+        f"SELECT {_LOG_COLUMNS} FROM admin_log{clause} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?",
+        (*args, limit, offset),
+    ).fetchall()
+    return total, rows
+
+
+def count_valid_trial_keys(conn: sqlite3.Connection, now: str) -> tuple[int, int]:
+    """Trial keys trial-disable would revoke now, and their sites."""
+    row = conn.execute(
+        "SELECT COUNT(*) AS keys, COALESCE(SUM((SELECT COUNT(*) FROM sites s WHERE s.key_id = k.id)), 0) AS sites"
+        " FROM keys k WHERE k.kind = 'trial' AND k.revoked_at IS NULL AND k.expires_at > ?",
+        (now,),
+    ).fetchone()
+    return int(row["keys"]), int(row["sites"])
+
+
+def released_name(conn: sqlite3.Connection, name: str) -> sqlite3.Row | None:
+    """For /admin/names/{name}: the released name with the site a renamed one points at."""
+    return conn.execute(
+        "SELECT r.name, r.released_at, r.key_id, r.moved_site, s.slug AS moved_to FROM released_names r"
+        " LEFT JOIN sites s ON s.id = r.moved_site WHERE r.name = ?",
+        (name,),
+    ).fetchone()

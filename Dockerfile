@@ -52,6 +52,10 @@ ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     AGENTACK_DATA_DIR=/data
 
+# AGENTACK_ADMIN_TIMEZONE needs time zone data in the image's Python (the tzdata package,
+# from uv.lock): the build fails here if a zone can't be loaded.
+RUN python -c "import zoneinfo; zoneinfo.ZoneInfo('Europe/Berlin')"
+
 USER 10001:10001
 EXPOSE 8000 8001
 # No CMD here: docker-compose.yml sets the command for each service.

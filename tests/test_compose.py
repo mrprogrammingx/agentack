@@ -104,6 +104,7 @@ TRIAL_ENV = {
     "AGENTACK_KEEP_ENABLED": ({"api", "sites"}, "true"),
     "AGENTACK_CONTACT_EMAIL": ({"api", "sites"}, ""),
     "ADMIN_PASSWORD": ({"api"}, ""),
+    "AGENTACK_ADMIN_TIMEZONE": ({"api"}, ""),
     "AGENTACK_INTERNAL_SECRET": ({"api"}, ""),
     "AGENTACK_INTERNAL_PORT": ({"api"}, "8002"),
     "AGENTACK_RESEND_API_KEY": ({"api"}, ""),

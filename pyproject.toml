@@ -7,6 +7,8 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi",
     "uvicorn",
+    # Time zone data for zoneinfo (AGENTACK_ADMIN_TIMEZONE): the slim image may have none.
+    "tzdata",
 ]
 
 [project.urls]

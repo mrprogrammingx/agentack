@@ -387,7 +387,7 @@ def test_overview_activity_and_per_day(admin_api, make_key):
     page = signed_in(admin_api).get("/admin").text
     assert '<span class="stat-value">1</span> <span class="stat-label">publishes, all keys (new sites)</span>' in page
     assert '<span class="stat-value">1</span> <span class="stat-label">updates, all keys (new versions)</span>' in page
-    assert "Per day, last 14 days (UTC)" in page
+    assert "Per day, last 14 days (UTC days)" in page
     # The row for today: 1 trial key, 0 kept, 1 site created, 1 updated, 0 purged, 0 renames.
     assert "<tr><td>2026-11-27</td><td>1</td><td>0</td><td>1</td><td>1</td><td>0</td><td>0</td></tr>" in page
     assert "Not recorded by the server" in page

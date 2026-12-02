@@ -10,8 +10,10 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from datetime import UTC, tzinfo
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app import founder
 
@@ -57,9 +59,13 @@ class Settings:
     contact_email: str = ""
     # How often the purger service deletes expired trial sites (agentack purge-expired --loop).
     purge_interval_seconds: int = 300
-    # The read-only /admin stats page. Empty: /admin doesn't exist (404). Must be at least
+    # The /admin operator pages and actions. Empty: /admin doesn't exist (404). Must be at least
     # ADMIN_PASSWORD_MIN_LENGTH characters (try: openssl rand -base64 24).
     admin_password: str = ""
+    # AGENTACK_ADMIN_TIMEZONE: an IANA zone (e.g. Europe/Berlin) the /admin pages show times
+    # in, with UTC in brackets. Display only: everything is stored and compared in UTC.
+    # Empty (default): UTC. An unknown name stops the API at startup.
+    admin_timezone: str = ""
     # Analytics on the two home pages (GA4 + Clarity) and /dashboard (GA4 only). Empty
     # GA id: no analytics anywhere. Empty Clarity id: GA4 only. Users' sites never get it.
     ga_id: str = ""
@@ -145,6 +151,25 @@ def _env_match(name: str, pattern: re.Pattern[str], what: str) -> str:
     return value
 
 
+def load_zone(name: str) -> tzinfo:
+    """The admin display time zone: UTC for an empty name, else the IANA zone (from the
+    system's zoneinfo, or the tzdata package). ValueError for a name it doesn't know."""
+    if not name:
+        return UTC
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError(
+            f"AGENTACK_ADMIN_TIMEZONE must be an IANA time zone name like Europe/Berlin, got {name!r}"
+        ) from None
+
+
+def _env_timezone(name: str) -> str:
+    value = _env(name, "").strip()
+    load_zone(value)
+    return value
+
+
 def _env_url(name: str) -> str:
     value = _env(name, "").strip()
     if value and not re.fullmatch(r"https?://[^\s\"'<>]+", value):
@@ -203,6 +228,7 @@ def load_settings() -> Settings:
         keep_enabled=_env_bool("AGENTACK_KEEP_ENABLED", True),
         contact_email=_env("AGENTACK_CONTACT_EMAIL", "").strip(),
         admin_password=_env("ADMIN_PASSWORD", "").strip(),
+        admin_timezone=_env_timezone("AGENTACK_ADMIN_TIMEZONE"),
         ga_id=_env_match("AGENTACK_GA_ID", _GA_ID_RE, "a GA4 measurement id like G-ABC123"),
         clarity_id=_env_match("AGENTACK_CLARITY_ID", _CLARITY_ID_RE, "a Clarity project id (lowercase letters and digits)"),
         privacy_url=_env_url("AGENTACK_PRIVACY_URL"),

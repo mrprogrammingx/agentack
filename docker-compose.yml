@@ -67,8 +67,9 @@ services:
       AGENTACK_FOUNDER_PHOTO: ${AGENTACK_FOUNDER_PHOTO:-}
       # The header the proxy puts the visitor's IP in (CF-Connecting-IP behind Cloudflare).
       AGENTACK_CLIENT_IP_HEADER: ${AGENTACK_CLIENT_IP_HEADER:-}
-      # The read-only /admin stats page (a secret: only in .env, only the API). Empty: no /admin.
+      # The /admin operator pages (a secret: only in .env, only the API). Empty: no /admin.
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      AGENTACK_ADMIN_TIMEZONE: ${AGENTACK_ADMIN_TIMEZONE:-}
       # Analytics on the home pages and /dashboard (README "Analytics"); public ids, not
       # secrets. Empty AGENTACK_GA_ID: no analytics. Users' sites never get it.
       AGENTACK_GA_ID: ${AGENTACK_GA_ID:-}

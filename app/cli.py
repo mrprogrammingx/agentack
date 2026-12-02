@@ -23,6 +23,8 @@ from app.names import RELEASE_DAYS, is_site_label
 from app.storage.layout import Layout
 
 logger = logging.getLogger("agentack.purge")
+# The admin log's "where from" for every operator command run here.
+CLI = "cli"
 
 
 def _parse_name(value: str) -> str:
@@ -133,24 +135,15 @@ def _list_keys(conn) -> int:
     return 0
 
 
-def _revoke_key(conn, key_id: int) -> int:
-    db.begin(conn)
-    try:
-        row = db.get_key(conn, key_id)
-        if row is None:
-            db.rollback(conn)
-            print(f"error: no key with id {key_id}", file=sys.stderr)
-            return 1
-        if row["revoked_at"] is not None:
-            db.rollback(conn)
-            print(f"Key {key_id} was already revoked at {row['revoked_at']}.")
-            return 0
-        db.revoke_key(conn, key_id, db.utc_now())
-        db.commit(conn)
-    except BaseException:
-        db.rollback(conn)
-        raise
-    print(f"Revoked key {key_id} ({row['name']}).")
+def _revoke_key(key_id: int) -> int:
+    result = _purge_service().op_revoke_key(key_id, source=CLI)
+    if result.reason == "missing":
+        print(f"error: {result.message}", file=sys.stderr)
+        return 1
+    if result.reason == "already":
+        print(result.message[0].upper() + result.message[1:] + ".")
+        return 0
+    print(f"Revoked key {key_id} ({result.name}).")
     return 0
 
 
@@ -215,12 +208,11 @@ def _purge_loop(interval: int) -> int:
 
 
 def _upgrade_key(key_id: int) -> int:
-    try:
-        sites = _purge_service().upgrade_key(key_id)
-    except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    result = _purge_service().op_upgrade_key(key_id, source=CLI)
+    if not result.done:
+        print(f"error: {result.message}", file=sys.stderr)
         return 1
-    print(f"Key {key_id} is now a standard key; trial restrictions lifted from it and its {sites} sites.")
+    print(f"Key {key_id} is now a standard key; trial restrictions lifted from it and its {result.count} sites.")
     return 0
 
 
@@ -241,11 +233,11 @@ def _delete_key(key_id: int, yes: bool) -> int:
     if not yes:
         print(f"This deletes key {key_id}, all its sites and its email. Run again with --yes.", file=sys.stderr)
         return 2
-    sites = _purge_service().delete_key(key_id)
-    if sites is None:
-        print(f"error: no key with id {key_id}", file=sys.stderr)
+    result = _purge_service().op_delete_key(key_id, source=CLI)
+    if not result.done:
+        print(f"error: {result.message}", file=sys.stderr)
         return 1
-    print(f"Deleted key {key_id}, its {sites} sites and its email.")
+    print(f"Deleted key {key_id}, its {result.count} sites and its email.")
     return 0
 
 
@@ -253,8 +245,9 @@ def _trial_disable(yes: bool) -> int:
     if not yes:
         print("This revokes every valid trial key and takes their sites down. Run again with --yes.", file=sys.stderr)
         return 2
-    keys, sites = _purge_service().disable_trials()
-    print(f"Revoked {keys} trial keys; {sites} sites now show as expired. The purger deletes their files next run.")
+    result = _purge_service().op_disable_trials(source=CLI)
+    print(f"Revoked {result.count} trial keys; {result.extra} sites now show as expired. "
+          "The purger deletes their files next run.")
     print("New trial keys are still issued until TURNSTILE_SECRET_KEY is emptied and the API restarted.")
     return 0
 
@@ -280,29 +273,28 @@ def _delete_site(slug: str, yes: bool) -> int:
     if not yes:
         print(f"This deletes site {slug!r} and its files at once. Run again with --yes.", file=sys.stderr)
         return 2
-    slug = slug.strip().lower()
-    row = _purge_service().operator_delete_site(slug) if is_site_label(slug) else None
-    if row is None:
-        print(f"error: no live site named {slug!r}", file=sys.stderr)
+    result = _purge_service().op_delete_site(slug, source=CLI)
+    if not result.done:
+        print(f"error: {result.message}", file=sys.stderr)
         return 1
-    print(f"Deleted site {row['id']} (name {row['slug']}) of key {row['key_id']}.")
-    print(f"To stop that key too: agentack revoke-key {row['key_id']}")
+    print(f"Deleted site {result.site_id} (name {result.name}) of key {result.key_id}.")
+    print(f"To stop that key too: agentack revoke-key {result.key_id}")
     return 0
 
 
-def _release_name(conn, raw: str) -> int:
-    name = raw.strip().lower()
-    if not is_site_label(name):
-        print(f"error: {name!r} can't name a site", file=sys.stderr)
-        return 1
-    if db.name_taken(conn, name):
-        print(f"error: a live site is named {name!r}; delete it first (agentack delete-site)", file=sys.stderr)
-        return 1
-    if _purge_service().release_name_early(name):
-        print(f"Released {name!r}: any key can take it now.")
+def _release_name(raw: str) -> int:
+    result = _purge_service().op_release_name(raw, source=CLI)
+    if result.done:
+        print(f"Released {result.name!r}: any key can take it now.")
+        return 0
+    if result.reason == "not_held":
+        print(f"{result.name!r} was not held; any key can already take it.")
+        return 0
+    if result.reason == "taken":
+        print(f"error: a live site is named {result.name!r}; delete it first (agentack delete-site)", file=sys.stderr)
     else:
-        print(f"{name!r} was not held; any key can already take it.")
-    return 0
+        print(f"error: {result.message}", file=sys.stderr)
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -331,13 +323,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "delete-site":
             return _delete_site(args.slug, args.yes)
         if args.command == "release-name":
-            return _release_name(conn, args.name)
+            return _release_name(args.name)
         if args.command == "purge-expired":
             show_app_logs()
             if args.loop:
                 return _purge_loop(get_settings().purge_interval_seconds)
             return _purge_once(args.dry_run)
-        return _revoke_key(conn, args.key_id)
+        return _revoke_key(args.key_id)
 
 
 if __name__ == "__main__":

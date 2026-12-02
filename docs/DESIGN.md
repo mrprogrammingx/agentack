@@ -42,6 +42,18 @@ files on disk, pytest with httpx2 (Starlette's test client) for tests. Dependenc
   - `agentack trial-stats` prints counts of trial keys and their publishes, never a key,
     hash or address.
   - `agentack revoke-key KEY_ID` sets `revoked_at`. Revocation is immediate.
+- Operator actions (`delete-site`, `revoke-key`, `delete-key`, `upgrade-key`,
+  `release-name`, `trial-disable`) are `SiteService.op_*` methods. The CLI and the `/admin`
+  pages both call them, so every check lives once, in the service, and each run writes one
+  line in the append-only `admin_log` table (when, `admin page` or `cli`, the action, the
+  item, done or refused and why; never a secret, IP or email). Triggers refuse UPDATE and
+  DELETE on it.
+- `/admin` (README "Admin page") is behind `ADMIN_PASSWORD`: a constant-time compare with a
+  per-IP lockout, an HMAC-signed `SameSite=Strict` cookie whose key is random per process,
+  same-origin POSTs, and a CSP with no scripts. An action runs only from a confirmation form
+  with the password again and a one-time token: HMAC(session key, cookie, action, item,
+  nonce). A lock makes actions run one at a time, and a nonce whose action is done (its
+  SHA-256 is in the log line, under a unique index) never runs again.
 - Because the CLI opens the DB directly, it MUST run in the same OS and kernel as the API
   process: SQLite WAL needs shared memory between the processes. Under Docker, use
   `docker compose exec api agentack <command>`. Never run the CLI on the host against a
@@ -541,6 +553,7 @@ threat that matters, so the dashboard is built to leave no opening:
 | XSS on the API origin steals a key from the dashboard | Strict CSP (`script-src 'self'`, no inline script or style), DOM built with `textContent`, no HTML from strings, fetch only to `/v1/`; covered by tests that read the served script. |
 | Key persisted in the browser | Kept in a variable for the tab only. Only if the owner ticks the box is it also kept in that tab's `sessionStorage`, cleared on tab close, sign-out, any 401 and untick; never in localStorage, cookies, the URL or the DOM. Scripts on the API origin can read it there; the strict CSP and the absence of HTML-injection sinks are the mitigation. |
 | Clickjacking the dashboard | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. |
+| A forged, replayed or misclicked admin action | Only a POST from the API's own origin, with a valid admin session, a one-time token bound to that session, action and item, and `ADMIN_PASSWORD` again (wrong ones count toward the sign-in lockout). A done token never acts twice. Buttons sit only on detail pages and open a confirmation page first; every attempt is in the append-only admin log. |
 | Error pages leaking request data | One static 404 body for every cause; nothing from the request is reflected. |
 
 ## Known limits and trade-offs

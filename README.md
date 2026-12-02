@@ -830,8 +830,10 @@ share one).
   never a build token. Browser requests must come from this origin, with the same check as
   every cookie write; a Bearer key sent by a program carries no browser headers and
   passes, but any browser sign of another site (`Sec-Fetch-Site`, `Origin`) is refused
-  with `403 forbidden`. Guest (trial) keys may ask too, but **the build service keeps guest
-  builds off for now** (it answers `guest_builds_off`), and the page says so.
+  with `403 forbidden`. Guest (trial) keys may ask too. Whether guests may build, and how
+  much, is the build service's setting (`AGENT_GUEST_BUILDS`), so the page only invites a
+  guest to try; when guest builds are off, the service answers `guest_builds_off` and the
+  page explains that.
 - **What it is:** `ap_bt_` and 43 random characters, valid for **60 minutes**. It is stored
   only as a SHA-256 hash, never logged, and can never pass for an API key.
 - **What it opens:** as a Bearer, `GET /v1/account` and the site routes (`POST/GET /v1/sites`,

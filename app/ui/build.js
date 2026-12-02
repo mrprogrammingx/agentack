@@ -263,7 +263,10 @@
       parts.push("Updates used: " + updates.used + " of " + updates.limit + ". Each change you ask for counts as one.");
     }
     if (account && account.kind === "trial") {
-      parts.push("Guests can't build with AI yet: sign in with your email to use it.");
+      // The guest allowance is the build service's setting (AGENT_GUEST_BUILDS and its
+      // limits), not AgenTack's, so this says nothing either way: when guests are off, the
+      // service answers guest_builds_off and the error below explains it.
+      parts.push("As a guest you can try the AI builder; sign in with your email to build more.");
     }
     parts.push("Each build publishes a site to your account, so it counts toward these limits.");
     els.limits.textContent = parts.join(" ");

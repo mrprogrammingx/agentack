@@ -7,8 +7,10 @@
 - A correct password sets an HttpOnly, SameSite=Strict cookie holding an expiry and an
   HMAC of it. The HMAC key is random per process: a restart signs everyone out, and no
   session is stored anywhere.
-- The page shows counts only: no keys, hashes, emails or addresses.
-- POSTs must come from this origin (Origin header), and the page sets noindex, no-store
+- The overview shows counts only. The lists (app/api/admin_views.py: sites, temporary
+  sites, keys, names) show records, never a key, key hash, IP hash or session token; emails
+  only on the key pages.
+- POSTs must come from this origin (Origin header), and every page sets noindex, no-store
   and a CSP with no scripts at all.
 """
 
@@ -30,6 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
+from app.api import admin_views
 from app.api.errors import error_response
 from app.api.service import Clock
 from app.api.trial import client_ip, origin_of
@@ -189,6 +192,50 @@ async def admin_home(request: Request) -> Response:
     return _page(request, stats_body(snapshot))
 
 
+async def _show(request: Request, build, arg: object, missing: str = "") -> Response:
+    """A signed-in admin page: build(service, now, arg) returns its body, or None for 404."""
+    auth = _admin(request)
+    if auth is None:
+        return _not_found()
+    if not auth.valid_session(request.cookies.get(COOKIE)):
+        return _page(request, _login_body())
+    service = request.app.state.service
+    body = await run_in_threadpool(build, service, service.clock(), arg)
+    if body is None:
+        return _page(request, admin_views.missing(missing), 404)
+    return _page(request, body)
+
+
+@router.api_route("/sites", methods=["GET", "HEAD"])
+async def admin_sites(request: Request) -> Response:
+    return await _show(request, admin_views.sites_body, request.query_params)
+
+
+@router.api_route("/sites/{site_id}", methods=["GET", "HEAD"])
+async def admin_site(request: Request, site_id: str) -> Response:
+    return await _show(request, admin_views.site_body, site_id, "site")
+
+
+@router.api_route("/temporary", methods=["GET", "HEAD"])
+async def admin_temporary(request: Request) -> Response:
+    return await _show(request, admin_views.temporary_body, request.query_params)
+
+
+@router.api_route("/keys", methods=["GET", "HEAD"])
+async def admin_keys(request: Request) -> Response:
+    return await _show(request, admin_views.keys_body, request.query_params)
+
+
+@router.api_route("/keys/{key_id}", methods=["GET", "HEAD"])
+async def admin_key(request: Request, key_id: str) -> Response:
+    return await _show(request, admin_views.key_body, key_id, "key")
+
+
+@router.api_route("/names", methods=["GET", "HEAD"])
+async def admin_names(request: Request) -> Response:
+    return await _show(request, admin_views.names_body, request.query_params)
+
+
 @router.post("/login")
 async def admin_login(request: Request) -> Response:
     auth = _admin(request)
@@ -242,10 +289,11 @@ def _snapshot(request: Request, auth: AdminAuth) -> dict[str, object]:
     now = auth.clock()
     with closing(db.connect(service.layout.db_path)) as conn:
         stats = db.trial_stats(conn, now)
-        overview = db.admin_overview(conn, now)
+        overview = db.admin_overview(conn, now, hold_start=service.hold_start())
     disk = shutil.disk_usage(auth.data_dir)
     return {
         "now": db.iso(now),
+        "expired_markers": len(service.layout.expired_entries()),
         "stats": stats,
         "overview": overview,
         "disk": {"total": disk.total, "used": disk.used, "free": disk.free},
@@ -253,13 +301,7 @@ def _snapshot(request: Request, auth: AdminAuth) -> dict[str, object]:
     }
 
 
-def _size(n: int) -> str:
-    value = float(n)
-    for unit in ("B", "KB", "MB", "GB"):
-        if value < 1024 or unit == "GB":
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1024
-    return f"{value:.1f} TB"
+_size = admin_views.size
 
 
 def _tiles(items: list[tuple[object, str]]) -> str:
@@ -347,12 +389,10 @@ def stats_body(snap: dict[str, object]) -> str:
     last_purge = str(ov["last_purge"])[:16].replace("T", " ") if ov["last_purge"] else "never"
     return (
         '<section class="admin">\n'
-        '<div class="admin-head">\n'
-        "<div><h1>Admin</h1>\n"
-        f'<p class="hint">Counts only. As of {html.escape(str(snap["now"]))} (UTC). Reload the page to refresh.</p></div>\n'
-        '<form method="post" action="/admin/logout"><button type="submit" class="secondary">Sign out</button></form>\n'
-        "</div>\n"
-        "<h2>Free trial, today and this week</h2>\n"
+        + admin_views.head(
+            "Admin", f'Counts only. As of {html.escape(str(snap["now"]))} (UTC). Reload the page to refresh.', "/admin"
+        )
+        + "<h2>Free trial, today and this week</h2>\n"
         + _tiles([
             (stats["created_24h"], "trial keys, last 24 h"),
             (stats["created_7d"], "trial keys, last 7 days"),
@@ -397,5 +437,42 @@ def stats_body(snap: dict[str, object]) -> str:
             (last_purge, "last purge that removed a key"),
         ])
         + (f'<p class="error" role="alert">Disk is {used_pct}% full.</p>\n' if used_pct >= 85 else "")
+        + "<h2>Activity</h2>\n"
+        + _tiles([
+            (ov["publishes"], "publishes, all keys (new sites)"),
+            (ov["updates"], "updates, all keys (new versions)"),
+            (ov["names_held"], "names held now"),
+            (ov["redirects"], "old names redirecting (renames)"),
+        ])
+        + '<div class="card">\n<h3>Per day, last 14 days (UTC)</h3>\n'
+        + _per_day_table(ov["per_day"])
+        + '<p class="hint">Counted from what the database still holds: sites deleted since are not in '
+        "“sites created”, an updated site counts once, on the day of its last update, and a rename counts "
+        "while its old name is on record. Publishes and updates are only kept as totals per key.</p>\n"
+        "</div>\n"
+        + f'<p class="hint">{snap["expired_markers"]} purged trial sites still show “expired” '
+        '(see <a href="/admin/temporary">Temporary sites</a>).</p>\n'
+        "<h2>Abuse reports</h2>\n"
+        '<p class="hint">Not recorded by the server: reports arrive by email (AGENTACK_ABUSE_EMAIL). '
+        "Look a reported site up under <a href=\"/admin/sites\">Sites</a>; deleting it is "
+        "<code>agentack delete-site</code> (deploy/RUNBOOK.md, “Abuse reports”).</p>\n"
         + "</section>"
     )
+
+
+_PER_DAY_COLUMNS = (
+    ("trials", "Trial keys"),
+    ("keeps", "Kept"),
+    ("sites_created", "Sites created"),
+    ("sites_updated", "Sites updated"),
+    ("purges", "Trial keys purged"),
+    ("renames", "Renames"),
+)
+
+
+def _per_day_table(per_day: dict[str, dict[str, int]]) -> str:
+    rows = [
+        [html.escape(day)] + [str(int(counts.get(name, 0))) for name, _ in _PER_DAY_COLUMNS]
+        for day, counts in reversed(per_day.items())
+    ]
+    return admin_views.table(["Day"] + [label for _, label in _PER_DAY_COLUMNS], rows, "No days.")

@@ -549,8 +549,12 @@ but their sites stay live.
 
 ### Admin page
 
-The read-only stats page at `$AP_API/admin` (the same numbers as `trial-stats`, as charts,
-plus disk use). To turn it on, VPS:
+The read-only operator pages at `$AP_API/admin`: the overview (the same numbers as
+`trial-stats`, as charts, plus disk use and a 14-day table), and lists with search, filters
+and paging of every site (`/admin/sites`), the trial sites by expiry and the recently purged
+ones (`/admin/temporary`), every key with its email if it has one (`/admin/keys`), and the
+held and renamed names (`/admin/names`). No keys, hashes or IP hashes are ever shown. It
+changes nothing: every action is still a CLI command. To turn it on, VPS:
 
 ```sh
 cd /opt/agentack
@@ -568,8 +572,9 @@ from one IP lock that IP out for 15 minutes; a restart of the api signs everyone
 ### Abuse reports
 
 If someone reports a trial site (phishing, malware, spam), take the site's name from the URL
-(the first label of `https://<name>.<zone>/`, or the part after `/s/` in an old link) and,
-VPS:
+(the first label of `https://<name>.<zone>/`, or the part after `/s/` in an old link). With
+the admin page on, `$AP_API/admin/sites?q=NAME` shows the site, its key and that key's other
+sites (the same as `site-info`). Then, VPS:
 
 ```sh
 cd /opt/agentack

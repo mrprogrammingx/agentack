@@ -148,6 +148,14 @@ CREATE INDEX IF NOT EXISTS keys_trial_ip ON keys(created_ip_hash, created_at) WH
 CREATE INDEX IF NOT EXISTS sites_key_kind ON sites(key_kind);
 CREATE INDEX IF NOT EXISTS keys_email ON keys(email) WHERE email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS released_names_moved ON released_names(moved_site) WHERE moved_site IS NOT NULL;
+-- For /admin's sorted lists and per-day counts (admin_* below).
+CREATE INDEX IF NOT EXISTS sites_created ON sites(created_at);
+CREATE INDEX IF NOT EXISTS sites_updated ON sites(updated_at);
+CREATE INDEX IF NOT EXISTS keys_created ON keys(created_at);
+CREATE INDEX IF NOT EXISTS keys_trial_expiry ON keys(expires_at) WHERE kind = 'trial';
+CREATE INDEX IF NOT EXISTS keys_kept_at ON keys(kept_at) WHERE kept_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS keys_purged_at ON keys(purged_at) WHERE purged_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS released_names_released ON released_names(released_at);
 """
 
 
@@ -558,9 +566,9 @@ def trial_stats(conn: sqlite3.Connection, now: datetime) -> dict[str, int | floa
     return stats
 
 
-def admin_overview(conn: sqlite3.Connection, now: datetime, days: int = 14) -> dict[str, object]:
-    """For the /admin page. Counts only, like trial_stats: no names, hashes, emails or
-    addresses."""
+def admin_overview(conn: sqlite3.Connection, now: datetime, days: int = 14, hold_start: str = "") -> dict[str, object]:
+    """For the /admin overview. Counts only, like trial_stats: no names, hashes, emails or
+    addresses. hold_start: names released after it are still held (SiteService.hold_start)."""
     keys = {
         row["kind"]: {"all": int(row["n"]), "active": int(row["active"])}
         for row in conn.execute(
@@ -577,19 +585,49 @@ def admin_overview(conn: sqlite3.Connection, now: datetime, days: int = 14) -> d
     first = (now - timedelta(days=days - 1)).date()
     since = first.isoformat()
     per_day: dict[str, dict[str, int]] = {
-        (first + timedelta(days=i)).isoformat(): {"trials": 0, "keeps": 0} for i in range(days)
+        (first + timedelta(days=i)).isoformat(): {name: 0 for name, _, _, _ in _PER_DAY} for i in range(days)
     }
-    for column, name in (("created_at", "trials"), ("kept_at", "keeps")):
-        where = "kind = 'trial'" if name == "trials" else "kept_at IS NOT NULL"
+    # "column >= 'YYYY-MM-DD'" (not substr) so each count can use its index.
+    for name, table, column, where in _PER_DAY:
         for row in conn.execute(
-            f"SELECT substr({column}, 1, 10) AS day, COUNT(*) AS n FROM keys"
-            f" WHERE ({where}) AND substr({column}, 1, 10) >= ? GROUP BY day",
+            f"SELECT substr({column}, 1, 10) AS day, COUNT(*) AS n FROM {table}"
+            f" WHERE ({where}) AND {column} >= ? GROUP BY day",
             (since,),
         ):
             if row["day"] in per_day:
                 per_day[row["day"]][name] = int(row["n"])
-    last_purge = conn.execute("SELECT MAX(purged_at) AS t FROM keys").fetchone()["t"]
-    return {"keys": keys, "sites": sites, "per_day": per_day, "last_purge": last_purge}
+    last_purge = conn.execute("SELECT MAX(purged_at) AS t FROM keys WHERE purged_at IS NOT NULL").fetchone()["t"]
+    counts = conn.execute(
+        "SELECT COALESCE(SUM(publish_count), 0) AS publishes, COALESCE(SUM(update_count), 0) AS updates FROM keys"
+    ).fetchone()
+    names = conn.execute(
+        "SELECT COALESCE(SUM(released_at > ?), 0) AS held, COALESCE(SUM(released_at > ? AND moved_site IS NOT NULL), 0)"
+        " AS redirects FROM released_names",
+        (hold_start, hold_start),
+    ).fetchone() if hold_start else None
+    return {
+        "keys": keys,
+        "sites": sites,
+        "per_day": per_day,
+        "last_purge": last_purge,
+        "publishes": int(counts["publishes"]),
+        "updates": int(counts["updates"]),
+        "names_held": int(names["held"]) if names else 0,
+        "redirects": int(names["redirects"]) if names else 0,
+    }
+
+
+# admin_overview's per-day columns: (name, table, timestamp column, filter). Each counts rows
+# by the day of that timestamp, so it counts what the DB still has: sites deleted since are
+# not in "sites_created", and a site updated (version > 1) counts once, on the day of its last update.
+_PER_DAY = (
+    ("trials", "keys", "created_at", "kind = 'trial'"),
+    ("keeps", "keys", "kept_at", "kept_at IS NOT NULL"),
+    ("sites_created", "sites", "created_at", "1"),
+    ("sites_updated", "sites", "updated_at", "version > 1"),
+    ("purges", "keys", "purged_at", "purged_at IS NOT NULL"),
+    ("renames", "released_names", "released_at", "moved_site IS NOT NULL"),
+)
 
 
 TRIAL_STATS_LABELS = (
@@ -780,3 +818,154 @@ def moved_to(conn: sqlite3.Connection, name: str, since: str) -> sqlite3.Row | N
         " WHERE r.name = ? AND r.released_at > ?",
         (name, since),
     ).fetchone()
+
+
+# Admin (read-only lists for /admin, app/api/admin_views.py). Every query names its columns,
+# so key_hash and created_ip_hash can never reach a page, and every list is paged with
+# LIMIT/OFFSET. Each returns (total matching rows, this page's rows).
+
+KINDS = (KIND_STANDARD, KIND_KEPT, KIND_TRIAL)
+_KEY_COLUMNS = (
+    "k.id, k.name, k.kind, k.email, k.created_at, k.expires_at, k.revoked_at, k.kept_at, k.purged_at,"
+    " k.email_verified_at, k.publish_count, k.update_count,"
+    " (SELECT COUNT(*) FROM sites s WHERE s.key_id = k.id) AS sites"
+)
+_SITE_COLUMNS = (
+    "s.id, s.slug, s.key_id, s.version, s.created_at, s.updated_at, s.key_kind,"
+    " k.name AS key_name, k.kind AS current_kind, k.expires_at, k.revoked_at, k.update_count,"
+    " (SELECT COUNT(*) FROM released_names r WHERE r.moved_site = s.id AND r.released_at > ?) AS old_names"
+)
+SITE_SORTS = {
+    "updated": "s.updated_at DESC, s.id",
+    "created": "s.created_at DESC, s.id",
+    "oldest": "s.created_at, s.id",
+    "name": "s.slug",
+    "version": "s.version DESC, s.slug",
+}
+KEY_SORTS = {
+    "newest": "k.id DESC",
+    "oldest": "k.id",
+    "expires": "k.expires_at IS NULL, k.expires_at, k.id",
+    "publishes": "k.publish_count DESC, k.id DESC",
+    "updates": "k.update_count DESC, k.id DESC",
+    "name": "k.name, k.id",
+}
+KEY_STATES = ("active", "revoked", "expired", "purged")
+NAME_SORTS = {"newest": "r.released_at DESC, r.name", "oldest": "r.released_at, r.name", "name": "r.name"}
+NAME_STATES = ("held", "over")
+NAME_KINDS = ("renamed", "deleted")
+
+
+def _like(text: str) -> str:
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def _paged(conn: sqlite3.Connection, select: str, count_from: str, where: list[str], args: list, order: str,
+           limit: int, offset: int, head_args: tuple = ()) -> tuple[int, list[sqlite3.Row]]:
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    total = int(conn.execute(f"SELECT COUNT(*) AS n FROM {count_from}{clause}", args).fetchone()["n"])
+    rows = conn.execute(
+        f"SELECT {select} FROM {count_from}{clause} ORDER BY {order} LIMIT ? OFFSET ?",
+        (*head_args, *args, limit, offset),
+    ).fetchall()
+    return total, rows
+
+
+def admin_sites(conn: sqlite3.Connection, *, hold_start: str, q: str = "", kind: str = "", renamed: bool = False,
+                key_id: int | None = None, sort: str = "updated", limit: int = 50,
+                offset: int = 0) -> tuple[int, list[sqlite3.Row]]:
+    """Sites with their key, for /admin/sites. q: part of the name, or a site id."""
+    where: list[str] = []
+    args: list = []
+    if q:
+        where.append("(s.slug LIKE ? ESCAPE '\\' OR s.id = ?)")
+        args += [_like(q), q]
+    if key_id is not None:
+        where.append("s.key_id = ?")
+        args.append(key_id)
+    if kind in KINDS:
+        where.append("s.key_kind = ?")
+        args.append(kind)
+    if renamed:
+        where.append("EXISTS (SELECT 1 FROM released_names r WHERE r.moved_site = s.id AND r.released_at > ?)")
+        args.append(hold_start)
+    return _paged(conn, _SITE_COLUMNS, "sites s JOIN keys k ON k.id = s.key_id", where, args,
+                  SITE_SORTS.get(sort, SITE_SORTS["updated"]), limit, offset, (hold_start,))
+
+
+def admin_site(conn: sqlite3.Connection, site_id: str, hold_start: str) -> sqlite3.Row | None:
+    return conn.execute(
+        f"SELECT {_SITE_COLUMNS} FROM sites s JOIN keys k ON k.id = s.key_id WHERE s.id = ?", (hold_start, site_id)
+    ).fetchone()
+
+
+def admin_trial_sites(conn: sqlite3.Connection, *, hold_start: str, limit: int = 50,
+                      offset: int = 0) -> tuple[int, list[sqlite3.Row]]:
+    """Live trial sites, soonest expiry first, with their key's site count (for its limits)."""
+    return _paged(
+        conn, _SITE_COLUMNS + ", (SELECT COUNT(*) FROM sites o WHERE o.key_id = s.key_id) AS key_sites",
+        "sites s JOIN keys k ON k.id = s.key_id", ["s.key_kind = 'trial'"], [],
+        "k.expires_at IS NULL, k.expires_at, s.slug", limit, offset, (hold_start,),
+    )
+
+
+def admin_keys(conn: sqlite3.Connection, *, now: str, q: str = "", kind: str = "", state: str = "",
+               sort: str = "newest", limit: int = 50, offset: int = 0) -> tuple[int, list[sqlite3.Row]]:
+    """Keys for /admin/keys (never the key or its hash). q: an id, or part of the name or email."""
+    where: list[str] = []
+    args: list = []
+    if q:
+        where.append("(CAST(k.id AS TEXT) = ? OR k.name LIKE ? ESCAPE '\\' OR k.email LIKE ? ESCAPE '\\')")
+        args += [q, _like(q), _like(q)]
+    if kind in KINDS:
+        where.append("k.kind = ?")
+        args.append(kind)
+    if state == "active":
+        where.append("k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > ?)")
+        args.append(now)
+    elif state == "revoked":
+        where.append("k.revoked_at IS NOT NULL")
+    elif state == "expired":
+        where.append("k.revoked_at IS NULL AND k.expires_at IS NOT NULL AND k.expires_at <= ?")
+        args.append(now)
+    elif state == "purged":
+        where.append("k.purged_at IS NOT NULL")
+    return _paged(conn, _KEY_COLUMNS, "keys k", where, args, KEY_SORTS.get(sort, KEY_SORTS["newest"]), limit, offset)
+
+
+def admin_key(conn: sqlite3.Connection, key_id: int) -> sqlite3.Row | None:
+    return conn.execute(f"SELECT {_KEY_COLUMNS} FROM keys k WHERE k.id = ?", (key_id,)).fetchone()
+
+
+def admin_key_sites(conn: sqlite3.Connection, key_id: int, hold_start: str, limit: int = 200) -> list[sqlite3.Row]:
+    return conn.execute(
+        f"SELECT {_SITE_COLUMNS} FROM sites s JOIN keys k ON k.id = s.key_id WHERE s.key_id = ?"
+        " ORDER BY s.created_at, s.id LIMIT ?",
+        (hold_start, key_id, limit),
+    ).fetchall()
+
+
+def admin_names(conn: sqlite3.Connection, *, hold_start: str, q: str = "", state: str = "", kind: str = "",
+                sort: str = "newest", limit: int = 50, offset: int = 0) -> tuple[int, list[sqlite3.Row]]:
+    """Released names (deleted or renamed sites') for /admin/names, with the site a renamed
+    one points at. state "held": released after hold_start; "over": the hold has ended."""
+    where: list[str] = []
+    args: list = []
+    if q:
+        where.append("r.name LIKE ? ESCAPE '\\'")
+        args.append(_like(q))
+    if state == "held":
+        where.append("r.released_at > ?")
+        args.append(hold_start)
+    elif state == "over":
+        where.append("r.released_at <= ?")
+        args.append(hold_start)
+    if kind == "renamed":
+        where.append("r.moved_site IS NOT NULL")
+    elif kind == "deleted":
+        where.append("r.moved_site IS NULL")
+    return _paged(
+        conn, "r.name, r.released_at, r.key_id, r.moved_site, s.slug AS moved_to",
+        "released_names r LEFT JOIN sites s ON s.id = r.moved_site", where, args,
+        NAME_SORTS.get(sort, NAME_SORTS["newest"]), limit, offset,
+    )

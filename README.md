@@ -266,7 +266,7 @@ support can tell them apart.
 | `TRIAL_KEY_TTL_MINUTES` | both | 60 | How long a trial key works. |
 | `TRIAL_KEYS_PER_IP_PER_DAY` | both | 3 | Trial keys per visitor IP in any 24 hours. |
 | `PURGE_INTERVAL_SECONDS` | purger | 300 | How often expired trial sites are deleted. |
-| `ADMIN_PASSWORD` | API | empty | Turns on the read-only `/admin` stats page; at least 16 characters. Empty: `/admin` is a 404. A secret: only in `.env`. |
+| `ADMIN_PASSWORD` | API | empty | Turns on the read-only `/admin` pages (stats, sites, keys, names); at least 16 characters. Empty: `/admin` is a 404. A secret: only in `.env`. |
 | `AGENTACK_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
 | `AGENTACK_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
 | `AGENTACK_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
@@ -583,7 +583,7 @@ table use the default ports (8000 for the API, 8001 for sites); if you set other
 | `http://localhost:8000/pricing` | For people: what is free (guest sites, free accounts, with their limits from the trial settings), what a full account adds (the API's limits), and how to get one today: no checkout; an email step only with a contact address, then the operator's `upgrade-key`. No prices or plan names. |
 | `http://localhost:8000/security` | For people: how every site is sandboxed, how keys and sign-in cookies are protected, the name filter, and how to report a site (the abuse address, else the About page). |
 | `http://localhost:8000/.well-known/security.txt` | RFC 9116: `Contact` (`AGENTACK_ABUSE_EMAIL`), `Expires` (computed at startup, 364 days ahead), `Preferred-Languages`, `Canonical` and `Policy` (`/security`). No file (404) without an abuse address. |
-| `http://localhost:8000/admin` | Operator stats, read-only, behind `ADMIN_PASSWORD`; a 404 when it isn't set. See below. |
+| `http://localhost:8000/admin` | For the operator, read-only, behind `ADMIN_PASSWORD`: stats, and lists of sites, temporary sites, keys and names under `/admin/…`. A 404 when it isn't set. See below. |
 
 Pages for people stay at the top (`/`, `/dashboard`); pages for agents and developers live
 under `/agents/`. The API server serves these HTML routes: `/`, `/login`, `/dashboard`, `/agents/docs`,
@@ -658,10 +658,25 @@ the usual 404. After changing the logo, redraw the social card with
 `uv run python scripts/make_og_image.py`.
 
 **Admin page.** Set `ADMIN_PASSWORD` (at least 16 characters; try
-`openssl rand -base64 24`) to get `/admin`: the numbers of `agentack trial-stats`
-as tiles and charts (trial keys per day, keeps, publishes per key, rejected uploads by
-reason), key and site counts by kind, disk use and the last purge. It is read-only and
-shows counts only: no keys, hashes, emails or addresses.
+`openssl rand -base64 24`) to get `/admin`, a read-only view of the server for its
+operator. Every page has the same sections:
+
+| Path | What it shows |
+| --- | --- |
+| `/admin` | Overview, counts only: the numbers of `agentack trial-stats` as tiles and charts (trial keys per day, keeps, publishes per key, rejected uploads by reason), key and site counts by kind, publishes and updates, names held, disk use, the last purge, and a 14-day table of trial keys, keeps, sites created and updated, purges and renames. |
+| `/admin/sites` | Every live site: name, address, kind, owner key, version, files and size, created, updated, trial expiry, key revoked, expired awaiting purge, old names. Search by name or site id; filter by kind, key id or renamed; sort; 50 per page. `/admin/sites/{id}` adds its old names with their hold end and redirect, the trial marker on disk, and its files. |
+| `/admin/temporary` | Live trial sites, soonest expiry first, with time left and their key's sites and updates against the trial limits; then the recently purged ones (their "expired" marker) with when they were purged. |
+| `/admin/keys` | Every key: id, name, kind and state, email, created, expires, revoked, kept, sites and updates against its limits, publishes. Search by id, name or email; filter by kind and state; sort. `/admin/keys/{id}` lists its sites. |
+| `/admin/names` | The latest renames, then every released name (deleted or renamed sites'): when, the hold end, who it is held from, and where a renamed one redirects. |
+
+Times are UTC with a relative hint ("in 23 min"). Every number is read from the database
+or the data folder, with the same code the API and the CLI use (limits, name holds, file
+sizes). The pages never show an API key, a key hash, an IP hash or a session token; email
+addresses appear only on the key pages, for answering the people they belong to. Abuse
+reports arrive by email (`AGENTACK_ABUSE_EMAIL`) and the server records none, so there is
+no abuse list. Nothing can be changed from the page yet: the operator commands
+(`delete-site`, `revoke-key`, `delete-key`, `upgrade-key`, `trial-disable`,
+`release-name`) stay in the CLI.
 
 - The password is compared in constant time. After 5 wrong passwords from one IP in
   15 minutes, that IP gets 429 even for the right one until the window passes.
@@ -669,7 +684,8 @@ shows counts only: no keys, hashes, emails or addresses.
   hours, signed with a key that is random per process: a restart signs you out, and no
   session is stored.
 - Sign-in and sign-out must come from the API's own origin. The pages send
-  `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` and a CSP with no scripts.
+  `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store` and a CSP with no scripts;
+  search, filters and paging are plain GET forms and links.
 
 **Dashboard security model.** The dashboard lives on the API origin on purpose: the sites
 origin serves untrusted, agent-written pages and must never see a key. On the API origin

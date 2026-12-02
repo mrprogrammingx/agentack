@@ -337,6 +337,7 @@ class SiteService:
         kind = key["kind"]
         restricted = kind in db.RESTRICTED_KINDS
         limits = self.trial_limits
+        caps = self.key_limits(kind)
         expires_in = None
         if key["expires_at"] is not None:
             deadline = datetime.strptime(key["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
@@ -347,8 +348,8 @@ class SiteService:
             # Seconds left by the server's clock, so a countdown on a device with a wrong
             # clock still ends on time. None for keys that never expire.
             "expires_in": expires_in,
-            "sites": {"used": sites, "limit": limits.max_sites if restricted else MAX_SITES_PER_KEY},
-            "updates": {"used": int(key["update_count"]), "limit": limits.max_updates if restricted else None},
+            "sites": {"used": sites, "limit": caps["sites"]},
+            "updates": {"used": int(key["update_count"]), "limit": caps["updates"]},
         }
         if restricted:
             result["uploads"] = {
@@ -363,6 +364,13 @@ class SiteService:
         result["next_step"] = self._next_step(kind, key["expires_at"])
         result["contact"] = self.contact_email or None
         return result
+
+    def key_limits(self, kind: str) -> dict[str, int | None]:
+        """How many sites a key of this kind may have, and how many updates (None: no
+        limit). The one rule for GET /v1/account and /admin."""
+        if kind in db.RESTRICTED_KINDS:
+            return {"sites": self.trial_limits.max_sites, "updates": self.trial_limits.max_updates}
+        return {"sites": MAX_SITES_PER_KEY, "updates": None}
 
     def _next_step(self, kind: str, expires_at: str | None) -> str | None:
         """One sentence for a person (or the agent relaying it) on how to get past the limits."""
@@ -393,12 +401,12 @@ class SiteService:
             "status": "live",
             "url": summary["url"],
             "version": summary["version"],
-            "files": self._list_files(row["id"], row["version"]),
+            "files": self.list_files(row["id"], row["version"]),
             "created_at": summary["created_at"],
             "updated_at": summary["updated_at"],
         }
 
-    def _list_files(self, site_id: str, version: int) -> list[dict[str, Any]]:
+    def list_files(self, site_id: str, version: int) -> list[dict[str, Any]]:
         version_dir = self.layout.version_dir(site_id, version)
         files = []
         for dirpath, _dirnames, filenames in os.walk(version_dir):
@@ -731,12 +739,12 @@ class SiteService:
 
     # Renames (README "Renaming")
 
-    def _hold_end(self, released_at: str) -> str:
+    def hold_end(self, released_at: str) -> str:
         """When a name released at released_at becomes free: also the end of its redirect."""
         released = datetime.strptime(released_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
         return db.iso(released + timedelta(days=names.RELEASE_DAYS))
 
-    def _hold_start(self) -> str:
+    def hold_start(self) -> str:
         """Names released after this are still held."""
         return db.iso(self.clock() - timedelta(days=names.RELEASE_DAYS))
 
@@ -788,13 +796,13 @@ class SiteService:
                 self.layout.write_slug(name, site_id)
                 # 2.
                 wrote_moved = True
-                self.layout.write_moved(old, name, self._hold_end(now))
+                self.layout.write_moved(old, name, self.hold_end(now))
                 # 3.
                 db.rename_site(conn, site_id, name)
                 db.claim_name(conn, name)
                 db.release_name(conn, old, key_id, now, moved_site=site_id)
                 db.record_rename(conn, site_id, now, day_ago)
-                earlier = [(r["name"], r["released_at"]) for r in db.moved_from(conn, site_id, self._hold_start())]
+                earlier = [(r["name"], r["released_at"]) for r in db.moved_from(conn, site_id, self.hold_start())]
                 db.commit(conn)
             except BaseException:
                 # Undo the files while the lock is still held, then roll back.
@@ -812,7 +820,7 @@ class SiteService:
         try:
             for other, released_at in earlier:
                 if other != old:
-                    self.layout.write_moved(other, name, self._hold_end(released_at))
+                    self.layout.write_moved(other, name, self.hold_end(released_at))
             self._drop_moved(name)
             self.layout.remove_slug(old)
             self._drop_trial_marker(old)
@@ -1091,8 +1099,8 @@ class SiteService:
         still exists, to its current name, ending with the hold. Every other file goes
         (expired, a rename cut short before COMMIT, a deleted site's)."""
         wanted = {
-            r["name"]: (r["slug"], self._hold_end(r["released_at"]))
-            for r in db.all_moved(conn, self._hold_start())
+            r["name"]: (r["slug"], self.hold_end(r["released_at"]))
+            for r in db.all_moved(conn, self.hold_start())
             if r["name"] not in live
         }
         for name, (target, until) in wanted.items():

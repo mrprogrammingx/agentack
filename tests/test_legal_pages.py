@@ -166,6 +166,8 @@ def test_privacy_names_every_processor_and_the_real_retention_values(trial_setti
     assert "The dashboards get Google Analytics page views only, never Clarity." in text
     assert "The sites people publish never get analytics from AgenTack." in text
     assert "masked" in text
+    # Who can see an email address: the operator, on the admin page (app/api/admin_views.py).
+    assert "AgenTack’s administrators can see your email address in a protected admin area" in text
     # Rights, public sites, children, changes.
     for words in ("ask for a copy", "correct or delete", "object", "data protection authority",
                   "There is no self-service account deletion yet", "Anyone with a site’s link can see it.",

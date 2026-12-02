@@ -1720,6 +1720,116 @@ td {
   background: var(--link);
 }
 
+/* /admin lists: section nav, GET filter forms, tables, detail facts and state badges. */
+.admin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0 0 1.25rem;
+  padding: 0 0 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-nav a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.admin-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.admin-filters input,
+.admin-filters select {
+  width: auto;
+  min-width: 10rem;
+}
+
+.admin-table {
+  width: 100%;
+  font-size: 0.875rem;
+  border-collapse: collapse;
+  background: var(--surface);
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 0.5rem 0.6rem;
+}
+
+.admin-table th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admin-table time {
+  white-space: nowrap;
+}
+
+.admin-table .hint {
+  display: block;
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.admin-pager {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.admin-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1.25rem;
+  margin: 0 0 1.5rem;
+}
+
+.admin-facts dt {
+  color: var(--muted);
+}
+
+.admin-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-badge {
+  display: inline-block;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admin-badge-warn {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.admin-badge-ok {
+  background: var(--info-bg);
+  color: var(--success);
+}
+
 /* API host home page: the AgenTack brand. Light only, scoped to body.ag-home so the other
    pages keep their own look. The glow is pure radial-gradients; the prompt box is shown
    disabled (the builder is not live yet). Text pairs meet WCAG AA on --ag-bg and white. */

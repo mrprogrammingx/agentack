@@ -756,6 +756,52 @@ BUILD_MAX_PHOTO_BYTES = 6_000_000
 # The draft preview frame's sandbox, exactly as the build service asks (never
 # allow-same-origin: the draft's scripts must not reach the frame's origin).
 BUILD_FRAME_SANDBOX = "allow-scripts allow-forms allow-popups"
+# The home page's prompt box (/compose.js) hands its text to /build in sessionStorage under
+# this name and its photos in IndexedDB (database, store); /build reads both once and
+# deletes them. Never in an address: no typed text in URLs or server logs.
+BUILD_HANDOFF_KEY = "agentack.build.handoff"
+BUILD_HANDOFF_DB = "agentack-handoff"
+COMPOSE_SCRIPT = "/compose.js"
+BUILD_EXAMPLE = "A page for my bakery with the menu and opening hours"
+
+# Icons for the prompt box: inline SVG, stroked in currentColor (ui.css .icon), no icon font
+# or CDN. "image-plus" is drawn in the Lucide style.
+_ICON_PLUS = (
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>'
+)
+_ICON_IMAGE_PLUS = (
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    '<path d="M16 5h6M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/>'
+    '<path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/><circle cx="9" cy="9" r="2"/></svg>'
+)
+_ICON_SEND = (
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'
+)
+
+
+def composer(prefix: str, label: str, *, icon: str = _ICON_IMAGE_PLUS, form_attrs: str = "", rows: int = 2) -> str:
+    """The prompt box on the home page and /build: one rounded card with the photo chips, the
+    text, a photo button bottom left and a round send arrow bottom right. The file input is
+    visually hidden; the button opens it (build.js, compose.js). method="post" and the
+    pages' form-action 'none' mean the text can never end up in an address."""
+    photos = f"{BUILD_MAX_PHOTO_BYTES // 1_000_000} MB"
+    hint = f"Add photos or a logo: PNG, JPG or WebP, up to {BUILD_MAX_PHOTOS} and {photos} in all"
+    return (
+        f'<form id="{prefix}-form" class="composer" method="post" novalidate{form_attrs}>\n'
+        f'<label class="visually-hidden" for="{prefix}-message">{escape(label)}</label>\n'
+        f'<ul id="{prefix}-photos" class="composer-chips" aria-label="Photos to send"></ul>\n'
+        f'<textarea id="{prefix}-message" data-clarity-mask="True" rows="{rows}" maxlength="{BUILD_MAX_CHARS}" '
+        f'placeholder="{escape(BUILD_EXAMPLE, quote=True)}" enterkeyhint="send" required></textarea>\n'
+        '<div class="composer-bar">\n'
+        f'<input type="file" id="{prefix}-photo-input" class="visually-hidden" accept="image/png,image/jpeg,image/webp" '
+        'multiple tabindex="-1" aria-hidden="true">\n'
+        f'<button type="button" id="{prefix}-photo-add" class="composer-icon" aria-label="Add photos" '
+        f'title="{escape(hint, quote=True)}">{icon}</button>\n'
+        f'<button type="submit" id="{prefix}-send" class="composer-send" aria-label="Send">{_ICON_SEND}</button>\n'
+        "</div>\n"
+        "</form>\n"
+        f'<p id="{prefix}-photo-error" class="error composer-error" role="alert"></p>\n'
+    )
 
 
 def _email_signin(legal: Legal = NO_LEGAL) -> str:
@@ -973,89 +1019,84 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
     legal = facts.legal
     chat_hidden, signin_hidden = ("", " hidden") if signed_in else (" hidden", "")
     sites_frame = sites_frame_source(facts.sites_base_url, facts.sites_domain)
-    photo_words = f"{BUILD_MAX_PHOTO_BYTES // 1_000_000} MB"
+    privacy = escape(legal.privacy_href)
     body = (
-        '<section class="ag-app-hero">\n'
-        "<h1>Build with AI</h1>\n"
-        '<p class="ag-sub">Describe the website you want. AgenTack’s builder plans it, writes it, checks it '
-        "and publishes it to your account, and you watch it take shape.</p>\n"
-        "</section>\n"
         '<noscript><p class="error">Build with AI needs JavaScript.</p></noscript>\n'
-        f'<section id="build" data-build-url="{escape(facts.build_url, quote=True)}" '
+        f'<section id="build" class="build-app" data-build-url="{escape(facts.build_url, quote=True)}" '
         f'data-sites-frame="{escape(sites_frame, quote=True)}" '
         f'data-login-path="{LOGIN_PATH}" data-max-chars="{BUILD_MAX_CHARS}" '
-        f'data-max-photos="{BUILD_MAX_PHOTOS}" data-max-photo-bytes="{BUILD_MAX_PHOTO_BYTES}" aria-label="Build with AI">\n'
+        f'data-max-photos="{BUILD_MAX_PHOTOS}" data-max-photo-bytes="{BUILD_MAX_PHOTO_BYTES}" aria-labelledby="build-title">\n'
+        # The top bar: the title, the account's limits as a small pill, New chat.
+        '<div class="build-top">\n'
+        '<h1 id="build-title" class="build-title">Build with AI</h1>\n'
+        '<p id="build-limits" data-clarity-mask="True" class="build-pill" hidden></p>\n'
+        '<button type="button" id="build-new" class="build-ghost" hidden>New chat</button>\n'
+        "</div>\n"
         f'<div id="build-signin" class="card signin-card"{signin_hidden}>\n'
         "<h2>Sign in to build</h2>\n"
-        "<p>The builder publishes the site to your AgenTack account, so sign in first. Then come back "
-        "to this page.</p>\n"
+        "<p>Describe the website you want, and AgenTack’s builder plans it, writes it, checks it and publishes "
+        "it. It publishes to your AgenTack account, so sign in first, then come back to this page.</p>\n"
+        # Shown by build.js when the home page handed over a request that waits for sign-in.
+        '<p id="build-signin-note" class="hint" hidden>Your request is kept in this tab: sign in, then come back '
+        "here and it starts.</p>\n"
         f'<p><a class="button" href="{LOGIN_PATH}">Sign in</a></p>\n'
         "</div>\n"
         f'<div id="build-chat" class="build-studio"{chat_hidden}>\n'
+        # The left column: the chat and, docked at its foot, the prompt box.
         '<div class="build-main">\n'
-        '<p id="build-limits" data-clarity-mask="True" class="status" hidden></p>\n'
-        '<ul class="build-notes">\n'
-        "<li>A build takes about 3 to 6 minutes. You can leave this page and come back: the address in "
-        "your browser brings you back to this chat.</li>\n"
-        "<li>Ask for changes in the same chat (“make it blue”) and the same site is updated.</li>\n"
-        f'<li>Never type personal or secret information: what you type goes to the build service and its '
-        f'AI model providers (see the <a href="{escape(legal.privacy_href)}#builder">Privacy Policy</a>).</li>\n'
-        "</ul>\n"
+        # Phones: one column at a time, chat or preview (build.js shows it once there is a preview).
+        '<div class="build-views" role="group" aria-label="Show" hidden id="build-views">\n'
+        '<button type="button" id="build-view-chat" aria-pressed="true">Chat</button>\n'
+        '<button type="button" id="build-view-preview" aria-pressed="false">Preview</button>\n'
+        "</div>\n"
+        '<div id="build-scroll" class="build-scroll">\n'
+        '<div class="build-welcome">\n'
+        '<p class="build-welcome-title">What should your site be?</p>\n'
+        "<p>Describe it in a sentence or two, add photos if you like, and watch it take shape.</p>\n"
+        "</div>\n"
         # The chat: messages, one short line per progress event, question cards and the summary.
         '<ol id="build-log" data-clarity-mask="True" class="build-log" aria-label="Chat" aria-live="polite"></ol>\n'
-        '<p id="build-status" class="status" role="status" aria-live="polite">'
+        '<p id="build-status" class="build-status" role="status" aria-live="polite">'
         + ("Loading…" if signed_in else "")
         + "</p>\n"
         '<p id="build-error" class="error" role="alert"></p>\n'
-        '<form id="build-form" class="build-form" novalidate>\n'
-        '<label for="build-message">What should your site be?</label>\n'
-        f'<textarea id="build-message" data-clarity-mask="True" rows="3" maxlength="{BUILD_MAX_CHARS}" '
-        f'placeholder="{escape(SOON_EXAMPLE, quote=True)}" required></textarea>\n'
-        '<div class="build-photos">\n'
-        f'<label for="build-photo-input">Add your photos or logo (up to {BUILD_MAX_PHOTOS}: PNG, JPG or WebP)</label>\n'
-        '<input type="file" id="build-photo-input" accept="image/png,image/jpeg,image/webp" multiple '
-        'aria-describedby="build-photo-hint">\n'
-        f'<p id="build-photo-hint" class="hint">Up to {photo_words} in all. The builder removes their metadata '
-        "(such as the camera and the place a photo was taken), and they become part of your site, which is "
-        "public.</p>\n"
-        '<ul id="build-photos" class="build-photo-list" aria-label="Photos to send"></ul>\n'
-        '<p id="build-photo-error" class="error" role="alert"></p>\n'
-        "</div>\n"
-        '<div class="toolbar">\n'
-        '<button type="submit" id="build-send">Send</button>\n'
-        '<button type="button" id="build-new" class="secondary" hidden>New chat</button>\n'
-        "</div>\n"
-        "</form>\n"
         # The account's earlier builds (GET /v1/chats on the build service), filled by build.js.
         '<section id="build-history" class="build-history" aria-labelledby="build-history-title" hidden>\n'
         '<h2 id="build-history-title">Your builds</h2>\n'
         '<ul id="build-chats" data-clarity-mask="True" class="build-chats"></ul>\n'
-        '<button type="button" id="build-more" class="secondary" hidden>Show more</button>\n'
+        '<button type="button" id="build-more" class="build-ghost" hidden>Show more</button>\n'
         "</section>\n"
         "</div>\n"
+        '<div class="build-dock">\n'
+        + composer("build", "What should your site be?")
+        + '<p class="composer-note">A build takes 3 to 6 minutes; you can leave and come back. Ask for changes in '
+        "the same chat. Photos lose their metadata and become part of your public site. Never type personal or "
+        f'secret information (<a href="{privacy}#builder">Privacy Policy</a>).</p>\n'
+        "</div>\n"
+        "</div>\n"
         # The preview: a draft from the build service, or the live site once published.
-        '<section id="build-preview" class="build-preview" aria-labelledby="build-preview-title" hidden>\n'
-        '<div class="build-preview-head">\n'
-        '<h2 id="build-preview-title">Preview</h2>\n'
-        '<button type="button" id="build-preview-toggle" class="secondary build-preview-toggle" '
-        'aria-controls="build-preview-body" aria-expanded="true">Hide preview</button>\n'
-        "</div>\n"
-        '<div id="build-preview-body" class="build-preview-body">\n'
+        '<section id="build-preview" class="build-preview" aria-label="Preview" hidden>\n'
         '<div class="build-preview-bar">\n'
+        '<span class="build-dots" aria-hidden="true"><i></i><i></i><i></i></span>\n'
+        '<p id="build-preview-note" class="build-address" aria-live="polite"></p>\n'
+        '<label for="build-page" class="visually-hidden">Page</label>\n'
+        '<select id="build-page" class="build-page" disabled></select>\n'
         '<div class="build-widths" role="group" aria-label="Preview width">\n'
-        '<button type="button" id="build-width-desktop" class="secondary" aria-pressed="true">Desktop</button>\n'
-        '<button type="button" id="build-width-phone" class="secondary" aria-pressed="false">Phone</button>\n'
+        '<button type="button" id="build-width-desktop" aria-pressed="true" title="Desktop width">'
+        '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="13" rx="2"/>'
+        '<path d="M8 21h8M12 17v4"/></svg><span class="visually-hidden">Desktop</span></button>\n'
+        '<button type="button" id="build-width-phone" aria-pressed="false" title="Phone width">'
+        '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="2" width="12" height="20" rx="2"/>'
+        '<path d="M11 18h2"/></svg><span class="visually-hidden">Phone</span></button>\n'
         "</div>\n"
-        '<label for="build-page" class="build-page-label">Page</label>\n'
-        '<select id="build-page" disabled></select>\n'
-        '<button type="button" id="build-reload" class="secondary">Reload</button>\n'
-        '<a id="build-open" class="button" target="_blank" rel="noopener noreferrer" hidden>Open site</a>\n'
+        '<button type="button" id="build-reload" class="build-icon-btn" title="Reload the preview">'
+        '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/>'
+        '<path d="M21 3v5h-5"/></svg><span class="visually-hidden">Reload</span></button>\n'
+        '<a id="build-open" class="build-open" target="_blank" rel="noopener noreferrer" hidden>Open site</a>\n'
         "</div>\n"
-        '<p id="build-preview-note" class="hint" aria-live="polite"></p>\n'
         '<div id="build-frame-box" class="build-frame-box">\n'
         f'<iframe id="build-frame" title="Preview of your site" sandbox="{BUILD_FRAME_SANDBOX}" '
         'referrerpolicy="no-referrer" hidden></iframe>\n'
-        "</div>\n"
         "</div>\n"
         "</section>\n"
         "</div>\n"
@@ -1063,7 +1104,7 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
     )
     return render_page(
         "Build with AI", body, "link", noindex=True, scripts=(BUILD_SCRIPT,), header_html=header_html,
-        favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app", footer=site_footer(legal),
+        favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app ag-build", footer=site_footer(legal),
     ).encode("utf-8")
 
 
@@ -1566,11 +1607,13 @@ def _demo(demo_url: str) -> str:
     )
 
 
-def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
-    """The first screen: only what works today. The headline and the ways to start on the
-    left (first on a phone, so the buttons show without scrolling), the chat demo on the
-    right, over the soft CSS glow. "Add to Claude" needs an MCP URL; "Try it in your
-    browser" and its popup need free keys, else it is "Get a key"."""
+def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None, below: bool = False) -> str:
+    """Using your own agent: the headline and the ways to start on the left (first on a
+    phone, so the buttons show without scrolling), the chat demo on the right. "Add to
+    Claude" needs an MCP URL; "Try it in your browser" and its popup need free keys, else
+    it is "Start free". Without a build URL it is the first screen (the h1, over the soft
+    CSS glow); with one, below=True makes it the section under the prompt box, "Or use your
+    own agent", with an h2."""
     logos = CLIENT_LOGOS if logos is None else logos
     trial, mcp = facts.trial, bool(facts.mcp_url)
     # The first button is the dark one: Add to Claude when there is an MCP URL.
@@ -1600,13 +1643,24 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
         if mcp
         else ""
     )
+    if below:
+        opening = (
+            '<section class="section agent-band" aria-labelledby="agent-title">\n'
+            '<div class="hero-main">\n'
+            '<p class="eyebrow">Or use your own agent</p>\n'
+            f'<h2 id="agent-title">{AGENT_HEADLINE}</h2>\n'
+        )
+    else:
+        opening = (
+            '<section class="ag-hero" aria-labelledby="ag-title">\n'
+            '<div class="ag-glow" aria-hidden="true"></div>\n'
+            '<div class="hero-main">\n'
+            '<p class="eyebrow">Works today with your agent</p>\n'
+            f'<h1 id="ag-title">{AGENT_HEADLINE}</h1>\n'
+        )
     return (
-        '<section class="ag-hero" aria-labelledby="ag-title">\n'
-        '<div class="ag-glow" aria-hidden="true"></div>\n'
-        '<div class="hero-main">\n'
-        '<p class="eyebrow">Works today with your agent</p>\n'
-        '<h1 id="ag-title">Ask your agent for a site. Get a live link back.</h1>\n'
-        f'<p class="ag-sub">{escape(DEFINITION)}</p>\n'
+        opening
+        + f'<p class="ag-sub">{escape(DEFINITION)}</p>\n'
         f'<div class="hero-cta">\n{buttons}</div>\n'
         + fact
         + more
@@ -1617,55 +1671,39 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None) -> str:
     )
 
 
-SOON_EXAMPLE = "A page for my bakery with the menu and opening hours"
+AGENT_HEADLINE = "Ask your agent for a site. Get a live link back."
+BUILD_HEADLINE = "Build a website by describing it"
 
 
-def _coming_soon(facts: ProductFacts) -> str:
-    """The builder that needs no agent: with a build URL, live (a link to /build); without,
-    "Coming soon": a badge, one line that makes sense on its own, a link to what works
-    today, and a picture of the box (aria-hidden: nothing to type in or press, nothing
-    focusable)."""
-    if facts.build_url:
-        return (
-            '<section class="section soon-band" aria-labelledby="soon-title">\n'
-            '<div class="soon-copy">\n'
-            '<p class="soon-badge">New</p>\n'
-            '<h2 id="soon-title">No agent needed: build with AI</h2>\n'
-            "<p>Describe your site in a sentence. AgenTack’s builder makes it, checks it and publishes it, "
-            "in about 3 to 6 minutes.</p>\n"
-            f'<p><a class="soon-link" href="{BUILD_PATH}" data-track="build_click">Build with AI '
-            '<span aria-hidden="true">→</span></a></p>\n'
-            "</div>\n"
-            '<div class="soon-box" aria-hidden="true">\n'
-            f'<p class="soon-quote">“{escape(SOON_EXAMPLE)}”</p>\n'
-            "</div>\n"
-            "</section>\n"
-        )
-    link = (
-        f'<a class="soon-link" href="{CONNECT_PATH}#claude">Add to Claude <span aria-hidden="true">→</span></a>'
-        if facts.mcp_url
-        else f'<a class="soon-link" href="{LOGIN_PATH}">Start free <span aria-hidden="true">→</span></a>'
-    )
+def _build_hero(facts: ProductFacts) -> str:
+    """The first screen with a build URL: the headline over the soft CSS glow and the prompt
+    box. /compose.js hands what is typed (and the photos) to /build, which starts the build;
+    never through the address. Without JavaScript, a link to /build instead."""
     return (
-        '<section class="section soon-band" aria-labelledby="soon-title">\n'
-        '<div class="soon-copy">\n'
-        '<p class="soon-badge">Coming soon</p>\n'
-        '<h2 id="soon-title">No agent needed</h2>\n'
-        "<p>Describe your site to AgenTack directly and it builds and publishes it. Today, use your own agent.</p>\n"
-        f"<p>{link}</p>\n"
-        "</div>\n"
-        '<div class="soon-box" aria-hidden="true">\n'
-        f'<p class="soon-quote">“{escape(SOON_EXAMPLE)}”</p>\n'
-        '<span class="soon-label">Preview only</span>\n'
-        "</div>\n"
+        '<section class="ag-hero ag-hero-build" aria-labelledby="ag-title">\n'
+        '<div class="ag-glow" aria-hidden="true"></div>\n'
+        f'<h1 id="ag-title">{BUILD_HEADLINE}</h1>\n'
+        "<p class=\"ag-sub\">Tell AgenTack what you need. Its builder writes the site, checks it and publishes it, "
+        "and you get a live link.</p>\n"
+        + composer(
+            "home", "Describe the website to build", icon=_ICON_PLUS, rows=3,
+            form_attrs=(
+                f' data-max-chars="{BUILD_MAX_CHARS}" '
+                f'data-max-photos="{BUILD_MAX_PHOTOS}" data-max-photo-bytes="{BUILD_MAX_PHOTO_BYTES}"'
+            ),
+        )
+        + '<p class="composer-note">A build takes about 3 to 6 minutes. Never type personal or secret information '
+        f'(<a href="{escape(facts.legal.privacy_href)}#builder">Privacy Policy</a>).</p>\n'
+        f'<noscript><p class="composer-note"><a href="{BUILD_PATH}">Open Build with AI</a></p></noscript>\n'
         "</section>\n"
     )
 
 
 def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
-    """The product home page on the API host: the one canonical home for search. No
-    JavaScript of its own and no inline styles (the API pages' CSP). The first screen shows
-    only what works today; the builder that needs no agent is "Coming soon" above the FAQ."""
+    """The product home page on the API host: the one canonical home for search. No inline
+    script or styles (the API pages' CSP). With a build URL the first screen is the prompt
+    box (its only script, /compose.js) and using your own agent comes right under it;
+    without one, using your own agent is the first screen."""
     api, address = escape(facts.api), escape(facts.site_address)
     docs = DOCS_PATH
     # For developers only: the people start in the hero, so no "Try it free" here.
@@ -1674,8 +1712,9 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         f'<a class="button ghost" href="{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">Agent dashboard</a>'
     )
     exts = ", ".join(f"<code>{escape(e)}</code>" for e in facts.extensions)
+    hero = _build_hero(facts) + _ag_hero(facts, below=True) if facts.build_url else _ag_hero(facts)
     body = (
-        _ag_hero(facts)
+        hero
         + _steps(people=True)
         + _guides_section()
         # Everything from here to the hosting section is for developers, and the only part of
@@ -1726,7 +1765,6 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         f"hashes, and a full key holds up to {facts.max_sites_per_key} sites of up to {facts.max_files} files.</p>\n"
         "</section>\n"
         "</div>\n"
-        + _coming_soon(facts)
         + _faq_html(facts)
     )
     seo = Seo(
@@ -1739,6 +1777,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     return render_page(
         "Home", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex), seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
+        scripts=(COMPOSE_SCRIPT,) if facts.build_url else (),
     ).encode("utf-8")
 
 

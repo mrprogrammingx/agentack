@@ -849,13 +849,17 @@ share one).
 
 ### The chat page
 
-`/build` (on the API host, in the light AgenTack look) is a split view: the chat on the
-left, a live preview of the site on the right (on phones, the preview sits below and can be
-collapsed). Signed out, it shows a sign-in card first; it works with the email session or
-the API key the dashboard keeps for the tab.
+`/build` (on the API host, in the light AgenTack look) is a chat app: a thin top bar (the
+title, the account's limits as a small pill, New chat), the chat on the left with the
+prompt box docked at its foot, and a live preview of the site on the right in a framed pane.
+On phones it is one column with a Chat / Preview switch. Signed out, it shows a sign-in
+card first; it works with the email session or the API key the dashboard keeps for the tab.
 
-- **The chat:** a text box, Send, and up to three photos or a logo. Each step of the build
-  shows as a short line: the plan (summary, pages, style), "Writing menu.html…", the checks'
+- **The chat:** the same prompt box as the home page (a photo button bottom left, a round
+  send arrow bottom right; Enter sends, Shift+Enter makes a new line) and up to three
+  photos or a logo, shown as thumbnail chips. Messages are bubbles, theirs on the right.
+  Each step of the build shows as a short line, with a small spinner on the running one:
+  the plan (summary, pages, style), "Writing menu.html…", the checks'
   problems, the review's issues, "Fixing (round 1)…", then the site's link, or the refusal
   or error in plain words. Follow-ups in the same chat ("make it blue") update the same
   site, and "call it sweet-lisbon" renames it.
@@ -872,12 +876,20 @@ the API key the dashboard keeps for the tab.
   guest's live site refuses frames, so for guests it is a link. A refused build never
   shows a preview.
 - **Photos:** PNG, JPG or WebP, up to 6 MB together, each with a role (logo, photo or a
-  short caption), checked in the page before anything is sent. The page says that their
-  metadata is removed and that they become part of the public site.
+  short caption), checked in the page before anything is sent. One short line under the
+  box says that their metadata is removed and that they become part of the public site.
 - **Coming back:** builds take 3 to 6 minutes, and the page says so. The chat id goes in the
   address (`/build?chat=...`), so people can leave and come back to the messages, the
   questions, the draft or the live site; a running build is checked every 10 seconds.
   "Your builds" lists the account's earlier chats.
+- **From the home page:** with `AGENTACK_BUILD_URL` set, the home page's first screen is
+  the same prompt box (`/compose.js`). Sending takes people to `/build` and starts the
+  build there. The text goes in `sessionStorage` and the photos in IndexedDB, never in an
+  address, so no typed text reaches URLs or server logs; `/build` reads both once, deletes
+  them at once, checks the photos again and sends. Signed out, the request waits in that
+  tab until they sign in; one older than 30 minutes is dropped. "Or use your own agent"
+  (Add to Claude, the chat demo) comes right under the box. Without the setting, using your
+  own agent is the first screen.
 
 `/build.js` (same origin, no inline script or style) gets a build token, and a new one
 whenever the one it has would end within 15 minutes; a 401 from the service gets one fresh

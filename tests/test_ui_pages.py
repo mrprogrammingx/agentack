@@ -224,7 +224,7 @@ def test_api_home_has_the_agentack_header_and_the_works_today_hero(api):
     assert '<h1 id="ag-title">Ask your agent for a site. Get a live link back.</h1>' in text
     # The unfinished builder is no longer on the first screen: no disabled controls anywhere.
     assert "<textarea" not in text and "disabled" not in text and "ag-box" not in text
-    assert '<h2 id="soon-title">No agent needed</h2>' in text
+    assert "Coming soon" not in text and "soon-band" not in text  # no build URL in tests: no prompt box either
     assert "<script>" not in text and " style=" not in text
     for path in ("/agentack-logo.svg", "/agentack-favicon.svg"):
         r = api.get(path)

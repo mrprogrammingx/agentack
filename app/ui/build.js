@@ -21,6 +21,10 @@
 // 5. Keeps the chat id in the address (?chat=...), so people can leave and come back: on
 //    load it GETs /v1/chats/{id} (messages, questions, the draft), and while its build is
 //    running checks again every POLL_MS. "Your builds" lists the account's chats.
+// 6. Takes over a request typed on the home page (compose.js): its text from sessionStorage
+//    and its photos from IndexedDB, each read once and deleted at once, never from or into
+//    the address. The photos are checked again like picked ones; the text is sent as soon
+//    as someone is signed in on a new chat. Signed out, it waits in this tab until they are.
 //
 // Everything the builder sends is shown with textContent. A link is used only if it is an
 // http(s) URL; the frame loads only the build service's /preview/ URLs and the sites'
@@ -78,6 +82,13 @@
     "The connection to the builder ended before the build finished. It may still be working: " +
     "this page checks again in a moment.";
   const TERMINAL = ["questions", "published", "renamed", "refused", "failed"];
+  // The home page's hand-off (the same names as compose.js and pages.BUILD_HANDOFF_*). A
+  // request older than HANDOFF_MAX_AGE_MS is dropped unread.
+  const HANDOFF_KEY = "agentack.build.handoff";
+  const HANDOFF_DB = "agentack-handoff";
+  const HANDOFF_STORE = "photos";
+  const HANDOFF_RECORD = "next";
+  const HANDOFF_MAX_AGE_MS = 30 * 60 * 1000;
 
   const els = {
     signin: document.getElementById("build-signin"),
@@ -91,14 +102,18 @@
     send: document.getElementById("build-send"),
     fresh: document.getElementById("build-new"),
     photoInput: document.getElementById("build-photo-input"),
+    photoAdd: document.getElementById("build-photo-add"),
+    signinNote: document.getElementById("build-signin-note"),
+    scroll: document.getElementById("build-scroll"),
+    views: document.getElementById("build-views"),
+    viewChat: document.getElementById("build-view-chat"),
+    viewPreview: document.getElementById("build-view-preview"),
     photos: document.getElementById("build-photos"),
     photoError: document.getElementById("build-photo-error"),
     history: document.getElementById("build-history"),
     chats: document.getElementById("build-chats"),
     more: document.getElementById("build-more"),
     preview: document.getElementById("build-preview"),
-    previewToggle: document.getElementById("build-preview-toggle"),
-    previewBody: document.getElementById("build-preview-body"),
     widthDesktop: document.getElementById("build-width-desktop"),
     widthPhone: document.getElementById("build-width-phone"),
     page: document.getElementById("build-page"),
@@ -156,15 +171,39 @@
     return prefix + "-" + uid;
   }
 
+  // Keeps the newest message in view (the chat column scrolls on its own).
+  function scrollDown() {
+    if (els.scroll) {
+      els.scroll.scrollTop = els.scroll.scrollHeight;
+    }
+  }
+
+  let currentStep = null; // the progress line of the step running now (a small spinner)
+
+  function endStep() {
+    if (currentStep !== null) {
+      currentStep.removeAttribute("data-current");
+      currentStep = null;
+    }
+  }
+
   function addToLog(who, text, problem) {
+    endStep();
     const item = el("li", "from-" + who + (problem ? " is-problem" : ""), text);
     els.log.append(item);
+    scrollDown();
     return item;
   }
 
   // One short line of progress in the chat, and the same words in the status line.
+  // It is the running step (a small spinner) until the next line or the end of the build.
   function progress(text, current) {
-    const item = addToLog("progress", text);
+    endStep();
+    const item = el("li", "from-progress", text);
+    item.setAttribute("data-current", "");
+    currentStep = item;
+    els.log.append(item);
+    scrollDown();
     say(current || text);
     return item;
   }
@@ -355,28 +394,40 @@
   }
 
   // The account's limits, from GET /v1/account, in plain words.
+  // A small pill ("1 of 3 sites · 2 of 10 updates"); the whole explanation is its title.
   function showLimits(account) {
+    const short = [];
     const parts = [];
+    let full = false;
     const sites = account && account.sites;
     if (sites && typeof sites.used === "number" && typeof sites.limit === "number") {
+      short.push(sites.used + " of " + plural(sites.limit, "site"));
       parts.push("You have " + sites.used + " of " + plural(sites.limit, "site") + ".");
       if (sites.used >= sites.limit) {
+        full = true;
         parts.push("A new build needs a free place: delete a site in the dashboard first, or ask for changes to a site you built here.");
       }
     }
     const updates = account && account.updates;
     if (updates && typeof updates.used === "number" && typeof updates.limit === "number") {
+      short.push(updates.used + " of " + updates.limit + " updates");
       parts.push("Updates used: " + updates.used + " of " + updates.limit + ". Each change you ask for counts as one.");
     }
     if (account && account.kind === "trial") {
       // The guest allowance is the build service's setting (AGENT_GUEST_BUILDS and its
       // limits), not AgenTack's, so this says nothing either way: when guests are off, the
       // service answers guest_builds_off and the error below explains it.
+      short.unshift("Guest");
       parts.push("As a guest you can try the AI builder; sign in with your email to build more.");
     }
     parts.push("Each build publishes a site to your account, so it counts toward these limits.");
-    els.limits.textContent = parts.join(" ");
-    els.limits.hidden = false;
+    if (full) {
+      short.push("no free place");
+    }
+    els.limits.textContent = short.join(" · ");
+    els.limits.setAttribute("title", parts.join(" "));
+    els.limits.className = "build-pill" + (full ? " is-full" : "");
+    els.limits.hidden = short.length === 0;
   }
 
   async function loadAccount() {
@@ -583,6 +634,20 @@
   function showPreviewPane() {
     els.preview.hidden = false;
     els.chat.className = "build-studio has-preview";
+    if (els.views) {
+      els.views.hidden = false;
+    }
+  }
+
+  // Phones show one column at a time: the chat or the preview.
+  function setView(view) {
+    if (!els.views) {
+      return;
+    }
+    const preview = view === "preview" && !els.preview.hidden;
+    els.chat.setAttribute("data-view", preview ? "preview" : "chat");
+    els.viewChat.setAttribute("aria-pressed", preview ? "false" : "true");
+    els.viewPreview.setAttribute("aria-pressed", preview ? "true" : "false");
   }
 
   function showPages() {
@@ -682,19 +747,16 @@
     els.previewNote.textContent = "";
     els.preview.hidden = true;
     els.chat.className = "build-studio";
+    if (els.views) {
+      els.views.hidden = true;
+      setView("chat");
+    }
   }
 
   function setWidth(phone) {
     els.frameBox.className = "build-frame-box" + (phone ? " is-phone" : "");
     els.widthPhone.setAttribute("aria-pressed", phone ? "true" : "false");
     els.widthDesktop.setAttribute("aria-pressed", phone ? "false" : "true");
-  }
-
-  function togglePreview() {
-    const open = els.previewBody.hidden;
-    els.previewBody.hidden = !open;
-    els.previewToggle.setAttribute("aria-expanded", open ? "true" : "false");
-    els.previewToggle.textContent = open ? "Hide preview" : "Show preview";
   }
 
   // Reload: the same page again; a draft link older than DRAFT_FRESH_MS is swapped for the
@@ -851,7 +913,9 @@
     card.submit = submit;
     card.skip = skip;
     card.item.append(form);
+    endStep();
     els.log.append(card.item);
+    scrollDown();
     questionCard = card;
     const first = card.fields[0].radios.find((r) => r.input.checked);
     if (first) {
@@ -983,7 +1047,9 @@
       item.append(box);
     }
     if (item.children.length) {
+      endStep();
       els.log.append(item);
+      scrollDown();
     }
     return item;
   }
@@ -1166,11 +1232,18 @@
     els.send.disabled = on;
     els.message.disabled = on;
     els.photoInput.disabled = on;
+    if (els.photoAdd) {
+      els.photoAdd.disabled = on;
+    }
+    if (!on) {
+      endStep();
+    }
   }
 
   // POST /v1/build and the stream. Resolves to "started" (the stream was read, to its end
   // or until it was cut off), "not_waiting", or null (an error before the stream, shown).
-  async function stream(body) {
+  // onStart runs once the service has accepted the build, before its events are read.
+  async function stream(body, onStart) {
     say("Starting… A build takes about 3 to 6 minutes; you can leave and come back.");
     const response = await callBuild("POST", BUILD_URL + "/v1/build", body);
     if (response === null) {
@@ -1192,6 +1265,9 @@
         startPolling();
       }
       return error.code === "not_waiting" ? "not_waiting" : null;
+    }
+    if (onStart) {
+      onStart();
     }
     const outcome = await readEvents(response);
     if (outcome === null) {
@@ -1238,12 +1314,15 @@
     }
   }
 
+  // A chip: the thumbnail, what the photo is for (photo, logo or a caption) and ×.
   function addPhoto(file) {
     const name = typeof file.name === "string" && file.name ? file.name : "photo";
-    const photo = { file: file, url: null, item: el("li", "build-photo") };
+    const photo = { file: file, url: null, item: el("li", "composer-chip build-photo") };
+    photo.item.setAttribute("title", name);
     if (typeof URL.createObjectURL === "function") {
       try {
-        photo.url = URL.createObjectURL(file);
+        // A photo handed over from the home page keeps its Blob in .data.
+        photo.url = URL.createObjectURL(file.data || file);
       } catch (err) {
         photo.url = null;
       }
@@ -1254,11 +1333,11 @@
       img.setAttribute("alt", "");
       photo.item.append(img);
     }
-    photo.item.append(el("span", "build-photo-name", name + " (" + sizeWords(file.size) + ")"));
+    photo.item.append(el("span", "visually-hidden", name + " (" + sizeWords(file.size) + ")"));
     const id = nextId("bp");
-    const label = el("label", "", "Use as");
+    const label = el("label", "visually-hidden", "Use as");
     label.setAttribute("for", id);
-    const role = el("select");
+    const role = el("select", "composer-chip-role");
     role.id = id;
     for (const [value, words] of [["photo", "Photo"], ["logo", "Logo"], ["caption", "Caption…"]]) {
       const option = el("option", "", words);
@@ -1266,12 +1345,12 @@
       role.append(option);
     }
     role.value = "photo";
-    const caption = el("input");
+    const caption = el("input", "composer-chip-caption");
     caption.type = "text";
     caption.setAttribute("type", "text");
     caption.setAttribute("maxlength", String(ROLE_MAX));
     caption.setAttribute("aria-label", "Short caption for " + name);
-    caption.setAttribute("placeholder", "e.g. our shop front");
+    caption.setAttribute("placeholder", "our shop front");
     caption.hidden = true;
     role.addEventListener("change", function () {
       caption.hidden = role.value !== "caption";
@@ -1279,13 +1358,13 @@
         caption.focus();
       }
     });
-    const remove = el("button", "secondary", "Remove");
+    const remove = el("button", "composer-chip-x", "×");
     remove.type = "button";
     remove.setAttribute("type", "button");
     remove.setAttribute("aria-label", "Remove " + name);
     remove.addEventListener("click", function () {
       removePhoto(photo);
-      els.photoInput.focus();
+      (els.photoAdd || els.photoInput).focus();
     });
     photo.role = role;
     photo.caption = caption;
@@ -1297,8 +1376,17 @@
 
   // Checks before anything is read: the count, the type and the size all together.
   function pickPhotos() {
+    addPhotos(Array.from(els.photoInput.files || []));
+    try {
+      els.photoInput.value = "";
+    } catch (err) {
+      // Picking the same file again then needs a reload; nothing else breaks.
+    }
+  }
+
+  // The rules for every photo, picked here or handed over from the home page.
+  function addPhotos(picked) {
     photoError("");
-    const picked = Array.from(els.photoInput.files || []);
     const problems = [];
     for (const file of picked) {
       const name = file.name || "That file";
@@ -1321,11 +1409,6 @@
       addPhoto(file);
     }
     photoError(problems.join(" "));
-    try {
-      els.photoInput.value = "";
-    } catch (err) {
-      // Picking the same file again then needs a reload; nothing else breaks.
-    }
   }
 
   function base64(bytes) {
@@ -1403,9 +1486,9 @@
       const line = addToLog("you", text + (images.length ? " (with " + plural(images.length, "photo") + ")" : ""));
       els.message.value = "";
       const waiting = questionCard;
-      const outcome = await stream(body);
+      // The photos leave the box as soon as the build is accepted: they were sent.
+      const outcome = await stream(body, clearPhotos);
       if (outcome === "started") {
-        clearPhotos();
         if (waiting !== null && questionCard === waiting) {
           dropQuestions(); // the message replaced them; a card from this stream stays
         }
@@ -1599,6 +1682,141 @@
     els.message.focus();
   }
 
+  // The home page's hand-off
+
+  // Whether a request from the home page waits in this tab (read without taking it).
+  function handoffWaiting() {
+    try {
+      return window.sessionStorage.getItem(HANDOFF_KEY) !== null;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // The request's text, taken: read once and deleted at once. null when there is none, or
+  // it is malformed, too old or from the future.
+  function takeHandoff() {
+    let raw = null;
+    try {
+      raw = window.sessionStorage.getItem(HANDOFF_KEY);
+      window.sessionStorage.removeItem(HANDOFF_KEY);
+    } catch (err) {
+      return null;
+    }
+    let value = null;
+    try {
+      value = raw === null ? null : JSON.parse(raw);
+    } catch (err) {
+      return null;
+    }
+    if (!value || typeof value !== "object" || typeof value.text !== "string" || typeof value.at !== "number") {
+      return null;
+    }
+    const age = Date.now() - value.at;
+    if (age > HANDOFF_MAX_AGE_MS || age < -60 * 1000) {
+      return null;
+    }
+    const text = Array.from(value.text.trim()).slice(0, MAX_CHARS).join("");
+    return text ? { text: text, photos: value.photos === true } : null;
+  }
+
+  // The request's photos, taken from IndexedDB: read and deleted in one transaction.
+  // Resolves to a list of File-like objects ({ name, type, size, arrayBuffer }), empty when
+  // there are none or this browser can't.
+  function takeHandoffPhotos() {
+    return new Promise(function (resolve) {
+      let request;
+      try {
+        request = window.indexedDB.open(HANDOFF_DB, 1);
+      } catch (err) {
+        resolve([]);
+        return;
+      }
+      request.onupgradeneeded = function () {
+        request.result.createObjectStore(HANDOFF_STORE);
+      };
+      request.onerror = function () {
+        resolve([]);
+      };
+      request.onsuccess = function () {
+        const db = request.result;
+        let record = null;
+        try {
+          const tx = db.transaction(HANDOFF_STORE, "readwrite");
+          const store = tx.objectStore(HANDOFF_STORE);
+          const get = store.get(HANDOFF_RECORD);
+          get.onsuccess = function () {
+            record = get.result || null;
+          };
+          store.delete(HANDOFF_RECORD);
+          tx.oncomplete = function () {
+            db.close();
+            resolve(handoffFiles(record));
+          };
+          tx.onerror = tx.onabort = function () {
+            db.close();
+            resolve([]);
+          };
+        } catch (err) {
+          db.close();
+          resolve([]);
+        }
+      };
+    });
+  }
+
+  function handoffFiles(record) {
+    if (!record || typeof record !== "object" || typeof record.at !== "number" || !Array.isArray(record.files)) {
+      return [];
+    }
+    const age = Date.now() - record.at;
+    if (age > HANDOFF_MAX_AGE_MS || age < -60 * 1000) {
+      return [];
+    }
+    const files = [];
+    for (const entry of record.files.slice(0, 10)) {
+      const data = entry && entry.data;
+      if (!data || typeof data.size !== "number" || typeof data.arrayBuffer !== "function") {
+        continue;
+      }
+      files.push({
+        name: typeof entry.name === "string" ? entry.name : "photo",
+        type: typeof entry.type === "string" ? entry.type : "",
+        size: data.size,
+        data: data,
+        arrayBuffer: function () {
+          return data.arrayBuffer();
+        },
+      });
+    }
+    return files;
+  }
+
+  // On a new chat once signed in: the text in the box, the photos checked and listed, then
+  // sent. Photos that were expected but didn't come along are asked for instead of sending.
+  async function useHandoff() {
+    const handoff = takeHandoff();
+    if (handoff === null) {
+      return;
+    }
+    const files = handoff.photos ? await takeHandoffPhotos() : [];
+    els.message.value = handoff.text;
+    if (files.length) {
+      addPhotos(files);
+    }
+    if (handoff.photos && !files.length) {
+      photoError("Your photos didn't come along from the home page. Add them again with the photo button, then send.");
+      els.message.focus();
+      return;
+    }
+    if (els.photoError.textContent) {
+      // Some photos broke the rules: the reasons show, and they choose what to send.
+      els.message.focus();
+      return;
+    }
+    await send();
+  }
+
   async function start() {
     if (!BUILD_URL) {
       return;
@@ -1606,6 +1824,10 @@
     apiKey = storedKey();
     const ok = await loadAccount();
     if (!ok) {
+      if (signedOut && els.signinNote) {
+        // A request from the home page waits in this tab until they are signed in.
+        els.signinNote.hidden = !handoffWaiting();
+      }
       if (!signedOut) {
         say("");
         fail("Could not reach AgenTack. Check your connection and reload the page.");
@@ -1617,6 +1839,8 @@
     if (id) {
       say("Loading your chat…");
       await loadChat(id, false);
+    } else {
+      await useHandoff();
     }
     await loadChats(true);
   }
@@ -1640,6 +1864,24 @@
     }
   });
   els.reload.addEventListener("click", reloadPreview);
-  els.previewToggle.addEventListener("click", togglePreview);
+  if (els.views) {
+    els.viewChat.addEventListener("click", function () {
+      setView("chat");
+    });
+    els.viewPreview.addEventListener("click", function () {
+      setView("preview");
+    });
+  }
+  if (els.photoAdd) {
+    els.photoAdd.addEventListener("click", function () {
+      els.photoInput.click();
+    });
+  }
+  // Enter sends; Shift+Enter makes a new line (and nothing while an IME is composing).
+  els.message.addEventListener("keydown", function (event) {
+    if (event && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      send(event);
+    }
+  });
   start();
 })();

@@ -202,6 +202,18 @@ with `textContent` (no `innerHTML`, no inline scripts or styles); a link must pa
 http(s) and opens with `rel="noopener noreferrer"`. Chat ids must match
 `^[A-Za-z0-9_-]{1,100}$`, question ids `^[a-z][a-z0-9_]{0,29}$`.
 
+**The home page's prompt box.** With the setting, the home page loads `/compose.js` (404
+without it) and keeps `PAGE_CSP` unchanged: its photo thumbnails are `data:` URLs, so it
+needs no `blob:`, and it makes no requests. The box is a `method="post"` form under
+`form-action 'none'`, so it can never submit itself into an address. On send it writes
+`{"text", "photos", "at"}` to `sessionStorage["agentack.build.handoff"]` and the photos
+(Blobs with their names) to IndexedDB `agentack-handoff` / `photos` / `next`, then goes to
+`/build`. Once someone is signed in on a new chat (no `?chat=`), `build.js` takes both in
+one go each (read, then delete at once), drops anything malformed or older than 30
+minutes, runs the photos through the same checks as picked ones, and sends; photos that
+were expected but missing, or that break the rules, are explained and nothing is sent until
+the person chooses. `pages.BUILD_HANDOFF_KEY` / `BUILD_HANDOFF_DB` name both ends.
+
 **The contract.** The build service's API is defined in **agentack-agents' `docs/API.md`**
 (checked against its code by that repository's `tests/test_api_doc.py`); the page is built
 only from it, and follows it, not the other way round. In short, as `/build.js` uses it:

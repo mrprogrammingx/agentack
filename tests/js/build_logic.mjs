@@ -6,21 +6,26 @@
 // Prints one PASS or FAIL line per check and a summary line, and exits 1 on any failure.
 // tests/test_build_logic.py runs it under pytest. The fake fetch answers AgenTack's
 // same-origin calls (/v1/account, /v1/build-tokens) and the build service's
-// (https://build.example.com), shaped like agentack-agents' API (docs/DESIGN.md "Build with
-// AI"): POST /v1/build streams Server-Sent Events, GET /v1/chats/{id} and GET /v1/chats
-// answer JSON.
+// (https://build.example.com), shaped exactly like agentack-agents' docs/API.md: POST
+// /v1/build streams Server-Sent Events, GET /v1/chats/{id} and GET /v1/chats answer JSON.
 import fs from "node:fs";
 import vm from "node:vm";
-import { FakeElement } from "./fake_dom.mjs";
+import { FakeElement, pick } from "./fake_dom.mjs";
 
 const SCRIPT = fs.readFileSync(process.argv[2], "utf8");
 const BUILD = "https://build.example.com";
+const SITES = "https://*.sites.example.com"; // data-sites-frame, as pages.py writes it
+const SANDBOX = "allow-scripts allow-forms allow-popups";
 const BUILD_POST = "POST " + BUILD + "/v1/build";
 const CHATS = "GET " + BUILD + "/v1/chats?limit=10";
 const KEY = "ap_" + "K".repeat(43);
 const TOKEN_1 = "ap_bt_" + "a".repeat(43);
 const TOKEN_2 = "ap_bt_" + "b".repeat(43);
 const CHAT = "Xq3vT9wL0pZr7sKd2mNb8cYh4jFa6eGu"; // token_urlsafe(24): 32 characters
+const CHAT_GET = "GET " + BUILD + "/v1/chats/" + CHAT;
+const SITE = "https://padaria-sol.sites.example.com/";
+const DRAFT_0 = BUILD + "/preview/tok0.sig_A-1/index.html";
+const DRAFT_1 = BUILD + "/preview/tok1.sig_B-2/index.html";
 const ACCOUNT = {
   account_id: "acct_" + "x".repeat(22),
   kind: "kept",
@@ -42,21 +47,34 @@ function check(label, ok, detail) {
 
 // The /build page's elements, as app/ui/pages.py build_page() declares them.
 const PAGE = [
-  ["build", "section", { "data-build-url": BUILD, "data-login-path": "/login", "data-max-chars": "4000" }],
+  ["build", "section", { "data-build-url": BUILD, "data-sites-frame": SITES, "data-login-path": "/login", "data-max-chars": "4000", "data-max-photos": "3", "data-max-photo-bytes": "6000000" }],
   ["build-signin", "div"],
-  ["build-chat", "div", {}, { hidden: true }],
+  ["build-chat", "div", {}, { hidden: true, className: "build-studio" }],
   ["build-limits", "p", {}, { hidden: true }],
   ["build-log", "ol"],
-  ["build-steps", "ol", {}, { hidden: true }],
   ["build-status", "p"],
   ["build-error", "p"],
   ["build-form", "form"],
   ["build-message", "textarea"],
+  ["build-photo-input", "input", { type: "file", accept: "image/png,image/jpeg,image/webp" }],
+  ["build-photos", "ul"],
+  ["build-photo-error", "p"],
   ["build-send", "button"],
   ["build-new", "button", {}, { hidden: true }],
   ["build-history", "section", {}, { hidden: true }],
   ["build-chats", "ul"],
   ["build-more", "button", {}, { hidden: true }],
+  ["build-preview", "section", {}, { hidden: true }],
+  ["build-preview-toggle", "button", { "aria-expanded": "true" }],
+  ["build-preview-body", "div"],
+  ["build-width-desktop", "button", { "aria-pressed": "true" }],
+  ["build-width-phone", "button", { "aria-pressed": "false" }],
+  ["build-page", "select", {}, { disabled: true }],
+  ["build-reload", "button"],
+  ["build-open", "a", { target: "_blank", rel: "noopener noreferrer" }, { hidden: true }],
+  ["build-preview-note", "p"],
+  ["build-frame-box", "div", {}, { className: "build-frame-box" }],
+  ["build-frame", "iframe", { sandbox: SANDBOX, referrerpolicy: "no-referrer" }, { hidden: true }],
 ];
 
 function storage(initial) {
@@ -86,7 +104,7 @@ function sse(events) {
   return {
     status: 200,
     stream: [bytes.slice(0, third), bytes.slice(third, 2 * third), bytes.slice(2 * third)],
-    headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform" },
+    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" },
   };
 }
 
@@ -113,7 +131,13 @@ function response(reply) {
 }
 
 async function flush() {
-  for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 80; i++) await new Promise((r) => setImmediate(r));
+}
+
+// A photo as the browser gives it: name, type, size and its bytes.
+function photo(name, type, size) {
+  const bytes = new Uint8Array(size).map((_, i) => i % 251);
+  return { name, type, size, arrayBuffer: async () => bytes.buffer.slice(0) };
 }
 
 // A fresh page. replies: "METHOD url" -> list of answers (each used once, in order). With
@@ -137,6 +161,19 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
     Object.assign(el, props);
     document.byId[id] = el;
   }
+  // Every attribute the script sets on the frame, in order.
+  const frameWrites = [];
+  const frame = document.byId["build-frame"];
+  const set = frame.setAttribute.bind(frame);
+  frame.setAttribute = (name, value) => {
+    frameWrites.push([name, String(value)]);
+    set(name, value);
+  };
+  const remove = frame.removeAttribute.bind(frame);
+  frame.removeAttribute = (name) => {
+    frameWrites.push([name, null]);
+    remove(name);
+  };
   const calls = [];
   const queues = Object.fromEntries(Object.entries(replies).map(([k, v]) => [k, v.slice()]));
   function fetch(url, options) {
@@ -153,6 +190,17 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
   class FakeDate extends Date {
     static now() {
       return clock.now;
+    }
+  }
+  const blobs = { made: [], revoked: [] };
+  class FakeURL extends URL {
+    static createObjectURL(file) {
+      const url = "blob:https://www.example.com/" + (blobs.made.length + 1);
+      blobs.made.push([url, file.name]);
+      return url;
+    }
+    static revokeObjectURL(url) {
+      blobs.revoked.push(url);
     }
   }
   const history = [];
@@ -173,12 +221,16 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
     document,
     window,
     fetch,
-    URL,
+    URL: FakeURL,
     URLSearchParams,
     TextDecoder,
     JSON,
     Date: FakeDate,
     Math,
+    Array,
+    Uint8Array,
+    String,
+    btoa,
     console,
     setTimeout: (fn, ms) => {
       timers.push({ fn, ms });
@@ -191,19 +243,29 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
   vm.runInNewContext(SCRIPT, context);
   await flush();
   const $ = (id) => document.byId[id];
-  return {
+  const p = {
     $,
     calls,
     timers,
     clock,
     history,
-    // Calls other than the "Your builds" list.
+    blobs,
+    frameWrites,
     work: () => calls.filter((c) => !c.url.startsWith(BUILD + "/v1/chats?")),
     builds: () => calls.filter((c) => c.url === BUILD + "/v1/build"),
+    bodies: () => calls.filter((c) => c.url === BUILD + "/v1/build").map((c) => JSON.parse(c.options.body)),
     mints: () => calls.filter((c) => c.url === "/v1/build-tokens"),
     async send(text) {
       $("build-message").value = text;
       await $("build-form").fire("submit");
+      await flush();
+    },
+    async click(el) {
+      await el.fire("click");
+      await flush();
+    },
+    async pickPhotos(files) {
+      await pick($("build-photo-input"), files);
       await flush();
     },
     async runTimers() {
@@ -211,26 +273,79 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
       for (const t of due) t.fn();
       await flush();
     },
+    items: () => $("build-log").children,
     logText: () => $("build-log").children.map((li) => li.textContent),
-    steps: () => $("build-steps").children.map((li) => li.textContent + "|" + li.className),
+    progress: () => $("build-log").children.filter((li) => li.className === "from-progress").map((li) => li.textContent),
+    find: (root, test) => {
+      for (const node of root.walk()) if (test(node)) return node;
+      return null;
+    },
+    all: (root, test) => [...root.walk()].filter(test),
+    card: () => $("build-log").children.find((li) => li.className.includes("build-question-item")),
+    summary: () => $("build-log").children.find((li) => li.className.includes("build-summary")),
+    frameSrc: () => $("build-frame").getAttribute("src"),
   };
+  return p;
 }
 
 const MINT = (token, seconds = 3600) => json(201, { token, expires_at: "2026-12-02T13:00:00Z", expires_in: seconds });
-// A whole first build, as pipeline.py yields it: a fix round, then published.
+const SIGNED_IN = { "GET /v1/account": [json(200, ACCOUNT)] };
+const PUBLISHED = (version = 1, url = SITE) => ["published", { url, site_id: "11111111-1111-4111-8111-111111111111", version }];
+const QUESTIONS = [
+  {
+    id: "name",
+    text: "What is the bakery called?",
+    options: [
+      { value: "padaria_sol", label: "Padaria Sol", description: "A name the builder suggests" },
+      { value: "no_name", label: "No name yet", description: "" },
+    ],
+    recommended: "padaria_sol",
+    allow_custom: true,
+  },
+  {
+    id: "goal",
+    text: "What should visitors do?",
+    options: [
+      { value: "visit", label: "Visit the shop", description: "Hours and a map" },
+      { value: "order_ahead", label: "Order ahead", description: "A menu with prices" },
+      { value: "follow", label: "Follow the news", description: "" },
+    ],
+    recommended: "order_ahead",
+    allow_custom: false,
+  },
+];
+const SUMMARY = {
+  text: "A warm two-page site with a menu.",
+  made_up: [{ what: "Opening hours", value: "Mon–Sat 7:00–19:00" }, { what: "Address", value: "Rua <Falsa> 1" }],
+  suggestions: [{ label: "Add real shop details", message: "Use these hours: Mon–Fri 8:00–18:00" }],
+};
+// A whole first build, in docs/API.md's order, with one fix round.
 const FIRST_BUILD = [
   ["chat", { chat_id: CHAT }],
   ["planning", {}],
+  ["plan", { summary: "A warm bakery site.", pages: ["Home", "Menu"], style: "warm and rustic" }],
   ["building", {}],
+  ["file", { path: "index.html", round: 0 }],
+  ["file", { path: "styles.css", round: 0 }],
+  ["file", { path: "menu.html", round: 0 }],
+  ["preview", { url: DRAFT_0, round: 0 }],
   "ping",
   ["checking", {}],
+  ["checks", { problems: ["menu.html links to a missing page <x>"] }],
   ["reviewing", {}],
-  ["fixing", { n_issues: 3, round: 1 }],
+  ["review", { issues: ["The menu has no prices"], round: 0 }],
+  ["fixing", { n_issues: 2, round: 1 }],
+  ["file", { path: "menu.html", round: 1 }],
+  ["file", { path: "about/team.html", round: 1 }],
+  ["preview", { url: DRAFT_1, round: 1 }],
   ["checking", {}],
+  ["checks", { problems: [] }],
   ["reviewing", {}],
-  ["published", { url: "https://my-bakery.example.com/", site_id: "11111111-1111-4111-8111-111111111111", version: 1 }],
+  ["review", { issues: [], round: 1 }],
+  ["summary", SUMMARY],
+  ["preview", { url: SITE, round: 1 }],
+  PUBLISHED(1),
 ];
-const SIGNED_IN = { "GET /v1/account": [json(200, ACCOUNT)] };
 
 // 1. Signed out
 {
@@ -241,7 +356,7 @@ const SIGNED_IN = { "GET /v1/account": [json(200, ACCOUNT)] };
   check("signed out: Send does nothing", p.calls.length === 1, p.calls.map((c) => c.url));
 }
 
-// 2. A whole build with the email session, then a follow-up and a rename
+// 2. A whole build: every event, the preview of each round, the summary, the live site
 {
   const p = await page({
     replies: {
@@ -249,9 +364,11 @@ const SIGNED_IN = { "GET /v1/account": [json(200, ACCOUNT)] };
       "POST /v1/build-tokens": [MINT(TOKEN_1)],
       [BUILD_POST]: [
         sse(FIRST_BUILD),
-        sse([["chat", { chat_id: CHAT }], ["planning", {}], ["building", {}], ["checking", {}], ["reviewing", {}],
-          ["published", { url: "https://my-bakery.example.com/", site_id: "11111111-1111-4111-8111-111111111111", version: 2 }]]),
-        sse([["chat", { chat_id: CHAT }], ["renamed", { url: "https://sweet-lisbon.example.com/", site_id: "11111111-1111-4111-8111-111111111111", name: "sweet-lisbon" }]]),
+        sse([["chat", { chat_id: CHAT }], ["planning", {}], ["plan", { summary: "Bluer.", pages: ["Home"], style: "blue" }], ["building", {}],
+          ["file", { path: "styles.css", round: 0 }], ["preview", { url: BUILD + "/preview/tok2/index.html", round: 0 }], ["checking", {}],
+          ["checks", { problems: [] }], ["reviewing", {}], ["review", { issues: [], round: 0 }],
+          ["summary", { text: "Now blue.", made_up: [], suggestions: [] }], ["preview", { url: SITE, round: 0 }], PUBLISHED(2)]),
+        sse([["chat", { chat_id: CHAT }], ["renamed", { url: "https://sweet-lisbon.sites.example.com/", site_id: "s", name: "sweet-lisbon" }]]),
       ],
     },
   });
@@ -262,6 +379,7 @@ const SIGNED_IN = { "GET /v1/account": [json(200, ACCOUNT)] };
   check("session: AgenTack calls send the cookie, no Authorization, no referrer, no redirects",
     account.options.credentials === "same-origin" && !("Authorization" in account.options.headers) &&
     account.options.referrerPolicy === "no-referrer" && account.options.redirect === "error" && account.options.cache === "no-store");
+  check("preview: hidden before any draft", p.$("build-preview").hidden === true && p.frameSrc() === null);
   await p.send("  A website for my bakery  ");
   const mint = p.mints()[0];
   check("send: a build token is asked for with POST from this page", mint && mint.options.method === "POST" && mint.options.credentials === "same-origin");
@@ -271,45 +389,370 @@ const SIGNED_IN = { "GET /v1/account": [json(200, ACCOUNT)] };
     start.options.credentials === "omit" && start.options.mode === "cors" && start.options.referrerPolicy === "no-referrer" &&
     start.options.redirect === "error" && start.options.headers.Accept === "text/event-stream" &&
     start.options.headers["Content-Type"] === "application/json");
-  check("send: a new chat sends the trimmed message and chat_id null",
+  check("send: a new chat sends the trimmed message and chat_id null, nothing else",
     start && start.options.body === JSON.stringify({ message: "A website for my bakery", chat_id: null }), start && start.options.body);
   check("send: the box is emptied", p.$("build-message").value === "");
-  check("stream: every stage shows, fixing with its round, all done at the end",
-    JSON.stringify(p.steps()) === JSON.stringify([
-      "Planning|is-done", "Building|is-done", "Checking|is-done", "Reviewing|is-done",
-      "Fixing (round 1)|is-done", "Checking|is-done", "Reviewing|is-done",
-    ]), p.steps());
+  const feed = p.progress();
+  const expected = [
+    "Planning your site…",
+    "Plan: A warm bakery site.",
+    "Pages: Home, Menu",
+    "Style: warm and rustic",
+    "Writing the site…",
+    "Writing index.html…",
+    "Writing styles.css…",
+    "Writing menu.html…",
+    "A first draft is in the preview.",
+    "Checking the code…",
+    "The checks found 1 problem:menu.html links to a missing page <x>",
+    "Reviewing the site…",
+    "The review asks for changes:The menu has no prices",
+    "Fixing (round 1): 2 issues to fix…",
+    "Writing menu.html…",
+    "Writing about/team.html…",
+    "The fixed draft (round 1) is in the preview.",
+    "Checking the code…",
+    "The checks passed.",
+    "Reviewing the site…",
+    "The review approved the site.",
+  ];
+  check("stream: every event is one short line in the chat, in order", JSON.stringify(feed) === JSON.stringify(expected), feed);
+  check("events: plan shows its summary, pages and style", feed.includes("Plan: A warm bakery site.") && feed.includes("Pages: Home, Menu") && feed.includes("Style: warm and rustic"));
+  check("events: file shows Writing <file>…", feed.includes("Writing index.html…") && feed.includes("Writing about/team.html…"));
+  const problems = p.items().find((li) => li.textContent.startsWith("The checks found"));
+  check("events: checks lists each problem as text", problems && problems.children[0].tagName === "UL" && problems.children[0].children[0].textContent === "menu.html links to a missing page <x>");
+  check("events: review lists each issue", p.items().some((li) => li.textContent === "The review asks for changes:The menu has no prices"));
+  check("events: fixing shows the round and the issue count", feed.includes("Fixing (round 1): 2 issues to fix…"));
+  check("events: ping comments are skipped", !p.logText().some((t) => t.includes("ping")));
+  // The summary card
+  const summary = p.summary();
+  check("summary: the text shows", summary && summary.children[0].textContent === "A warm two-page site with a menu.");
+  const madeUp = summary && p.find(summary, (n) => n.className === "build-made-up");
+  check("summary: a clear Made up (please check) list, as text",
+    madeUp && madeUp.children[0].tagName === "H3" && madeUp.children[0].textContent === "Made up (please check)" &&
+    madeUp.children[2].children.map((li) => li.textContent).join("|") === "Opening hours: Mon–Sat 7:00–19:00|Address: Rua <Falsa> 1",
+    madeUp && madeUp.textContent);
+  const suggestion = summary && p.find(summary, (n) => n.tagName === "BUTTON");
+  check("summary: each suggestion is a button with its label", suggestion && suggestion.textContent === "Add real shop details" && suggestion.getAttribute("type") === "button");
+  // The result
   const log = p.logText();
-  check("published: the chat shows the request and the site link", log[0] === "A website for my bakery" && log[1] === "Your site is live: https://my-bakery.example.com/", log);
-  const link = p.$("build-log").children[1].children[0];
+  check("published: the chat shows the request and the site link", log[0] === "A website for my bakery" && log.at(-1) === "Your site is live: " + SITE, log);
+  const link = p.items().at(-1).children[0];
   check("published: the link opens in a new tab with noopener noreferrer",
-    link && link.tagName === "A" && link.href === "https://my-bakery.example.com/" && link.getAttribute("target") === "_blank" && link.getAttribute("rel") === "noopener noreferrer");
+    link && link.tagName === "A" && link.href === SITE && link.getAttribute("target") === "_blank" && link.getAttribute("rel") === "noopener noreferrer");
   check("chat event: the chat id goes in the address", p.history.at(-1) === "/build?chat=" + CHAT, p.history);
   check("chat event: New chat shows", p.$("build-new").hidden === false);
+  // The preview through the build
+  const srcs = p.frameWrites.filter(([n]) => n === "src").map(([, v]) => v);
+  check("preview: each round's draft is loaded, then the live site",
+    JSON.stringify(srcs) === JSON.stringify([DRAFT_0, DRAFT_1, SITE]), srcs);
+  check("preview: the frame's sandbox is never changed and never gains allow-same-origin",
+    p.$("build-frame").getAttribute("sandbox") === SANDBOX && !p.frameWrites.some(([n]) => n !== "src"));
+  check("preview: shown beside the chat", p.$("build-preview").hidden === false && p.$("build-chat").className === "build-studio has-preview" && p.$("build-frame").hidden === false);
+  check("published: the preview shows the live site with an Open site link",
+    p.$("build-open").hidden === false && p.$("build-open").href === SITE && p.$("build-preview-note").textContent === "Your live site, version 1.");
+  const options = p.$("build-page").children.map((o) => o.value);
+  check("preview: the page picker lists the .html files, home first", JSON.stringify(options) === JSON.stringify(["index.html", "about/team.html", "menu.html"]) && p.$("build-page").disabled === false, options);
+  p.$("build-page").value = "about/team.html";
+  await p.$("build-page").fire("change");
+  check("preview: picking a page loads it from the live site", p.frameSrc() === SITE + "about/team.html", p.frameSrc());
+  await p.click(p.$("build-width-phone"));
+  check("preview: the phone width switch", p.$("build-frame-box").className === "build-frame-box is-phone" &&
+    p.$("build-width-phone").getAttribute("aria-pressed") === "true" && p.$("build-width-desktop").getAttribute("aria-pressed") === "false");
+  await p.click(p.$("build-width-desktop"));
+  check("preview: and back to desktop", p.$("build-frame-box").className === "build-frame-box" && p.$("build-width-desktop").getAttribute("aria-pressed") === "true");
+  const before = p.frameWrites.length;
+  await p.click(p.$("build-reload"));
+  check("preview: Reload loads the same page again", p.frameWrites.length === before + 1 && p.frameSrc() === SITE + "about/team.html");
+  await p.click(p.$("build-preview-toggle"));
+  check("preview: collapsible (phones), with aria-expanded", p.$("build-preview-body").hidden === true &&
+    p.$("build-preview-toggle").getAttribute("aria-expanded") === "false" && p.$("build-preview-toggle").textContent === "Show preview");
+  await p.click(p.$("build-preview-toggle"));
+  check("preview: and open again", p.$("build-preview-body").hidden === false && p.$("build-preview-toggle").getAttribute("aria-expanded") === "true");
+  // A suggestion fills the box; nothing is sent until Send.
+  const sentBefore = p.builds().length;
+  await p.click(suggestion);
+  check("suggestions: a click puts the message in the box to edit, and sends nothing",
+    p.$("build-message").value === "Use these hours: Mon–Fri 8:00–18:00" && p.builds().length === sentBefore && p.$("build-message") === p.$("build-message").ownerDocument.activeElement);
   await p.send("make it blue");
   const follow = p.builds()[1];
   check("follow-up: same route, with the chat id", follow && follow.options.body === JSON.stringify({ message: "make it blue", chat_id: CHAT }), follow && follow.options.body);
-  check("follow-up: a new version says so", p.logText().at(-1) === "Updated (version 2): https://my-bakery.example.com/", p.logText());
+  check("follow-up: a new version says so", p.logText().at(-1) === "Updated (version 2): " + SITE, p.logText());
   check("follow-up: the token is reused while it has time left", p.mints().length === 1);
   check("follow-up: the button and box are usable again", p.$("build-send").disabled === false && p.$("build-message").disabled === false);
   await p.send("call it sweet-lisbon");
-  check("renamed: the new address shows as a link", p.logText().at(-1) === "Renamed. Your site is now at https://sweet-lisbon.example.com/", p.logText());
-  await p.$("build-new").fire("click");
-  check("new chat: clears the chat and the address", p.logText().length === 0 && p.history.at(-1) === "/build" && p.$("build-new").hidden === true);
-  await p.send("another site");
-  check("new chat: the next message starts a new chat (chat_id null)", JSON.parse(p.builds().at(-1).options.body).chat_id === null);
+  check("renamed: the new address shows as a link", p.logText().at(-1) === "Renamed. Your site is now at https://sweet-lisbon.sites.example.com/", p.logText());
+  check("renamed: the preview and Open site follow the new address", p.$("build-open").href === "https://sweet-lisbon.sites.example.com/" && p.frameSrc().startsWith("https://sweet-lisbon.sites.example.com/"));
+  await p.click(p.$("build-new"));
+  check("new chat: clears the chat, the preview and the address", p.logText().length === 0 && p.history.at(-1) === "/build" &&
+    p.$("build-new").hidden === true && p.$("build-preview").hidden === true && p.frameSrc() === null);
 }
 
-// 3. A new token before the old one runs out, and after a 401
+// 3. Questions: the card, submit, skip, write your own
+async function askedPage(more = []) {
+  return page({
+    replies: {
+      ...SIGNED_IN,
+      "POST /v1/build-tokens": [MINT(TOKEN_1)],
+      [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["planning", {}], ["questions", { questions: QUESTIONS }]]), ...more],
+    },
+  });
+}
+const AFTER_ANSWERS = sse([["chat", { chat_id: CHAT }], ["planning", {}], ["plan", { summary: "S", pages: ["Home"], style: "x" }], ["building", {}], ["summary", { text: "Done.", made_up: [], suggestions: [] }], PUBLISHED(1)]);
 {
-  const done = () => sse([["chat", { chat_id: "c1" }], ["published", { url: "https://a.example.com/", site_id: "s", version: 1 }]]);
+  const p = await askedPage([AFTER_ANSWERS]);
+  await p.send("a website for my bakery");
+  const card = p.card();
+  check("questions: the stream ends on a card, nothing is built", card && p.builds().length === 1 && p.$("build-preview").hidden === true &&
+    p.$("build-status").textContent.includes("Answer the questions"));
+  const fieldsets = p.all(card, (n) => n.tagName === "FIELDSET");
+  check("questions: one fieldset per question, its text as the legend",
+    fieldsets.length === 2 && fieldsets[0].children[0].tagName === "LEGEND" && fieldsets[0].children[0].textContent === "What is the bakery called?");
+  const radios = p.all(fieldsets[1], (n) => n.tagName === "INPUT" && n.getAttribute("type") === "radio");
+  check("questions: a radio per option, one group per question", radios.length === 3 && radios.every((r) => r.getAttribute("name") === radios[0].getAttribute("name")) &&
+    p.all(fieldsets[0], (n) => n.getAttribute && n.getAttribute("type") === "radio")[0].getAttribute("name") !== radios[0].getAttribute("name"));
+  const labels = p.all(fieldsets[1], (n) => n.tagName === "LABEL");
+  check("questions: each label is tied to its radio", labels.every((l, i) => l.getAttribute("for") === radios[i].id && radios[i].id));
+  check("questions: the recommended option is marked and preselected",
+    radios[1].checked === true && radios[0].checked === false && labels[1].textContent === "Order ahead (recommended)" && labels[0].textContent === "Visit the shop");
+  const hint = p.find(fieldsets[1], (n) => n.className === "hint");
+  check("questions: descriptions show under the label and describe the radio",
+    hint && hint.textContent === "Hours and a map" && radios[0].getAttribute("aria-describedby") === hint.id);
+  check("questions: Write your own only where allowed",
+    p.all(fieldsets[0], (n) => n.tagName === "INPUT" && n.getAttribute("type") === "text").length === 1 &&
+    p.all(fieldsets[1], (n) => n.tagName === "INPUT" && n.getAttribute("type") === "text").length === 0);
+  check("questions: the first chosen answer gets the focus", p.$("build-log").ownerDocument.activeElement === p.all(fieldsets[0], (n) => n.getAttribute && n.getAttribute("type") === "radio")[0]);
+  // Pick "Visit the shop" instead of the recommended one, keep "Padaria Sol".
+  radios[0].checked = true;
+  radios[1].checked = false;
+  const form = p.find(card, (n) => n.tagName === "FORM");
+  await form.fire("submit");
+  await flush();
+  const body = p.builds()[1] && p.builds()[1].options.body;
+  check("questions: submit sends chat_id and the option values, nothing else",
+    body === JSON.stringify({ chat_id: CHAT, answers: { name: "padaria_sol", goal: "visit" } }), body);
+  check("questions: the answers show in the chat, the card is put away",
+    p.logText().includes("My answers: Padaria Sol; Visit the shop") && card.className.includes("is-answered") &&
+    p.all(card, (n) => n.tagName === "INPUT" || n.tagName === "BUTTON").every((n) => n.disabled === true));
+  check("questions: answering starts the build", p.logText().at(-1) === "Your site is live: " + SITE);
+}
+{
+  const p = await askedPage([AFTER_ANSWERS]);
+  await p.send("a website for my bakery");
+  const skip = p.find(p.card(), (n) => n.tagName === "BUTTON" && n.textContent === "Skip");
+  check("questions: Skip says what it does", skip && skip.getAttribute("aria-label") === "Skip the questions and use the recommended answers");
+  await p.click(skip);
+  check("questions: skip sends answers \"skip\"", p.builds()[1] && p.builds()[1].options.body === JSON.stringify({ chat_id: CHAT, answers: "skip" }), p.builds()[1] && p.builds()[1].options.body);
+}
+{
+  const p = await askedPage([AFTER_ANSWERS]);
+  await p.send("a website for my bakery");
+  const card = p.card();
+  const own = p.find(card, (n) => n.tagName === "INPUT" && n.getAttribute("type") === "text");
+  const ownRadio = own.parentNode.children[0];
+  check("questions: the own answer field has a label and a 200 limit", own.getAttribute("aria-label") === "Your own answer: What is the bakery called?" && own.getAttribute("maxlength") === "200");
+  ownRadio.checked = true;
+  p.all(card, (n) => n.getAttribute && n.getAttribute("type") === "radio" && n.value === "padaria_sol")[0].checked = false;
+  const form = p.find(card, (n) => n.tagName === "FORM");
+  await form.fire("submit");
+  await flush();
+  const error = p.find(card, (n) => n.className === "error");
+  check("questions: write your own, left empty, asks for it and sends nothing", p.builds().length === 1 && error.textContent.includes("Write your own answer") && error.getAttribute("role") === "alert");
+  own.value = "  Pão da Avó  ";
+  await own.fire("input");
+  check("questions: typing chooses Write your own", ownRadio.checked === true);
+  await form.fire("submit");
+  await flush();
+  check("questions: write your own sends the person's text",
+    p.builds()[1] && p.builds()[1].options.body === JSON.stringify({ chat_id: CHAT, answers: { name: "Pão da Avó", goal: "order_ahead" } }), p.builds()[1] && p.builds()[1].options.body);
+}
+{
+  const p = await askedPage([ERR(409, "not_waiting")]);
+  p.calls.length; // the chat is read again after not_waiting
+  await p.send("a website for my bakery");
+  const card = p.card();
+  await p.click(p.find(card, (n) => n.tagName === "BUTTON" && n.textContent === "Skip"));
+  check("questions: not_waiting is explained and the chat is read again",
+    p.$("build-error").textContent.includes("already answered") && p.calls.some((c) => c.url === BUILD + "/v1/chats/" + CHAT) && !p.logText().some((t) => t.startsWith("Skip the questions")));
+}
+{
+  const p = await askedPage([ERR(503, "busy", { "Retry-After": "120" }), AFTER_ANSWERS]);
+  await p.send("a website for my bakery");
+  const card = p.card();
+  await p.click(p.find(card, (n) => n.tagName === "BUTTON" && n.textContent === "Skip"));
+  check("questions: an error before the build leaves the card usable to try again",
+    p.$("build-error").textContent.includes("busy") && p.all(card, (n) => n.tagName === "BUTTON").every((n) => n.disabled === false));
+}
+{
+  const p = await askedPage([sse([["chat", { chat_id: CHAT }], ["planning", {}], PUBLISHED(1)])]);
+  await p.send("a website for my bakery");
+  const card = p.card();
+  await p.send("never mind, a site for my yoga studio");
+  check("questions: a message instead of answers goes as a message and puts the card away",
+    p.builds()[1].options.body === JSON.stringify({ message: "never mind, a site for my yoga studio", chat_id: CHAT }) && card.className.includes("is-answered"));
+}
+
+// 4. Photos
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [ERR(422, "image_invalid"), sse([["chat", { chat_id: CHAT }], PUBLISHED(1)])] },
+  });
+  await p.pickPhotos([photo("Logo Final.PNG", "image/png", 300), photo("shop.jpg", "image/jpeg", 600)]);
+  const list = p.$("build-photos").children;
+  check("photos: each picked photo is listed with a thumbnail", list.length === 2 && list[0].children[0].tagName === "IMG" &&
+    list[0].children[0].getAttribute("src") === "blob:https://www.example.com/1" && list[0].children[0].getAttribute("alt") === "");
+  check("photos: the name and size show as text", list[1].textContent.startsWith("shop.jpg (1 KB)"));
+  const role = p.find(list[0], (n) => n.tagName === "SELECT");
+  check("photos: a role for each (photo, logo or a caption), photo first",
+    role.children.map((o) => o.value).join(",") === "photo,logo,caption" && role.value === "photo" && p.find(list[0], (n) => n.tagName === "LABEL").getAttribute("for") === role.id);
+  role.value = "logo";
+  const role2 = p.find(list[1], (n) => n.tagName === "SELECT");
+  role2.value = "caption";
+  await role2.fire("change");
+  const caption = p.find(list[1], (n) => n.tagName === "INPUT");
+  check("photos: Caption… shows a caption field of up to 80 characters", caption.hidden === false && caption.getAttribute("maxlength") === "80");
+  await p.send("a bakery");
+  check("photos: an empty caption is asked for, nothing is sent", p.builds().length === 0 && p.$("build-photo-error").textContent.includes("Write a short caption for shop.jpg"));
+  caption.value = "our shop front";
+  await p.send("a bakery");
+  const sent = p.bodies()[0];
+  const expectB64 = (n) => Buffer.from(new Uint8Array(n).map((_, i) => i % 251)).toString("base64");
+  check("photos: sent as images with name, role and standard base64, after message and chat_id",
+    sent && JSON.stringify(Object.keys(sent)) === JSON.stringify(["message", "chat_id", "images"]) &&
+    JSON.stringify(sent.images) === JSON.stringify([
+      { name: "Logo Final.PNG", role: "logo", data: expectB64(300) },
+      { name: "shop.jpg", role: "our shop front", data: expectB64(600) },
+    ]), sent && sent.images && sent.images.map((i) => [i.name, i.role]));
+  check("photos: an error before the build keeps the photos and the message",
+    p.$("build-error").textContent.includes("couldn't be read") && p.$("build-photos").children.length === 2 && p.$("build-message").value === "a bakery");
+  await p.send("a bakery");
+  check("photos: the chat line says how many were sent", p.logText()[0] === "a bakery (with 2 photos)", p.logText());
+  check("photos: once the build starts they are cleared and their blob: URLs revoked",
+    p.$("build-photos").children.length === 0 && p.blobs.revoked.length === 2);
+}
+{
+  const p = await page({ replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)] } });
+  await p.pickPhotos([photo("a.gif", "image/gif", 10), photo("notes.txt", "", 10), photo("empty.webp", "image/webp", 0)]);
+  check("photos: only PNG, JPG and WebP, never empty, each explained",
+    p.$("build-photos").children.length === 0 &&
+    ["a.gif isn't a PNG, JPG or WebP image.", "notes.txt isn't a PNG, JPG or WebP image.", "empty.webp is empty."].every((t) => p.$("build-photo-error").textContent.includes(t)),
+    p.$("build-photo-error").textContent);
+  check("photos: the file input is reset after each pick", p.$("build-photo-input").value === "");
+  await p.pickPhotos([photo("big.jpg", "image/jpeg", 5000000), photo("bigger.png", "image/png", 1500000), photo("ok.webp", "", 900000)]);
+  check("photos: up to 6 MB in all, checked before reading anything",
+    p.$("build-photos").children.length === 2 && p.$("build-photo-error").textContent === "bigger.png is too big: your photos can be up to 6 MB in all.",
+    p.$("build-photo-error").textContent);
+  await p.pickPhotos([photo("c.png", "image/png", 10), photo("d.png", "image/png", 10)]);
+  check("photos: at most 3", p.$("build-photos").children.length === 3 && p.$("build-photo-error").textContent.includes("up to 3 photos, so d.png was left out"));
+  const remove = p.find(p.$("build-photos").children[0], (n) => n.tagName === "BUTTON");
+  check("photos: Remove names its photo", remove.textContent === "Remove" && remove.getAttribute("aria-label") === "Remove big.jpg");
+  await p.click(remove);
+  check("photos: Remove takes it out and frees its blob: URL", p.$("build-photos").children.length === 2 && p.blobs.revoked.includes("blob:https://www.example.com/1"));
+}
+for (const [code, words] of [["payload_too_large", "too big to send together"], ["image_too_large", "can't be made small enough"], ["image_invalid", "PNG, JPG or WebP"]]) {
+  const p = await page({ replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [ERR(code === "payload_too_large" ? 413 : 422, code)] } });
+  await p.pickPhotos([photo("a.png", "image/png", 10)]);
+  await p.send("x");
+  check("photos: " + code + " is explained", p.$("build-error").textContent.includes(words), p.$("build-error").textContent);
+}
+{
+  const p = await askedPage([AFTER_ANSWERS]);
+  await p.pickPhotos([photo("a.png", "image/png", 10)]);
+  await p.send("a website for my bakery");
+  check("photos: sent with the first message", p.bodies()[0].images.length === 1);
+}
+
+// 5. Preview rules: only the build service's /preview/ URLs and the sites; refusals
+for (const [label, url] of [
+  ["another origin", "https://evil.example.com/preview/tok/index.html"],
+  ["the build service outside /preview/", BUILD + "/v1/chats"],
+  ["a look-alike host", "https://build.example.com.evil.example/preview/tok/index.html"],
+  ["javascript:", "javascript:alert(1)//" + BUILD + "/preview/t/index.html"],
+]) {
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["building", {}], ["preview", { url, round: 0 }], ["failed", { code: "internal_error" }]])] },
+  });
+  await p.send("x");
+  check("preview: never loads " + label, p.frameSrc() === null && p.$("build-preview").hidden === true && p.frameWrites.length === 0);
+}
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["building", {}],
+      ["file", { path: "../../v1/x.html", round: 0 }], ["file", { path: "/abs.html", round: 0 }], ["file", { path: "ok.html", round: 0 }],
+      ["preview", { url: DRAFT_0, round: 0 }], ["failed", { code: "llm_timeout" }]])] },
+  });
+  await p.send("x");
+  check("preview: the page picker skips unsafe paths", p.$("build-page").children.map((o) => o.value).join(",") === "index.html,ok.html");
+  p.$("build-page").value = "ok.html";
+  await p.$("build-page").fire("change");
+  check("preview: a draft page stays under its preview link", p.frameSrc() === BUILD + "/preview/tok0.sig_A-1/ok.html", p.frameSrc());
+  check("failed: the draft stays, marked as not published", p.$("build-preview-note").textContent === "This draft wasn't published." && p.$("build-error").textContent.includes("didn't answer in time"));
+  check("preview: no Open site link for a draft", p.$("build-open").hidden === true);
+}
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["building", {}],
+      ["preview", { url: DRAFT_0, round: 0 }], ["reviewing", {}], ["refused", { reason: "I can't build <that>." }], ["preview", { url: DRAFT_1, round: 1 }]])] },
+  });
+  await p.send("something bad");
+  const item = p.items().at(-1);
+  check("refused: the reason shows as plain text, marked",
+    item.textContent === "I can't build <that>." && item.className.includes("is-problem") && item.children.length === 0);
+  check("refused: the draft shown before is taken away at once",
+    p.frameSrc() === null && p.$("build-frame").hidden === true && p.$("build-preview").hidden === true && p.$("build-open").hidden === true);
+  check("refused: nothing after it is handled", !p.frameWrites.some(([n, v]) => v === DRAFT_1));
+}
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["planning", {}], ["refused", { reason: "No." }]])] },
+  });
+  await p.send("something bad");
+  check("refused: a refused build never shows a preview", !p.frameWrites.some(([n, v]) => n === "src" && v !== null) && p.$("build-preview").hidden === true);
+}
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], PUBLISHED(1, "https://elsewhere.example.com/")])] },
+  });
+  await p.send("x");
+  check("published: a live address outside the sites is linked, never framed",
+    !p.frameWrites.some(([n, v]) => n === "src" && v !== null) && p.$("build-open").hidden === false && p.$("build-open").href === "https://elsewhere.example.com/");
+}
+{
+  const p = await page({
+    replies: {
+      "GET /v1/account": [json(200, { ...ACCOUNT, kind: "trial" })],
+      "POST /v1/build-tokens": [MINT(TOKEN_1)],
+      [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["preview", { url: DRAFT_0, round: 0 }], PUBLISHED(1)])],
+    },
+  });
+  await p.send("x");
+  check("guest: the draft shows, but the live guest site is only linked (it refuses frames)",
+    p.frameWrites.some(([, v]) => v === DRAFT_0) && p.frameSrc() === null && p.$("build-frame").hidden === true &&
+    p.$("build-open").href === SITE && p.$("build-preview-note").textContent.includes("Guest sites can't be shown inside another page"));
+}
+{
+  // Reload after 25 minutes asks for a fresh draft link.
   const p = await page({
     replies: {
       ...SIGNED_IN,
       "POST /v1/build-tokens": [MINT(TOKEN_1), MINT(TOKEN_2)],
-      [BUILD_POST]: [done(), done(), done()],
+      [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["preview", { url: DRAFT_0, round: 0 }], ["failed", { code: "shutdown" }]])],
+      [CHAT_GET]: [json(200, { chat_id: CHAT, created_at: "x", updated_at: "x", messages: [], site: null, build: { running: false }, questions: null,
+        draft: { url: BUILD + "/preview/fresh/index.html", round: 0 } })],
     },
   });
+  await p.send("x");
+  await p.click(p.$("build-reload"));
+  check("reload: a fresh draft is just loaded again", p.frameSrc() === DRAFT_0 && !p.calls.some((c) => c.url.endsWith("/v1/chats/" + CHAT)));
+  p.clock.now += 26 * 60 * 1000;
+  await p.click(p.$("build-reload"));
+  check("reload: after 25 minutes it gets the chat's fresh draft link", p.frameSrc() === BUILD + "/preview/fresh/index.html", p.frameSrc());
+}
+
+// 6. Tokens: refresh before expiry, and one retry after a 401
+{
+  const done = () => sse([["chat", { chat_id: "c1" }], PUBLISHED(1)]);
+  const p = await page({ replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1), MINT(TOKEN_2)], [BUILD_POST]: [done(), done(), done()] } });
   await p.send("first");
   p.clock.now += 44 * 60 * 1000; // 16 minutes left: still fine
   await p.send("second");
@@ -321,33 +764,29 @@ const SIGNED_IN = { "GET /v1/account": [json(200, ACCOUNT)] };
 }
 {
   const p = await page({
-    replies: {
-      ...SIGNED_IN,
-      "POST /v1/build-tokens": [MINT(TOKEN_1), MINT(TOKEN_2)],
-      [BUILD_POST]: [ERR(401, "unauthorized"), sse([["chat", { chat_id: "c1" }], ["published", { url: "https://a.example.com/", site_id: "s", version: 1 }]])],
-    },
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1), MINT(TOKEN_2)], [BUILD_POST]: [ERR(401, "unauthorized"), sse([["chat", { chat_id: "c1" }], PUBLISHED(1)])] },
   });
   await p.send("a site");
   const [first, second] = p.builds();
   check("401: one fresh token and one retry",
     first.options.headers.Authorization === "Bearer " + TOKEN_1 && second && second.options.headers.Authorization === "Bearer " + TOKEN_2 &&
-    p.logText().at(-1) === "Your site is live: https://a.example.com/", p.logText());
+    p.logText().at(-1) === "Your site is live: " + SITE, p.logText());
 }
 {
-  const p = await page({
-    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1), MINT(TOKEN_2)], [BUILD_POST]: [ERR(401, "unauthorized"), ERR(401, "unauthorized")] },
-  });
+  const p = await page({ replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1), MINT(TOKEN_2)], [BUILD_POST]: [ERR(401, "unauthorized"), ERR(401, "unauthorized")] } });
   await p.send("a site");
   check("401 twice: stops and says the sign-in ended", p.builds().length === 2 && p.$("build-error").textContent.includes("sign-in has ended"));
+  check("401 twice: the message goes back in the box", p.$("build-message").value === "a site" && p.logText().length === 0);
 }
 
-// 4. The service's JSON errors, in friendly words
+// 7. The service's errors and failure codes, in friendly words
 for (const [label, reply, expect] of [
   ["rate_limited", ERR(429, "rate_limited", { "Retry-After": "120" }), "Please try again in about 2 minutes"],
   ["rate_limited until midnight", ERR(429, "rate_limited", { "Retry-After": "36000" }), "about 10 hours"],
   ["busy", ERR(503, "busy", { "Retry-After": "60" }), "The builder is busy"],
   ["guest_builds_off", ERR(403, "guest_builds_off"), "isn't open to guests yet"],
   ["build_running", ERR(409, "build_running"), "already running in this chat"],
+  ["not_found", ERR(404, "not_found"), "wasn't found"],
   ["agentack_unavailable", ERR(502, "agentack_unavailable"), "couldn't reach AgenTack"],
   ["validation_error", ERR(422, "validation_error"), "couldn't read that request"],
   ["an unknown code", ERR(500, "boom"), "service words for boom"],
@@ -359,21 +798,18 @@ for (const [label, reply, expect] of [
   const error = p.$("build-error").textContent;
   check("errors: " + label + " is explained", error.includes(expect), error);
 }
-
-// 5. The outcomes refused and failed, an unsafe link, a cut-off stream
-{
-  const p = await page({
-    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: "c2" }], ["planning", {}], ["refused", { reason: "I can't build <that>." }]])] },
-  });
-  await p.send("something bad");
-  const item = p.$("build-log").children[1];
-  check("refused: the reason shows as plain text, marked, steps cleared",
-    item.textContent === "I can't build <that>." && item.className.includes("is-problem") && item.children.length === 0 && p.$("build-steps").hidden);
-}
 for (const [code, expect] of [
   ["quota_exhausted", "AI allowance"],
   ["shutdown", "restarted before your build finished"],
+  ["rate_limited", "a lot of builds recently"],
+  ["llm_timeout", "didn't answer in time"],
+  ["llm_unreachable", "didn't answer in time"],
+  ["llm_invalid_output", "couldn't use"],
+  ["llm_http_500", "AI service had a problem"],
+  ["agentack_timeout", "couldn't reach AgenTack to publish"],
+  ["agentack_unreachable", "couldn't reach AgenTack to publish"],
   ["site_limit_reached", "as many sites as it may have"],
+  ["trial_limit", "upload rules"],
   ["internal_error", "Something went wrong with the build"],
 ]) {
   const p = await page({
@@ -383,11 +819,9 @@ for (const [code, expect] of [
   check("failed: " + code + " is explained", p.$("build-error").textContent.includes(expect), p.$("build-error").textContent);
 }
 {
-  const p = await page({
-    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["published", { url: "javascript:alert(1)", site_id: "s", version: 1 }]])] },
-  });
+  const p = await page({ replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["published", { url: "javascript:alert(1)", site_id: "s", version: 1 }]])] } });
   await p.send("x");
-  check("published: a non-http link is never made a link", !p.$("build-log").children.some((li) => li.children.length) && p.logText()[1] === "The site was published.");
+  check("published: a non-http link is never made a link", !p.items().some((li) => li.children.length) && p.logText()[1] === "The site was published." && p.frameWrites.length === 0);
 }
 {
   const p = await page({
@@ -396,40 +830,47 @@ for (const [code, expect] of [
       "POST /v1/build-tokens": [MINT(TOKEN_1)],
       [BUILD_POST]: [sse([["chat", { chat_id: "c4" }], ["building", {}], "ping"])],
       ["GET " + BUILD + "/v1/chats/c4"]: [json(200, {
-        chat_id: "c4", created_at: "2026-12-02T12:00:00+00:00", updated_at: "2026-12-02T12:04:00+00:00",
-        messages: [{ role: "user", text: "x", at: "2026-12-02T12:00:00+00:00" }, { role: "service", text: "Published version 1: https://c4.example.com/", at: "2026-12-02T12:04:00+00:00" }],
-        site: { id: "s", url: "https://c4.example.com/", version: 1 }, build: { running: false },
+        chat_id: "c4", created_at: "x", updated_at: "x",
+        messages: [{ role: "user", text: "x", at: "x" }, { role: "service", text: "Published version 1: " + SITE, at: "x" }],
+        site: { id: "s", url: SITE, version: 1 }, build: { running: false }, questions: null, draft: null,
       })],
     },
   });
   await p.send("x");
   check("cut off: says it may still be working and checks again", p.$("build-error").textContent.includes("may still be working") && p.timers.some((t) => t.fn && t.ms === 10000));
   await p.runTimers();
-  check("cut off: the check finds the finished site", p.logText().includes("Your site: https://c4.example.com/"), p.logText());
+  check("cut off: the check finds the finished site", p.logText().includes("Your site: " + SITE) && p.frameSrc() === SITE, p.logText());
 }
 
-// 6. Coming back to a chat
+// 8. Coming back to a chat
 {
   const running = {
-    chat_id: CHAT, created_at: "2026-12-02T12:00:00+00:00", updated_at: "2026-12-02T12:01:00+00:00",
-    messages: [{ role: "user", text: "A bakery", at: "2026-12-02T12:00:00+00:00" }],
-    site: null, build: { running: true, stage: "fixing" },
+    chat_id: CHAT, created_at: "x", updated_at: "x",
+    messages: [{ role: "user", text: "A bakery", at: "x" }],
+    site: null, build: { running: true, stage: "fixing" }, questions: null, draft: { url: DRAFT_1, round: 1 },
   };
   const finished = {
     ...running,
-    messages: [...running.messages, { role: "service", text: "Published version 1: https://bakery.example.com/", at: "2026-12-02T12:05:00+00:00" }],
-    site: { id: "s", url: "https://bakery.example.com/", version: 1 }, build: { running: false },
+    messages: [...running.messages,
+      { role: "service", text: SUMMARY.text, at: "x", made_up: SUMMARY.made_up, suggestions: SUMMARY.suggestions },
+      { role: "service", text: "Published version 1: " + SITE, at: "x" }],
+    site: { id: "s", url: SITE, version: 1 }, build: { running: false }, draft: null,
   };
   const p = await page({
     search: "?chat=" + CHAT,
-    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], ["GET " + BUILD + "/v1/chats/" + CHAT]: [json(200, running), json(200, finished)] },
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [CHAT_GET]: [json(200, running), json(200, { ...running, draft: { url: BUILD + "/preview/other/index.html", round: 1 } }), json(200, finished)] },
   });
   const get = p.calls.find((c) => c.url === BUILD + "/v1/chats/" + CHAT);
   check("return: the chat is fetched with the token", get && get.options.method === "GET" && get.options.headers.Authorization === "Bearer " + TOKEN_1 && get.options.credentials === "omit");
-  check("return: a running build shows its stage", JSON.stringify(p.steps()) === JSON.stringify(["Fixing|is-current"]) && p.logText()[0] === "A bakery", p.steps());
+  check("return: a running build shows its stage", p.$("build-status").textContent === "Fixing what the checks found…" && p.logText()[0] === "A bakery", p.$("build-status").textContent);
+  check("return: the draft shows in the preview", p.frameSrc() === DRAFT_1 && p.$("build-preview-note").textContent.startsWith("Draft after fix round 1"));
   check("return: it checks again in 10 seconds", p.timers.some((t) => t.fn && t.ms === 10000));
   await p.runTimers();
-  check("return: the finished site shows", p.logText().join("\n") === "A bakery\nPublished version 1: https://bakery.example.com/\nYour site: https://bakery.example.com/", p.logText());
+  check("return: the same round's draft is not reloaded on each check", p.frameWrites.filter(([n]) => n === "src").length === 1);
+  await p.runTimers();
+  check("return: the finished site shows, with its summary card",
+    p.logText()[2] === "Published version 1: " + SITE && p.logText().at(-1) === "Your site: " + SITE && p.summary() &&
+    p.find(p.summary(), (n) => n.textContent === "Made up (please check)") && p.frameSrc() === SITE, p.logText());
   check("return: no more checks once done", !p.timers.some((t) => t.fn));
 }
 {
@@ -438,22 +879,37 @@ for (const [code, expect] of [
     replies: {
       ...SIGNED_IN,
       "POST /v1/build-tokens": [MINT(TOKEN_1)],
-      ["GET " + BUILD + "/v1/chats/" + CHAT]: [json(200, {
-        chat_id: CHAT, created_at: "x", updated_at: "x", site: null, build: { running: false },
+      [CHAT_GET]: [json(200, {
+        chat_id: CHAT, created_at: "x", updated_at: "x", site: null, build: { running: false }, draft: null,
+        messages: [{ role: "user", text: "a website for my bakery", at: "x" }, { role: "service", text: "A few questions before building.", at: "x", questions: QUESTIONS }],
+        questions: QUESTIONS,
+      })],
+      [BUILD_POST]: [AFTER_ANSWERS],
+    },
+  });
+  check("return: a waiting chat shows its question card", p.card() && p.logText()[1] === "A few questions before building." && p.$("build-status").textContent.includes("Answer the questions"));
+  await p.click(p.find(p.card(), (n) => n.tagName === "BUTTON" && n.textContent === "Skip"));
+  check("return: and the answers go to that chat", p.builds()[0] && p.builds()[0].options.body === JSON.stringify({ chat_id: CHAT, answers: "skip" }));
+}
+{
+  const p = await page({
+    search: "?chat=" + CHAT,
+    replies: {
+      ...SIGNED_IN,
+      "POST /v1/build-tokens": [MINT(TOKEN_1)],
+      [CHAT_GET]: [json(200, {
+        chat_id: CHAT, created_at: "x", updated_at: "x", site: null, build: { running: false }, questions: null, draft: null,
         messages: [{ role: "user", text: "A bank login page", at: "x" }, { role: "service", text: "Refused: That looks like a phishing page.", at: "x" },
-          { role: "user", text: "A bakery", at: "x" }, { role: "service", text: "Failed: quota_exhausted", at: "x" }],
+          { role: "user", text: "A bakery", at: "x" }, { role: "service", text: "Failed: llm_http_502", at: "x" }],
       })],
     },
   });
   const log = p.logText();
   check("return: service summaries show, failures in plain words",
-    log[1] === "Refused: That looks like a phishing page." && log[3].includes("AI allowance") && p.$("build-log").children[3].className.includes("is-problem"), log);
+    log[1] === "Refused: That looks like a phishing page." && log[3].includes("AI service had a problem") && p.items()[3].className.includes("is-problem") && p.$("build-preview").hidden, log);
 }
 {
-  const p = await page({
-    search: "?chat=nope",
-    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], ["GET " + BUILD + "/v1/chats/nope"]: [ERR(404, "not_found")] },
-  });
+  const p = await page({ search: "?chat=nope", replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], ["GET " + BUILD + "/v1/chats/nope"]: [ERR(404, "not_found")] } });
   check("return: an unknown chat says so and leaves the address", p.$("build-error").textContent.includes("wasn't found") && p.history.at(-1) === "/build");
 }
 {
@@ -461,14 +917,12 @@ for (const [code, expect] of [
   check("return: a malformed chat id is ignored", !p.work().some((c) => c.url.startsWith(BUILD)));
 }
 {
-  const p = await page({
-    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [ERR(409, "build_running")] },
-  });
+  const p = await page({ replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [ERR(409, "build_running")] } });
   await p.send("x");
   check("build_running in a new chat: nothing to poll", !p.timers.some((t) => t.fn));
 }
 
-// 7. "Your builds"
+// 9. "Your builds"
 {
   const p = await page({
     replies: {
@@ -476,15 +930,16 @@ for (const [code, expect] of [
       "POST /v1/build-tokens": [MINT(TOKEN_1)],
       [CHATS]: [json(200, {
         chats: [
-          { chat_id: CHAT, title: "A website for my <bakery>", created_at: "x", updated_at: "x", site: { id: "s", url: "https://my-bakery.example.com/", version: 2 }, build: { running: false } },
-          { chat_id: "c2", title: "A yoga studio", created_at: "x", updated_at: "x", site: null, build: { running: true, stage: "building" } },
-          { chat_id: "../bad", title: "bad", site: null, build: { running: false } },
-          { chat_id: "c3", title: "Evil", site: { id: "s", url: "javascript:alert(1)", version: 1 }, build: { running: false } },
+          { chat_id: CHAT, title: "A website for my <bakery>", created_at: "x", updated_at: "x", site: { id: "s", url: SITE, version: 2 }, build: { running: false }, waiting_for_answers: false },
+          { chat_id: "c2", title: "A yoga studio", created_at: "x", updated_at: "x", site: null, build: { running: true, stage: "file" }, waiting_for_answers: false },
+          { chat_id: "../bad", title: "bad", site: null, build: { running: false }, waiting_for_answers: false },
+          { chat_id: "c3", title: "Evil", site: { id: "s", url: "javascript:alert(1)", version: 1 }, build: { running: false }, waiting_for_answers: false },
+          { chat_id: "c5", title: "A florist", site: null, build: { running: false }, waiting_for_answers: true },
         ],
         next_cursor: "cur sor/1",
       })],
       ["GET " + BUILD + "/v1/chats?limit=10&cursor=cur%20sor%2F1"]: [json(200, {
-        chats: [{ chat_id: "c9", title: "Older", created_at: "x", updated_at: "x", site: null, build: { running: false } }],
+        chats: [{ chat_id: "c9", title: "Older", created_at: "x", updated_at: "x", site: null, build: { running: false }, waiting_for_answers: false }],
         next_cursor: null,
       })],
     },
@@ -492,17 +947,16 @@ for (const [code, expect] of [
   const list = p.calls.find((c) => c.url === BUILD + "/v1/chats?limit=10");
   check("builds: listed with the token, GET, no cookies", list && list.options.method === "GET" && list.options.headers.Authorization === "Bearer " + TOKEN_1 && list.options.credentials === "omit");
   const items = p.$("build-chats").children;
-  check("builds: shown with their titles as text, a bad id skipped", !p.$("build-history").hidden && items.length === 3 &&
+  check("builds: shown with their titles as text, a bad id skipped", !p.$("build-history").hidden && items.length === 4 &&
     items[0].children[0].textContent === "A website for my <bakery>", items.map((i) => i.textContent));
   check("builds: each title opens its chat on /build", items[0].children[0].href === "/build?chat=" + CHAT && items[1].children[0].href === "/build?chat=c2");
-  check("builds: a finished one links its site, a running one says so", items[0].children[1].href === "https://my-bakery.example.com/" &&
+  check("builds: a finished one links its site, a running one says so", items[0].children[1].href === SITE &&
     items[0].children[1].getAttribute("rel") === "noopener noreferrer" && items[1].textContent.endsWith("Building now"));
   check("builds: a non-http site is not a link", items[2].children.length === 1);
+  check("builds: a chat waiting for answers says so", items[3].textContent === "A florist · Waiting for your answers");
   check("builds: Show more appears with a cursor", p.$("build-more").hidden === false);
-  await p.$("build-more").fire("click");
-  await new Promise((r) => setImmediate(r));
-  await p.runTimers();
-  check("builds: Show more sends the cursor and adds the page", p.$("build-chats").children.length === 4 && p.$("build-chats").children[3].textContent === "Older" && p.$("build-more").hidden === true,
+  await p.click(p.$("build-more"));
+  check("builds: Show more sends the cursor and adds the page", p.$("build-chats").children.length === 5 && p.$("build-chats").children[4].textContent === "Older" && p.$("build-more").hidden === true,
     p.$("build-chats").children.map((i) => i.textContent));
 }
 {
@@ -510,33 +964,27 @@ for (const [code, expect] of [
   check("builds: hidden while there are none", p.$("build-history").hidden === true);
 }
 
-// 8. Signed in with the dashboard's key for this tab
+// 10. Signed in with the dashboard's key for this tab
 {
   const p = await page({
     session: { "agentack.dashboard.key": KEY },
-    replies: {
-      "GET /v1/account": [json(200, { ...ACCOUNT, kind: "trial" })],
-      "POST /v1/build-tokens": [MINT(TOKEN_1)],
-      [BUILD_POST]: [ERR(403, "guest_builds_off")],
-    },
+    replies: { "GET /v1/account": [json(200, { ...ACCOUNT, kind: "trial" })], "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [ERR(403, "guest_builds_off")] },
   });
   const [account] = p.calls;
   check("key: AgenTack calls carry the key and no cookie", account.options.headers.Authorization === "Bearer " + KEY && account.options.credentials === "omit");
   check("key: a guest is invited to try, never told it can't", p.$("build-limits").textContent.includes("As a guest you can try the AI builder") && !p.$("build-limits").textContent.includes("can't build"));
+  await p.pickPhotos([photo("a.png", "image/png", 10)]);
   await p.send("x");
   check("key: the token is minted with the key", p.mints()[0].options.headers.Authorization === "Bearer " + KEY);
   check("key: the key never goes to the build service", p.calls.filter((c) => c.url.startsWith(BUILD)).every((c) => !JSON.stringify(c.options).includes(KEY)));
   check("key: guest_builds_off is explained", p.$("build-error").textContent.includes("isn't open to guests yet"));
 }
 {
-  const p = await page({
-    session: { "agentack.dashboard.key": KEY },
-    replies: { "GET /v1/account": [ERR(401, "unauthorized"), json(200, ACCOUNT)] },
-  });
+  const p = await page({ session: { "agentack.dashboard.key": KEY }, replies: { "GET /v1/account": [ERR(401, "unauthorized"), json(200, ACCOUNT)] } });
   check("key: a dead key falls back to the email session", p.calls[1].url === "/v1/account" && p.calls[1].options.credentials === "same-origin" && p.$("build-chat").hidden === false);
 }
 
-// 9. Input checks, AgenTack's own limit, and the source
+// 11. Input checks, AgenTack's own limit, and the source
 {
   const p = await page({ replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)] } });
   const before = p.calls.length;
@@ -556,7 +1004,9 @@ for (const [code, expect] of [
     p.$("build-error").textContent.includes("about 10 minutes") && p.builds().length === 0 && p.logText().length === 0, p.$("build-error").textContent);
 }
 check("source: never innerHTML, eval, EventSource or localStorage", !/innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function|EventSource\(|localStorage/.test(SCRIPT));
-check("source: calls only the service's real routes", /"\/v1\/build"/.test(SCRIPT) && !/\/messages/.test(SCRIPT));
+check("source: never touches the frame's sandbox or adds allow-same-origin", !/sandbox|allow-same-origin|srcdoc/.test(SCRIPT.replace(/^\s*\/\/.*$/gm, "")));
+check("source: no inline styles", !/\.style\.|\.style\s*=(?!=)|setAttribute\("style"/.test(SCRIPT));
+check("source: calls only the service's real routes", /"\/v1\/build"/.test(SCRIPT) && /"\/v1\/chats/.test(SCRIPT) && !/\/messages/.test(SCRIPT));
 
 console.log(passed + " of " + (passed + failed) + " checks passed");
 process.exit(failed ? 1 : 0);

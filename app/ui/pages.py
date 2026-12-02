@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 
 from app import trial_rules
 from app.founder import PHOTO_SIZE, Founder, site_label
-from app.siteurl import SLUG_PLACEHOLDER, site_url, sites_apex_url
+from app.siteurl import SLUG_PLACEHOLDER, site_url, sites_apex_url, sites_frame_source
 from app.legal import ABOUT_PATH, LEGAL_VERSION, NO_LEGAL, PRIVACY_PATH, TERMS_PATH, Legal
 from app.trial_rules import TrialLimits
 from app.ui import CLIENT_LOGOS, NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
@@ -748,6 +748,14 @@ BUILD_PATH = "/build"
 BUILD_SCRIPT = "/build.js"
 # The build service accepts messages of up to 4000 characters.
 BUILD_MAX_CHARS = 4000
+# Photos with a message (agentack-agents docs/API.md "POST /v1/build"): at most 3, PNG, JPEG
+# or WebP. The request body may be 8 MiB with the photos in base64 (4 bytes for every 3), so
+# the page lets them add up to 6,000,000 bytes, which leaves room for the message.
+BUILD_MAX_PHOTOS = 3
+BUILD_MAX_PHOTO_BYTES = 6_000_000
+# The draft preview frame's sandbox, exactly as the build service asks (never
+# allow-same-origin: the draft's scripts must not reach the frame's origin).
+BUILD_FRAME_SANDBOX = "allow-scripts allow-forms allow-popups"
 
 
 def _email_signin(legal: Legal = NO_LEGAL) -> str:
@@ -954,30 +962,37 @@ def dashboard_page(
 
 
 def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False) -> bytes:
-    """/build: one text box, a Send button and the build's live steps. All behaviour is in
-    /build.js (nothing inline); it reads the build service's address from data-build-url.
-    Signed out, the sign-in card shows first. signed_in (the browser sent a session cookie)
-    starts on the chat instead, so a reload doesn't flash the sign-in; build.js shows the
-    card again if the session turns out to be dead. No analytics: people type their
-    requests here."""
+    """/build: the chat on the left (its messages, the live progress feed, question cards,
+    the summary, the text box and photos) and the preview on the right; stacked on phones,
+    the preview below and collapsible. All behaviour is in /build.js (nothing inline); it
+    reads the build service's address from data-build-url and the sites' frame source from
+    data-sites-frame. Signed out, the sign-in card shows first. signed_in (the browser sent
+    a session cookie) starts on the chat instead, so a reload doesn't flash the sign-in;
+    build.js shows the card again if the session turns out to be dead. No analytics: people
+    type their requests here."""
     legal = facts.legal
     chat_hidden, signin_hidden = ("", " hidden") if signed_in else (" hidden", "")
+    sites_frame = sites_frame_source(facts.sites_base_url, facts.sites_domain)
+    photo_words = f"{BUILD_MAX_PHOTO_BYTES // 1_000_000} MB"
     body = (
         '<section class="ag-app-hero">\n'
         "<h1>Build with AI</h1>\n"
         '<p class="ag-sub">Describe the website you want. AgenTack’s builder plans it, writes it, checks it '
-        "and publishes it to your account.</p>\n"
+        "and publishes it to your account, and you watch it take shape.</p>\n"
         "</section>\n"
         '<noscript><p class="error">Build with AI needs JavaScript.</p></noscript>\n'
         f'<section id="build" data-build-url="{escape(facts.build_url, quote=True)}" '
-        f'data-login-path="{LOGIN_PATH}" data-max-chars="{BUILD_MAX_CHARS}" aria-label="Build with AI">\n'
+        f'data-sites-frame="{escape(sites_frame, quote=True)}" '
+        f'data-login-path="{LOGIN_PATH}" data-max-chars="{BUILD_MAX_CHARS}" '
+        f'data-max-photos="{BUILD_MAX_PHOTOS}" data-max-photo-bytes="{BUILD_MAX_PHOTO_BYTES}" aria-label="Build with AI">\n'
         f'<div id="build-signin" class="card signin-card"{signin_hidden}>\n'
         "<h2>Sign in to build</h2>\n"
         "<p>The builder publishes the site to your AgenTack account, so sign in first. Then come back "
         "to this page.</p>\n"
         f'<p><a class="button" href="{LOGIN_PATH}">Sign in</a></p>\n'
         "</div>\n"
-        f'<div id="build-chat"{chat_hidden}>\n'
+        f'<div id="build-chat" class="build-studio"{chat_hidden}>\n'
+        '<div class="build-main">\n'
         '<p id="build-limits" data-clarity-mask="True" class="status" hidden></p>\n'
         '<ul class="build-notes">\n'
         "<li>A build takes about 3 to 6 minutes. You can leave this page and come back: the address in "
@@ -986,8 +1001,8 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
         f'<li>Never type personal or secret information: what you type goes to the build service and its '
         f'AI model providers (see the <a href="{escape(legal.privacy_href)}#builder">Privacy Policy</a>).</li>\n'
         "</ul>\n"
+        # The chat: messages, one short line per progress event, question cards and the summary.
         '<ol id="build-log" data-clarity-mask="True" class="build-log" aria-label="Chat" aria-live="polite"></ol>\n'
-        '<ol id="build-steps" class="build-steps" aria-label="Progress" hidden></ol>\n'
         '<p id="build-status" class="status" role="status" aria-live="polite">'
         + ("Loading…" if signed_in else "")
         + "</p>\n"
@@ -996,6 +1011,16 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
         '<label for="build-message">What should your site be?</label>\n'
         f'<textarea id="build-message" data-clarity-mask="True" rows="3" maxlength="{BUILD_MAX_CHARS}" '
         f'placeholder="{escape(SOON_EXAMPLE, quote=True)}" required></textarea>\n'
+        '<div class="build-photos">\n'
+        f'<label for="build-photo-input">Add your photos or logo (up to {BUILD_MAX_PHOTOS}: PNG, JPG or WebP)</label>\n'
+        '<input type="file" id="build-photo-input" accept="image/png,image/jpeg,image/webp" multiple '
+        'aria-describedby="build-photo-hint">\n'
+        f'<p id="build-photo-hint" class="hint">Up to {photo_words} in all. The builder removes their metadata '
+        "(such as the camera and the place a photo was taken), and they become part of your site, which is "
+        "public.</p>\n"
+        '<ul id="build-photos" class="build-photo-list" aria-label="Photos to send"></ul>\n'
+        '<p id="build-photo-error" class="error" role="alert"></p>\n'
+        "</div>\n"
         '<div class="toolbar">\n'
         '<button type="submit" id="build-send">Send</button>\n'
         '<button type="button" id="build-new" class="secondary" hidden>New chat</button>\n'
@@ -1006,6 +1031,32 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
         '<h2 id="build-history-title">Your builds</h2>\n'
         '<ul id="build-chats" data-clarity-mask="True" class="build-chats"></ul>\n'
         '<button type="button" id="build-more" class="secondary" hidden>Show more</button>\n'
+        "</section>\n"
+        "</div>\n"
+        # The preview: a draft from the build service, or the live site once published.
+        '<section id="build-preview" class="build-preview" aria-labelledby="build-preview-title" hidden>\n'
+        '<div class="build-preview-head">\n'
+        '<h2 id="build-preview-title">Preview</h2>\n'
+        '<button type="button" id="build-preview-toggle" class="secondary build-preview-toggle" '
+        'aria-controls="build-preview-body" aria-expanded="true">Hide preview</button>\n'
+        "</div>\n"
+        '<div id="build-preview-body" class="build-preview-body">\n'
+        '<div class="build-preview-bar">\n'
+        '<div class="build-widths" role="group" aria-label="Preview width">\n'
+        '<button type="button" id="build-width-desktop" class="secondary" aria-pressed="true">Desktop</button>\n'
+        '<button type="button" id="build-width-phone" class="secondary" aria-pressed="false">Phone</button>\n'
+        "</div>\n"
+        '<label for="build-page" class="build-page-label">Page</label>\n'
+        '<select id="build-page" disabled></select>\n'
+        '<button type="button" id="build-reload" class="secondary">Reload</button>\n'
+        '<a id="build-open" class="button" target="_blank" rel="noopener noreferrer" hidden>Open site</a>\n'
+        "</div>\n"
+        '<p id="build-preview-note" class="hint" aria-live="polite"></p>\n'
+        '<div id="build-frame-box" class="build-frame-box">\n'
+        f'<iframe id="build-frame" title="Preview of your site" sandbox="{BUILD_FRAME_SANDBOX}" '
+        'referrerpolicy="no-referrer" hidden></iframe>\n'
+        "</div>\n"
+        "</div>\n"
         "</section>\n"
         "</div>\n"
         "</section>"
@@ -2152,7 +2203,9 @@ def _builder_processor(facts: ProductFacts) -> str:
     named = f" ({escape(facts.build_providers)})" if facts.build_providers else ""
     return (
         "<strong>The AgenTack build service and its AI model providers</strong>" + named + ": when you use "
-        "Build with AI, they receive what you type and the files of the site being built."
+        "Build with AI, they receive what you type and the files of the site being built. Photos you add go "
+        "to the build service only; the providers get each photo’s place in the site, its size and the role you "
+        "gave it, never the photo itself."
     )
 
 
@@ -2166,6 +2219,16 @@ def _builder_privacy(facts: ProductFacts) -> str:
         "<p><strong>Never type personal or secret information into the builder</strong>: no passwords, "
         "keys, health or bank details, and nothing about other people you wouldn’t publish. The site it "
         "builds is public, like every AgenTack site.</p>\n"
+        "<p><strong>Photos you add</strong> (up to three, with a role: logo, photo or a short caption) go to the "
+        "build service. It removes their metadata, such as the camera and the place a photo was taken, resizes "
+        "them, and publishes them as part of your site, so anyone who visits the site can see them. It keeps "
+        "only these cleaned copies, as files of your site (and with your chat while it waits for your answers); "
+        "the original photos you sent are never stored or logged. The AI model providers "
+        "do not receive the photos themselves: only each photo’s file name in the site, its pixel size, its file "
+        "size and the role you gave it, which becomes the photo’s description on the site.</p>\n"
+        "<p>While a site is being built, the build service keeps each round’s draft so you can preview it on "
+        "the Build with AI page. A preview link works for 30 minutes and only inside that page; the draft is "
+        "deleted when the site is published or refused.</p>\n"
     )
 
 

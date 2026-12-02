@@ -1920,7 +1920,8 @@ def privacy_page(facts: ProductFacts, data: DataFacts) -> bytes:
     collected = [
         "<strong>Your email address</strong>, when you sign in with email or keep your guest sites. We use it "
         f"to send you sign-in links (each works once, for {data.link_minutes} minutes) and to contact you about "
-        "your sites. No newsletters, no marketing.",
+        "your sites. No newsletters, no marketing. AgenTack’s administrators can see your email address in a "
+        "protected admin area, to manage your account and help with your sites.",
         "<strong>IP addresses, salted and hashed.</strong> We never store your IP address as it is. To limit "
         "sign-in emails and free guest accounts per visitor, and to protect AgenTack from abuse, we store a "
         "one-way hash of it made with a secret only our server knows.",

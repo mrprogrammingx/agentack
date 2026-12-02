@@ -151,6 +151,27 @@ class Layout:
             return False
         return stat.S_ISREG(st.st_mode) and self.read_slug(slug) is None
 
+    def expired_entries(self) -> list[tuple[str, float]]:
+        """(name, when the marker was written) for every "expired" marker that is a regular
+        file: the purged trial sites, newest first. For /admin. Markers older than the
+        purge's MARKER_DAYS are removed, so this stays short."""
+        found: list[tuple[str, float]] = []
+        try:
+            entries = list(os.scandir(self.expired_dir))
+        except FileNotFoundError:
+            return []
+        for entry in entries:
+            if not is_site_label(entry.name):
+                continue
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                found.append((entry.name, st.st_mtime))
+        found.sort(key=lambda item: (-item[1], item[0]))
+        return found
+
     # Renamed sites' old names
 
     def write_moved(self, name: str, target: str, until: str) -> None:

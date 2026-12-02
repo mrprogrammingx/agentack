@@ -522,7 +522,7 @@ for (const [code, expect] of [
   });
   const [account] = p.calls;
   check("key: AgenTack calls carry the key and no cookie", account.options.headers.Authorization === "Bearer " + KEY && account.options.credentials === "omit");
-  check("key: a guest is told guests can't build yet", p.$("build-limits").textContent.includes("Guests can't build with AI yet"));
+  check("key: a guest is invited to try, never told it can't", p.$("build-limits").textContent.includes("As a guest you can try the AI builder") && !p.$("build-limits").textContent.includes("can't build"));
   await p.send("x");
   check("key: the token is minted with the key", p.mints()[0].options.headers.Authorization === "Bearer " + KEY);
   check("key: the key never goes to the build service", p.calls.filter((c) => c.url.startsWith(BUILD)).every((c) => !JSON.stringify(c.options).includes(KEY)));

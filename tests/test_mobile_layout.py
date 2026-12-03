@@ -229,13 +229,19 @@ def test_no_page_scrolls_sideways_on_a_360px_phone(phone):
     assert wide == {}, f"wider than {WIDTH} px: {wide}"
 
 
-def test_the_ai_website_builder_page_fits_a_320px_phone(phone):
-    """The narrowest phone: nothing on /ai-website-builder scrolls sideways (360 and 1024 px
-    are covered with every page above and below)."""
+def test_the_newest_pages_fit_a_320px_phone(phone):
+    """The narrowest phone: nothing on /ai-website-builder, the comparison table's page or a
+    guide with the new opening scrolls sideways (the table scrolls in its own box). 360 and
+    1024 px are covered with every page above and below."""
     phone.send("Emulation.setDeviceMetricsOverride", {"width": 320, "height": 640, "deviceScaleFactor": 1, "mobile": True})
-    scroll, client = _measure(phone, API + "/ai-website-builder",
-                              "[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
-    assert client == 320 and scroll <= client, (scroll, client)
+    for path in ("/ai-website-builder", "/publish-ai-website", "/personal-website", "/connect"):
+        scroll, client = _measure(phone, API + path,
+                                  "[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+        assert client == 320 and scroll <= client, (path, scroll, client)
+    for path in ("/from-claude", "/from-chatgpt"):
+        scroll, client = _measure(phone, APEX + path,
+                                  "[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+        assert client == 320 and scroll <= client, (path, scroll, client)
 
 
 def _measure(browser: Browser, url: str, expression: str):
@@ -277,7 +283,8 @@ def test_running_text_keeps_a_readable_measure_on_wide_screens(phone):
     wider than --measure (38rem: about 80 characters)."""
     _desktop(phone, 1440, 900)
     too_wide = {}
-    for path in ("/", "/about", "/terms", "/privacy", "/security", "/pricing", "/personal-website", "/ai-website-builder"):
+    for path in ("/", "/about", "/terms", "/privacy", "/security", "/pricing", "/personal-website", "/ai-website-builder",
+                 "/publish-ai-website"):
         widest = _measure(phone, API + path, (
             "Math.max(0, ...[...document.querySelectorAll('.legal > p, .legal > ul > li, .section > p, .ag-demo-text')]"
             ".map(e => e.getBoundingClientRect().width))"

@@ -167,7 +167,8 @@ def test_connect_has_steps_for_other_mcp_apps(people_pages):
     assert f'<p class="connect-url"><code>{MCP}</code></p>' in section
     assert "In your app’s settings, add a custom MCP server or connector with this URL." in section
     assert "When it asks you to sign in, use your email" in section
-    assert "ChatGPT and other apps will get their own steps here once we have tested them." in section
+    assert "AgenTack isn’t tested with ChatGPT’s own apps yet." in section
+    assert "Other apps get their own steps here once we have tested them." in section
     assert section.rstrip().endswith('For developers: <a href="/agents/docs#mcp">API docs</a></p>')
     # Every "Other MCP clients" link (hero, popup, the MCP section) goes there.
     other = [href for href, _ in links(home) if href.endswith("#other-clients")]

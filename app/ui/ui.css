@@ -5736,3 +5736,34 @@ h3[tabindex="-1"]:focus {
   margin-top: 0.75rem;
   color: var(--muted);
 }
+
+/* The home page's plans line under its buttons, and every guide's closing line. */
+.hero-plans {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.guide-cta {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}
+
+/* /publish-ai-website: the ways compared. The table scrolls inside .table-wrap on phones,
+   so the page itself never does. */
+.compare {
+  min-width: 44rem;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.compare th {
+  font-weight: 600;
+}
+
+.compare thead th {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}

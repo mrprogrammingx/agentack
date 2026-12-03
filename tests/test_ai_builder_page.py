@@ -170,13 +170,13 @@ def test_title_description_h1_and_the_start_button(built):
 def test_the_faq_json_ld_is_the_visible_faq_and_there_are_breadcrumbs(built):
     page = built.get(AI_BUILDER_PATH).text
     blocks = json_ld(page)
-    assert [b["@type"] for b in blocks] == ["WebPage", "FAQPage", "BreadcrumbList"]
+    assert [b["@type"] for b in blocks] == ["WebPage", "FAQPage", "HowTo", "BreadcrumbList"]
     faq = blocks[1]["mainEntity"]
     shown = page.split('<section id="questions"', 1)[1].split("</section>", 1)[0]
     visible = [(unescape(q), unescape(a)) for q, a in re.findall(r"<h3>(.*?)</h3>\n<p>(.*?)</p>", shown)]
     assert visible == [(e["name"], e["acceptedAnswer"]["text"]) for e in faq]
     assert 3 <= len(faq) <= 5
-    crumbs = blocks[2]["itemListElement"]
+    crumbs = blocks[3]["itemListElement"]
     assert [c["item"] for c in crumbs] == [f"{API}/", f"{API}{AI_BUILDER_PATH}"]
 
 

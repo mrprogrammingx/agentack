@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import date
-from html import escape
+import re
+from html import escape, unescape
 
 from dataclasses import dataclass, replace
 
@@ -25,11 +26,14 @@ from app.ui import (
     DEMO_VERTICAL_POSTER_PATH,
     DEMO_VIDEO_PATH,
     NO_ANALYTICS,
+    OG_IMAGE_ALT,
     OG_IMAGE_PATH,
+    OG_IMAGE_SIZE,
     Analytics,
     Seo,
     render_page,
 )
+from app.ui.og import og_card
 
 
 # Small original line icons (24 x 24). Stroke and size come from .icon in ui.css.
@@ -774,6 +778,8 @@ DASHBOARD_PATH = "/dashboard"
 KEEP_HELP_PATH = f"{DASHBOARD_PATH}#keep-help"
 # Build with AI (README "Build with AI"): only with AGENTACK_BUILD_URL.
 BUILD_PATH = "/build"
+# The plans and prices (pricing_page), linked from the home page, the guides and both hosts.
+PRICING_PATH = "/pricing"
 # Build with AI explained for search (the app itself, /build, is noindex): only with a build URL.
 AI_BUILDER_PATH = "/ai-website-builder"
 BUILD_SCRIPT = "/build.js"
@@ -1345,10 +1351,12 @@ DOCS_DESCRIPTION = (
     "AgenTack API and MCP reference for developers and agents: publish a static site with one "
     "JSON request or the create_website tool. Auth, limits, curl."
 )
-CONNECT_TITLE = "Publish a Website From Claude: Add the AgenTack Connector"
+# /connect owns "add AgenTack to Claude" (the connector steps); the sites domain's
+# /from-claude owns "put what Claude already made online". Each links to the other.
+CONNECT_TITLE = "Connect Claude to AgenTack: Add the Custom Connector"
 CONNECT_DESCRIPTION = (
-    "Add AgenTack to Claude as a custom connector in a few steps, sign in with your email, then "
-    "ask Claude for a website and get a live link to share."
+    "Add AgenTack to Claude as a custom connector in five steps and sign in with your email. "
+    "Then ask Claude for a website and it replies with a live link."
 )
 SITES_HOME_TITLE = "Try AgenTack Free: Publish a Site From Your AI Agent"
 SITES_HOME_DESCRIPTION = (
@@ -1528,7 +1536,7 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
                 else "Apps that can add an MCP server or connector; "
             )
             + "coding agents such as Claude Code and Cursor; and any app or script that can send a web request. "
-            "ChatGPT isn't tested with AgenTack yet.",
+            + chatgpt_words(bool(facts.build_url)),
         ),
         (
             "Can I use a custom domain?",
@@ -1603,7 +1611,7 @@ def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
         "operatingSystem": "Any",
         "url": f"{api}/",
         "description": definition(facts),
-        "image": f"{api}{OG_IMAGE_PATH}",
+        "image": image_ld(page_image(api, "/")[0]),
         "publisher": {"@id": org["@id"]},
     }
     # The plans, the same offers as /pricing's Product. Free is free with or without guests.
@@ -1648,7 +1656,10 @@ def docs_json_ld(api: str) -> dict:
 
 
 # A link under one FAQ answer (the answer's text stays the JSON-LD's, word for word).
-_FAQ_MORE = {"Can AgenTack make the website for me?": (AI_BUILDER_PATH, "How the AI website builder works")}
+_FAQ_MORE = {
+    "Can AgenTack make the website for me?": (AI_BUILDER_PATH, "How the AI website builder works"),
+    "How much does AgenTack cost?": (PRICING_PATH, "See the plans and pricing"),
+}
 
 
 def _faq_html(facts: ProductFacts) -> str:
@@ -1904,6 +1915,7 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None, below: bo
         opening
         + f'<p class="ag-sub">{escape(people_definition(facts))}</p>\n'
         f'<div class="hero-cta">\n{buttons}</div>\n'
+        + HERO_PLANS
         + fact
         + more
         + _start_popover(facts, logos)
@@ -1914,6 +1926,8 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None, below: bo
 
 
 AGENT_HEADLINE = "Ask your agent for a site. Get a live link back."
+# Under the home page's buttons: the way to /pricing.
+HERO_PLANS = f'<p class="hero-plans">Free to start · <a href="{PRICING_PATH}">see plans</a></p>\n'
 BUILD_HEADLINE = "Build a website by describing it"
 
 
@@ -1937,7 +1951,8 @@ def _build_hero(facts: ProductFacts) -> str:
         + '<p class="composer-note">A build takes about 5 to 10 minutes. Never type personal or secret information '
         f'(<a href="{escape(facts.legal.privacy_href)}#builder">Privacy Policy</a>). '
         f'<a href="{AI_BUILDER_PATH}">How the AI website builder works</a>.</p>\n'
-        f'<noscript><p class="composer-note"><a href="{BUILD_PATH}">Open Build with AI</a></p></noscript>\n'
+        + HERO_PLANS
+        + f'<noscript><p class="composer-note"><a href="{BUILD_PATH}">Open Build with AI</a></p></noscript>\n'
         "</section>\n"
     )
 
@@ -2058,8 +2073,9 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         HOME_TITLE,
         home_description(facts),
         f"{facts.api}/",
-        f"{facts.api}{OG_IMAGE_PATH}",
+        page_image(facts.api, "/")[0],
         json_ld=home_json_ld(facts),
+        image_alt=page_image(facts.api, "/")[1],
     )
     return render_page(
         "Home", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex, build=bool(facts.build_url)), seo=seo,
@@ -2085,25 +2101,36 @@ def connect_page(
     # Past the free sites: the plans (contact_email stays for the callers; /pricing names it).
     contact = f' <a href="{PRICING_PATH}">Need more? See the plans.</a>'
     example = "Make a one-page site for my running club and publish it with AgenTack."
+    steps = (
+        "In the sidebar, click <strong>Plugins</strong>.",
+        "Click <strong>Add</strong> (top right), then <strong>Add custom connector</strong>.",
+        f"<strong>Name</strong>: AgenTack. <strong>MCP server URL</strong>: <code>{mcp}</code>",
+        "Click <strong>Continue</strong>. Claude opens AgenTack’s sign-in: enter your email, open the "
+        "link we send, and click <strong>Sign in</strong>.",
+        f"Back in Claude, ask for a site, for example: “{escape(example)}”",
+    )
+    # The other angle, on the sites domain: Claude already made it, put it online.
+    made = (
+        f'<p class="hint">Already have an artifact or a folder Claude made? '
+        f'<a href="{escape(facts.apex)}/from-claude">Put what Claude made online</a> without the connector.</p>\n'
+        if facts.apex
+        else ""
+    )
     body = (
         '<section class="ag-app-hero">\n'
-        "<h1>Publish a website from Claude or another AI app</h1>\n"
-        '<p class="ag-sub">Add AgenTack to your AI app once, then ask for a site: your agent writes it, '
-        "AgenTack publishes it, and you get a live link to share.</p>\n"
+        "<h1>Connect Claude to AgenTack</h1>\n"
+        # The answer to "How do I publish a website from Claude?"
+        '<p class="ag-sub">To publish websites from Claude, add AgenTack as a custom connector once and sign in '
+        "with your email. Then ask Claude for a site: it writes the page, AgenTack publishes it, and Claude "
+        "replies with a live link.</p>\n"
         "</section>\n"
         '<section id="claude" class="card connect-card" aria-labelledby="claude-title">\n'
         f'<h2 id="claude-title" class="connect-app">{claude_img}Claude</h2>\n'
         '<p class="hint">These are the steps in the Claude app; menu names can differ slightly on the web '
         "or in other versions.</p>\n"
-        '<ol class="connect-steps">\n'
-        "<li>In the sidebar, click <strong>Plugins</strong>.</li>\n"
-        "<li>Click <strong>Add</strong> (top right), then <strong>Add custom connector</strong>.</li>\n"
-        f"<li><strong>Name</strong>: AgenTack. <strong>MCP server URL</strong>: <code>{mcp}</code></li>\n"
-        "<li>Click <strong>Continue</strong>. Claude opens AgenTack’s sign-in: enter your email, open the "
-        "link we send, and click <strong>Sign in</strong>.</li>\n"
-        f"<li>Back in Claude, ask for a site, for example: “{escape(example)}”</li>\n"
-        "</ol>\n"
-        f'<p class="hint">Free accounts hold up to {_plural(account_max_sites, "site")}.{contact}</p>\n'
+        + steps_ol(steps, "claude-step", "connect-steps")
+        + made
+        + f'<p class="hint">Free accounts hold up to {_plural(account_max_sites, "site")}.{contact}</p>\n'
         "</section>\n"
         '<section id="other-clients" class="card connect-card" aria-labelledby="other-clients-title">\n'
         '<h2 id="other-clients-title">Other MCP apps</h2>\n'
@@ -2115,7 +2142,8 @@ def connect_page(
         "<strong>Sign in</strong>.</li>\n"
         "<li>Ask for a site, and say to publish it with AgenTack.</li>\n"
         "</ol>\n"
-        '<p class="hint">ChatGPT and other apps will get their own steps here once we have tested them.</p>\n'
+        f'<p class="hint">{escape(chatgpt_words(bool(facts.build_url)))} Other apps get their own steps here once we have tested '
+        "them.</p>\n"
         f'<p class="hint" {DEVELOPERS}>For developers: <a href="{DOCS_PATH}#mcp">API docs</a></p>\n'
         "</section>\n"
         '<section class="connect-ideas" aria-labelledby="ideas-title">\n'
@@ -2125,12 +2153,14 @@ def connect_page(
         f'<p class="connect-dev" {DEVELOPERS}>For developers: Claude Code and other developer tools connect with an '
         f'API key instead. See the <a href="{MCP_PAGE_PATH}">MCP server guide</a>.</p>\n'
     )
-    seo = Seo(
-        CONNECT_TITLE,
-        CONNECT_DESCRIPTION,
-        f"{facts.api}{CONNECT_PATH}",
-        f"{facts.api}{OG_IMAGE_PATH}",
+    url = f"{facts.api}{CONNECT_PATH}"
+    image, alt = page_image(facts.api, CONNECT_PATH)
+    json_ld = (
+        webpage_ld(facts, CONNECT_PATH, "Connect Claude to AgenTack", CONNECT_DESCRIPTION),
+        breadcrumbs_ld(f"{facts.api}/", url, "Connect Claude"),
+        howto_ld(url, "Connect Claude to AgenTack", steps, "claude-step"),
     )
+    seo = Seo(CONNECT_TITLE, CONNECT_DESCRIPTION, url, image, json_ld=json_ld, image_alt=alt)
     return render_page(
         "Connect", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex, build=bool(facts.build_url)), seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
@@ -2255,8 +2285,74 @@ def app_not_found_page(facts: ProductFacts) -> bytes:
     ).encode("utf-8")
 
 
-def _seo(facts: ProductFacts, title: str, description: str, path: str) -> Seo:
-    return Seo(title, description, f"{facts.api}{path}", f"{facts.api}{OG_IMAGE_PATH}", og_type="article")
+def page_image(api: str, key: str) -> tuple[str, str]:
+    """(absolute URL, alt text) of a page's share image: its own card (app/ui/og.py) or the
+    shared one. key: a path on the API host, or "site:" and a path on the bare sites domain."""
+    card = og_card(key)
+    return (f"{api}{card[0]}", card[1]) if card is not None else (f"{api}{OG_IMAGE_PATH}", OG_IMAGE_ALT)
+
+
+def image_ld(url: str) -> dict:
+    """The share image as JSON-LD, with its size (every card is OG_IMAGE_SIZE)."""
+    width, height = OG_IMAGE_SIZE
+    return {"@type": "ImageObject", "url": url, "width": width, "height": height}
+
+
+def breadcrumbs_ld(home: str, url: str, name: str, home_name: str = "Home") -> dict:
+    """A two-level BreadcrumbList: the home page, then this page."""
+    return {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": home_name, "item": home},
+            {"@type": "ListItem", "position": 2, "name": name, "item": url},
+        ],
+    }
+
+
+def plain_text(markup: str) -> str:
+    """Trusted markup as the words a reader sees: tags dropped, entities decoded."""
+    return " ".join(unescape(re.sub(r"<[^>]+>", "", markup)).split())
+
+
+def steps_ol(steps: Iterable[str], anchor: str, cls: str = "guide-steps") -> str:
+    """Numbered steps (trusted markup), each with its own anchor (#anchor-1, #anchor-2…), so
+    HowTo JSON-LD (howto_ld) can point at each one. The same list feeds both."""
+    items = "".join(f'<li id="{anchor}-{n}">{step}</li>\n' for n, step in enumerate(steps, 1))
+    return f'<ol class="{cls}">\n{items}</ol>\n'
+
+
+def howto_ld(url: str, name: str, steps: Iterable[str], anchor: str) -> dict:
+    """HowTo JSON-LD built from the very list steps_ol shows, so the two can't drift."""
+    return {
+        "@context": "https://schema.org",
+        "@type": "HowTo",
+        "name": name,
+        "step": [
+            {"@type": "HowToStep", "position": n, "name": plain_text(step), "text": plain_text(step), "url": f"{url}#{anchor}-{n}"}
+            for n, step in enumerate(steps, 1)
+        ],
+    }
+
+
+def webpage_ld(facts: ProductFacts, path: str, name: str, description: str) -> dict:
+    """The page itself: its date (PAGE_UPDATED) and its share image."""
+    return {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": name,
+        "description": description,
+        "url": f"{facts.api}{path}",
+        "inLanguage": "en",
+        "dateModified": PAGE_UPDATED[path],
+        "image": image_ld(page_image(facts.api, path)[0]),
+        "publisher": _org(facts.api),
+    }
+
+
+def _seo(facts: ProductFacts, title: str, description: str, path: str, json_ld: tuple[dict, ...] = ()) -> Seo:
+    image, alt = page_image(facts.api, path)
+    return Seo(title, description, f"{facts.api}{path}", image, json_ld=json_ld, og_type="article", image_alt=alt)
 
 
 def _mailto(email: str) -> str:
@@ -2394,10 +2490,11 @@ def about_page(facts: ProductFacts) -> bytes:
             f"What AgenTack is, why it exists and who runs it: meet its founder, {founder.name}. Your agent "
             "writes the page, AgenTack puts it online."
         )
-    seo = _seo(facts, ABOUT_TITLE, description, ABOUT_PATH)
+    crumbs = breadcrumbs_ld(f"{facts.api}/", f"{facts.api}{ABOUT_PATH}", "About")
+    seo = _seo(facts, ABOUT_TITLE, description, ABOUT_PATH, (crumbs,))
     if founder is not None:
-        # Only with a founder: without one, /about stays exactly as it was.
-        seo = replace(seo, json_ld=(about_json_ld(facts),))
+        # Only with a founder: the AboutPage about the Organization and its founder.
+        seo = replace(seo, json_ld=(about_json_ld(facts), crumbs))
     return _legal_page(facts, "About", seo, body)
 
 
@@ -2717,11 +2814,29 @@ PERSONAL_PATH = "/personal-website"
 CV_PATH = "/cv-portfolio"
 WAYS_PATH = "/publish-ai-website"
 MCP_PAGE_PATH = "/agents/mcp"
-PRICING_PATH = "/pricing"
 SECURITY_PATH = "/security"
 SECURITY_TXT_PATH = "/.well-known/security.txt"
 # Every indexable people's guide, in the order the home page and /connect list them.
 GUIDE_PATHS = (PERSONAL_PATH, CV_PATH, WAYS_PATH)
+
+# When each indexable page last changed in substance: the sitemap's lastmod. Bump a date
+# by hand when its page changes (a test checks every sitemap URL has one). Privacy and Terms
+# follow LEGAL_VERSION; the docs follow DOCS_UPDATED. Pages read their own date from here (dateModified).
+PAGE_UPDATED = {
+    "/": "2026-12-04",
+    DOCS_PATH: DOCS_UPDATED,
+    CONNECT_PATH: "2026-12-04",
+    MCP_PAGE_PATH: "2026-12-01",
+    PERSONAL_PATH: "2026-12-04",
+    CV_PATH: "2026-12-04",
+    WAYS_PATH: "2026-12-04",
+    AI_BUILDER_PATH: "2026-12-04",
+    PRICING_PATH: "2026-12-04",
+    SECURITY_PATH: "2026-12-02",
+    ABOUT_PATH: "2026-12-04",
+    PRIVACY_PATH: LEGAL_VERSION,
+    TERMS_PATH: LEGAL_VERSION,
+}
 # The footer's short names for the guides (site_footer), in the same order.
 FOOTER_GUIDES = (
     (PERSONAL_PATH, "Personal website with AI"),
@@ -2793,9 +2908,10 @@ def _guides_section() -> str:
     )
 
 
-def _how_to_publish(facts: ProductFacts) -> str:
+def _publish_steps(facts: ProductFacts) -> tuple[str, ...]:
     """The three steps, as they are on this server: through a connected AI app when there
-    is an MCP URL, else by uploading the files the agent wrote."""
+    is an MCP URL, else by uploading the files the agent wrote. Trusted markup; the page
+    shows them with steps_ol and the HowTo JSON-LD reads the same tuple."""
     if facts.mcp_url:
         steps = (
             f'Connect AgenTack to your AI app once: see the <a href="{CONNECT_PATH}#claude">steps for Claude</a> '
@@ -2809,7 +2925,17 @@ def _how_to_publish(facts: ProductFacts) -> str:
             f'Save them in one folder and upload it in the <a href="{LOGIN_PATH}">dashboard</a>.',
             "You get the live link. Share it with anyone.",
         )
-    return '<ol class="guide-steps">\n' + "".join(f"<li>{step}</li>\n" for step in steps) + "</ol>\n"
+    return steps
+
+
+def _free_start(facts: ProductFacts) -> str:
+    """One plain sentence on what it costs to start, from the settings."""
+    if facts.trial is None:
+        return "The Free plan is $0."
+    return (
+        "It’s free to start: guest sites need no sign-up, and a free account keeps up to "
+        f"{_plural(facts.trial.limits.max_sites, 'site')} with no time limit."
+    )
 
 
 def _free_words(facts: ProductFacts) -> str:
@@ -2847,15 +2973,46 @@ def _prompt(text: str) -> str:
     return f'<p class="prompt">“{escape(text)}”</p>\n'
 
 
-def _guide_page(facts: ProductFacts, path: str, title: str, description: str, h1: str, sub: str, inner: str) -> bytes:
-    body = _hero_block(h1, sub) + '<article class="legal guide">\n' + inner + "</article>\n"
-    return _legal_page(facts, h1, _seo(facts, title, description, path), body)
+def _guide_page(
+    facts: ProductFacts, path: str, title: str, description: str, h1: str, sub: str, inner: str,
+    crumb: str, howto: tuple[str, tuple[str, ...]] | None = None,
+) -> bytes:
+    """A people's guide: the hero (its H1 and the answer-first opening), the text, and a
+    closing line to start or see the plans. JSON-LD: WebPage, BreadcrumbList (crumb is the
+    page's short name) and, when the page shows numbered steps, HowTo from the same list
+    (howto: its name and the steps, written with steps_ol(steps, "step"))."""
+    body = (
+        _hero_block(h1, sub)
+        + '<article class="legal guide">\n'
+        + inner
+        + _guide_closing(facts)
+        + "</article>\n"
+    )
+    url = f"{facts.api}{path}"
+    json_ld = (webpage_ld(facts, path, h1, description), breadcrumbs_ld(f"{facts.api}/", url, crumb))
+    if howto is not None:
+        json_ld += (howto_ld(url, howto[0], howto[1], "step"),)
+    return _legal_page(facts, h1, _seo(facts, title, description, path, json_ld), body)
+
+
+def _guide_closing(facts: ProductFacts) -> str:
+    """Every guide's last line: how to start, and the plans."""
+    start = (
+        f'<a href="{BUILD_PATH}">Describe your site to our builder</a>, '
+        if facts.build_url
+        else f'<a href="{LOGIN_PATH}">Start free</a>, '
+    )
+    return (
+        '<p class="guide-cta">Ready to put your site online? '
+        f'{start}or <a href="{PRICING_PATH}">see the plans and pricing</a>.</p>\n'
+    )
 
 
 def personal_page(facts: ProductFacts) -> bytes:
     """/personal-website: a personal page (or an event page) from your agent, with a link."""
+    steps = _publish_steps(facts)
     inner = (
-        _section("how", "How it works", _how_to_publish(facts))
+        _section("how", "How it works", steps_ol(steps, "step"))
         + _section(
             "ask",
             "Ask for it like this",
@@ -2877,16 +3034,20 @@ def personal_page(facts: ProductFacts) -> bytes:
     return _guide_page(
         facts, PERSONAL_PATH, PERSONAL_TITLE, PERSONAL_DESCRIPTION,
         "Make a personal website with AI",
-        "Ask your AI agent to write your personal website, and AgenTack publishes it and gives you a live link "
-        "to share. You don’t need to know HTML.",
+        # The answer to "Can AI make me a personal website for free?"
+        "Yes: ask Claude or another AI agent to write your personal website and publish it with AgenTack, and "
+        f"you get a live link to share. You don’t need to know HTML. {escape(_free_start(facts))}",
         inner,
+        "Personal website with AI",
+        ("Make a personal website with AI and publish it", steps),
     )
 
 
 def cv_page(facts: ProductFacts) -> bytes:
     """/cv-portfolio: a one-page portfolio from your CV."""
+    steps = _publish_steps(facts)
     inner = (
-        _section("how", "How it works", _how_to_publish(facts))
+        _section("how", "How it works", steps_ol(steps, "step"))
         + _section(
             "ask",
             "Ask for it like this",
@@ -2916,23 +3077,85 @@ def cv_page(facts: ProductFacts) -> bytes:
     return _guide_page(
         facts, CV_PATH, CV_TITLE, CV_DESCRIPTION,
         "Turn your CV into a portfolio website",
-        "Give your AI agent your CV and ask for a one-page portfolio. AgenTack publishes it and gives you a live "
-        "link to put on job applications and profiles.",
+        # The answer to "How do I turn my CV into a website?"
+        "Give your AI agent your CV and ask for a one-page portfolio site: AgenTack publishes it and gives you a "
+        f"live link to put on job applications and profiles. {escape(_free_start(facts))}",
         inner,
+        "CV to portfolio",
+        ("Turn your CV into a portfolio website", steps),
     )
+
+
+def chatgpt_words(build: bool) -> str:
+    """What every page says about ChatGPT, in one place: not tested with ChatGPT's own apps
+    yet, and the ways that work today (upload its HTML; the builder, only with a build URL)."""
+    builder = " or describe the site to Build with AI instead" if build else ""
+    return (
+        "AgenTack isn’t tested with ChatGPT’s own apps yet. You can save the HTML ChatGPT writes and upload it "
+        f"in the dashboard{builder}."
+    )
+
+
+def comparison_rows(facts: ProductFacts) -> list[tuple[str, str, str, str, str, str]]:
+    """/publish-ai-website's table, by approach and never by brand: (approach, what you need,
+    time to a live link, cost to start, custom domain, good for). Only what holds for every
+    service of that kind; AgenTack's own rows from the settings and PLANS."""
+    rows = [
+        ("Save the file and open it", "Nothing", "No link: only you can see it", "Free", "No",
+         "Checking how a page looks"),
+        ("A chat app’s own share link", "An app that offers it", "Seconds, if your app has it", "Depends on the app",
+         "Depends on the app", "Showing someone a draft"),
+        ("A static host with a Git repository", "An account, a repository, sometimes build settings",
+         "Minutes once it’s set up; longer the first time", "Varies by host", "Usually",
+         "Sites you keep and change for a long time"),
+        ("A drag-and-drop host", "An account there", "Minutes", "Varies by host", "Usually",
+         "One site, uploaded by hand"),
+    ]
+    domain = "With the Scale plan"
+    if facts.mcp_url:
+        rows.append(("AgenTack through your agent", "An AI app that can add a connector, connected once",
+                     "Seconds after your agent has written the page", "Free plan, $0", domain,
+                     "Getting what your agent made online without leaving the chat"))
+    else:
+        rows.append(("AgenTack’s dashboard", "The files your agent wrote, in one folder", "Seconds after you upload",
+                     "Free plan, $0", domain, "Putting a page you already have online"))
+    if facts.build_url:
+        rows.append(("AgenTack’s builder", "A description of the site you want", "About 5 to 10 minutes",
+                     "Free plan, $0", domain, "When you don’t have a site yet"))
+    return rows
 
 
 def ways_page(facts: ProductFacts) -> bytes:
     """/publish-ai-website: the ways to put an AI-made page online, by approach, not by
-    brand. No claims about other services that can't be checked here."""
+    brand, in one dated table. No claims about other services that can't be checked here."""
+    checked = PAGE_UPDATED[WAYS_PATH]
+    head = ("Way", "What you need", "Time to a live link", "Cost to start", "Custom domain", "Good for")
+    body_rows = "".join(
+        f'<tr><th scope="row">{escape(row[0])}</th>' + "".join(f"<td>{escape(cell)}</td>" for cell in row[1:]) + "</tr>\n"
+        for row in comparison_rows(facts)
+    )
+    table = (
+        '<div class="table-wrap" role="region" aria-labelledby="compare-title" tabindex="0">\n'
+        '<table class="compare">\n'
+        "<thead><tr>" + "".join(f'<th scope="col">{h}</th>' for h in head) + "</tr></thead>\n"
+        f"<tbody>\n{body_rows}</tbody>\n</table>\n</div>\n"
+        f'<p class="hint">Last checked <time datetime="{checked}">{checked}</time>. Prices and features of other '
+        "services change: check theirs before you choose. AgenTack’s plans are on the "
+        f'<a href="{PRICING_PATH}">pricing page</a>.</p>\n'
+    )
     agentack = (
         f'<p>Connect AgenTack to your AI app once (<a href="{CONNECT_PATH}">how</a>), then ask for a site and '
         "say to publish it with AgenTack. Your agent replies with the live link.</p>\n"
         if facts.mcp_url
         else f'<p>Ask your agent for the files, then upload the folder in the <a href="{LOGIN_PATH}">dashboard</a>.</p>\n'
     )
+    if facts.build_url:
+        agentack += (
+            f'<p>No site yet? <a href="{AI_BUILDER_PATH}">AgenTack’s AI website builder</a> writes one from a '
+            "description and publishes it.</p>\n"
+        )
     not_fit = [
-        "You need your own domain name: not yet, every site gets an address on AgenTack.",
+        "You need your own domain name on the Free or Pro plan: custom domains come with Scale.",
         "You need a server or a database: AgenTack serves static pages only.",
     ]
     if not facts.index_user_sites:
@@ -2942,55 +3165,22 @@ def ways_page(facts: ProductFacts) -> bytes:
     if facts.trial is not None:
         not_fit.append("You need scripts or forms on a free site: free sites are plain HTML and CSS.")
     inner = (
-        _section(
-            "computer",
-            "1. Open the file on your own computer",
-            "<p>Save the page as a file ending in <code>.html</code> and open it in your browser.</p>\n"
-            + _ul(("Needs: nothing.", "Gives: a page only you can see. There is no link to share.")),
-        )
-        + _section(
-            "chat-app",
-            "2. Share it from the chat app",
-            "<p>Some chat apps can share what they made as a link of their own. Check what yours offers.</p>\n"
-            + _ul((
-                "Needs: an app that has this.",
-                "Gives: a link to that app’s own page. How it looks and how long it stays are up to the app.",
-            )),
-        )
-        + _section(
-            "web-host",
-            "3. Upload it to a web host",
-            "<p>Many hosts take a folder of web pages, by upload or from a code repository.</p>\n"
-            + _ul((
-                "Needs: an account there, and sometimes a repository or build settings.",
-                "Gives: a real website, often with your own domain name.",
-            )),
-        )
-        + _section(
-            "agentack",
-            "4. Have your agent publish it with AgenTack",
-            agentack
-            + _ul((
-                "Needs: an AI app that can add a connector or MCP server, or a browser to upload the files.",
-                "Gives: a live link at its own address, without leaving the chat.",
-            )),
-        )
+        _section("compare", "The ways, compared", table)
+        + _section("agentack", "How AgenTack does it", agentack)
         + _section("not-fit", "When AgenTack isn’t the right fit", _ul(not_fit))
-        + _section(
-            "chatgpt",
-            "What about ChatGPT?",
-            "<p>ChatGPT isn’t tested with AgenTack yet. You can still save the HTML it writes and upload the "
-            f'folder in the <a href="{LOGIN_PATH}">dashboard</a>.</p>\n',
-        )
+        + _section("chatgpt", "What about ChatGPT?", f"<p>{escape(chatgpt_words(bool(facts.build_url)))}</p>\n")
         + _section("cost", "What AgenTack costs", _free_words(facts))
         + _section("more", "More ideas", _guide_links(skip=WAYS_PATH))
     )
     return _guide_page(
         facts, WAYS_PATH, WAYS_TITLE, WAYS_DESCRIPTION,
         "Ways to put an AI-made website online",
-        "If an AI wrote a web page for you, you can open it on your computer, share it from the chat app, "
-        "upload it to a web host, or have your agent publish it with AgenTack. Here is what each way needs.",
+        # The answer to "How do I put an HTML file an AI wrote online?"
+        "To put a web page an AI wrote online, it needs a host that gives it an address: a chat app’s own share "
+        "link, a web host you upload it to, or AgenTack, which publishes it and gives you a live link. The table "
+        "compares what each way needs.",
         inner,
+        "Ways to publish an AI website",
     )
 
 
@@ -3109,7 +3299,7 @@ def ai_builder_page(facts: ProductFacts, updated: str) -> bytes:
     /header.js (via _answer_page); the start button is a link to /build."""
     faq_answers = dict(faq_items(facts))
     t = facts.trial
-    steps = '<ol class="guide-steps">\n' + "".join(f"<li>{escape(s)}</li>\n" for s in AI_BUILDER_STEPS) + "</ol>\n"
+    steps = steps_ol((escape(step) for step in AI_BUILDER_STEPS), "step")
     demo = (
         '<figure class="builder-demo">\n'
         f'<a href="{DEMO_VIDEO_PATH}"><img src="{DEMO_POSTER_PATH}" width="1152" height="648" loading="lazy" '
@@ -3164,17 +3354,12 @@ def ai_builder_page(facts: ProductFacts, updated: str) -> bytes:
         "Start building</a></div>\n"
         "</section>\n"
     )
-    crumbs = {
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-            {"@type": "ListItem", "position": 1, "name": "Home", "item": f"{facts.api}/"},
-            {"@type": "ListItem", "position": 2, "name": "AI website builder", "item": f"{facts.api}{AI_BUILDER_PATH}"},
-        ],
-    }
+    howto = howto_ld(
+        f"{facts.api}{AI_BUILDER_PATH}", "Build a website with AI", [escape(step) for step in AI_BUILDER_STEPS], "step"
+    )
     return _answer_page(
         facts, AI_BUILDER_PATH, AI_BUILDER_TITLE, AI_BUILDER_DESCRIPTION, AI_BUILDER_H1, "", inner,
-        ai_builder_faq(facts), updated, extra_ld=(crumbs,), hero=hero,
+        ai_builder_faq(facts), updated, extra_ld=(howto,), hero=hero, crumb="AI website builder",
     )
 
 
@@ -3232,6 +3417,7 @@ def _answer_page(
     lead: str = "",
     extra_ld: tuple[dict, ...] = (),
     hero: str = "",
+    crumb: str = "",
 ) -> bytes:
     """A people's page that answers one question: the guides' layout, plus its questions shown
     and in FAQPage JSON-LD (the same text), and a WebPage with its date. lead: a wide block
@@ -3246,17 +3432,10 @@ def _answer_page(
         + _section("questions", "Questions", faq_html)
         + "</article>\n"
     )
+    webpage = webpage_ld(facts, path, h1, description)
+    webpage["dateModified"] = updated
     json_ld = (
-        {
-            "@context": "https://schema.org",
-            "@type": "WebPage",
-            "name": h1,
-            "description": description,
-            "url": f"{facts.api}{path}",
-            "inLanguage": "en",
-            "dateModified": updated,
-            "publisher": _org(facts.api),
-        },
+        webpage,
         {
             "@context": "https://schema.org",
             "@type": "FAQPage",
@@ -3265,9 +3444,9 @@ def _answer_page(
             ],
         },
         *extra_ld,
+        breadcrumbs_ld(f"{facts.api}/", f"{facts.api}{path}", crumb or h1),
     )
-    seo = Seo(title, description, f"{facts.api}{path}", f"{facts.api}{OG_IMAGE_PATH}", json_ld=json_ld, og_type="article")
-    return _legal_page(facts, h1, seo, body)
+    return _legal_page(facts, h1, _seo(facts, title, description, path, json_ld), body)
 
 
 def _not_allowed_words() -> str:
@@ -3459,7 +3638,7 @@ def pricing_page(facts: ProductFacts, updated: str) -> bytes:
     title, description = PRICING_TITLE, PRICING_DESCRIPTION
     return _answer_page(
         facts, PRICING_PATH, title, description, "Plans and pricing", sub, inner, tuple(faq), updated,
-        lead=lead, extra_ld=(product,),
+        lead=lead, extra_ld=(product,), crumb="Pricing",
     )
 
 
@@ -3565,6 +3744,7 @@ def security_page(facts: ProductFacts, updated: str, security_txt: bool = False)
         inner,
         faq,
         updated,
+        crumb="Security",
     )
 
 

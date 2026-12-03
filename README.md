@@ -878,7 +878,7 @@ card first; it works with the email session or the API key the dashboard keeps f
 - **Photos:** PNG, JPG or WebP, up to 6 MB together, each with a role (logo, photo or a
   short caption), checked in the page before anything is sent. One short line under the
   box says that their metadata is removed and that they become part of the public site.
-- **Coming back:** builds take 3 to 6 minutes, and the page says so. The chat id goes in the
+- **Coming back:** builds take 5 to 10 minutes, and the page says so. The chat id goes in the
   address (`/build?chat=...`), so people can leave and come back to the messages, the
   questions, the draft or the live site; a running build is checked every 10 seconds.
   "Your builds" lists the account's earlier chats.

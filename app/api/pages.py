@@ -21,6 +21,7 @@ from app.ui import (
     FAVICONS,
     OG_IMAGE_BYTES,
     OG_IMAGE_PATH,
+    QR_JS_BYTES,
     UI_CSS_BYTES,
     Analytics,
     analytics_sources,
@@ -42,6 +43,7 @@ from app.ui.pages import (
     MCP_PAGE_PATH,
     PERSONAL_PATH,
     PRICING_PATH,
+    QR_SCRIPT,
     SECURITY_PATH,
     SECURITY_TXT_PATH,
     WAYS_PATH,
@@ -265,6 +267,14 @@ async def build_script(request: Request) -> Response:
     if request.app.state.build_page is None:
         raise HTTPException(404)
     return static_response(request, BUILD_JS_BYTES, JS)
+
+
+@router.api_route(QR_SCRIPT, methods=["GET", "HEAD"], include_in_schema=False)
+async def qr_script(request: Request) -> Response:
+    """/build's QR code encoder, only with a build URL (like /build.js)."""
+    if request.app.state.build_page is None:
+        raise HTTPException(404)
+    return static_response(request, QR_JS_BYTES, JS)
 
 
 @router.api_route(COMPOSE_SCRIPT, methods=["GET", "HEAD"], include_in_schema=False)

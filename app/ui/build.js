@@ -122,6 +122,10 @@
     previewNote: document.getElementById("build-preview-note"),
     frameBox: document.getElementById("build-frame-box"),
     frame: document.getElementById("build-frame"),
+    address: document.getElementById("build-address"),
+    qrToggle: document.getElementById("build-qr"),
+    qrPop: document.getElementById("build-qr-pop"),
+    siteCard: document.getElementById("build-site"),
   };
 
   let apiKey = null; // the dashboard's key for this tab; null with the email session
@@ -137,6 +141,11 @@
   let preview = null; // { kind: "draft" | "live", base, round, since, version }
   let pagePath = "index.html";
   let pages = []; // the .html paths seen in `file` events of this chat
+  let shownLive = null; // { url, version }: the live address in the preview bar
+  let siteVersion = null; // the live site's version, from `published` or the chat's site
+  let live = null; // { url, host, name, version }: the published address the QR code encodes
+  let siteCardOn = false; // whether the chat shows the live site's card
+  let savedBlob = null; // the blob: URL of the last QR code saved (freed on the next)
   let uid = 0;
 
   // Messages
@@ -704,17 +713,49 @@
     showPages();
     els.open.hidden = true;
     els.open.removeAttribute("href");
+    shownLive = null;
     els.previewNote.textContent = draftNote(n);
+    showAddress();
     showPreviewPane();
     loadFrame();
     return true;
   }
 
-  function showLive(url, words) {
+  // The address bar: the live site's host (no scheme) and a "v2" pill, or "Draft" and the
+  // round as a pill. A draft's link holds a preview token: it is never shown or copied.
+  function showAddress() {
+    if (!els.address) {
+      return;
+    }
+    els.address.replaceChildren();
+    els.address.removeAttribute("title");
+    if (preview !== null && preview.kind === "draft") {
+      const words = (preview.round > 0 ? "Draft · round " + preview.round : "Draft") + (preview.failed ? " · not published" : "");
+      els.address.append(el("span", "build-tag is-draft", words));
+      els.address.setAttribute("title", "A draft only you can see");
+      return;
+    }
+    if (shownLive === null) {
+      return;
+    }
+    const url = new URL(shownLive.url);
+    const path = preview !== null && preview.kind === "live" && pagePath !== "index.html" ? "/" + pagePath : "";
+    const text = url.host + (url.pathname === "/" ? "" : url.pathname.replace(/\/$/, "")) + path;
+    els.address.append(el("span", "build-host", text));
+    els.address.setAttribute("title", text);
+    if (typeof shownLive.version === "number") {
+      const pill = el("span", "build-tag", "v" + shownLive.version);
+      pill.setAttribute("title", "Version " + shownLive.version);
+      els.address.append(pill);
+    }
+  }
+
+  function showLive(url, words, version) {
     const safe = safeUrl(url);
     if (!safe) {
       return;
     }
+    shownLive = { url: safe, version: typeof version === "number" ? version : null };
     els.open.href = safe;
     els.open.hidden = false;
     showPreviewPane();
@@ -724,6 +765,7 @@
       els.frame.removeAttribute("src");
       els.frame.hidden = true;
       els.previewNote.textContent = words;
+      showAddress();
       return;
     }
     preview = { kind: "live", base: safe, round: null, since: Date.now(), chat: chatId };
@@ -731,7 +773,237 @@
     els.previewNote.textContent = accountKind === "trial"
       ? words + " Guest sites can't be shown inside another page: open it to see it."
       : words;
+    showAddress();
     loadFrame();
+  }
+
+  // The live site's QR code (qr.js, made in this page: no service sees the address). It
+  // only ever encodes the published address from `published`, `renamed` or the chat's
+  // site, and only a site's own address: never a draft, never anything under /preview/.
+  function qrAddress(value) {
+    const url = safeUrl(value);
+    if (!url || draftBase(url) !== null || url.indexOf("/preview/") !== -1 || !isSiteUrl(url)) {
+      return null;
+    }
+    if (BUILD_URL && url.indexOf(BUILD_URL + "/") === 0) {
+      return null;
+    }
+    return url;
+  }
+
+  // The site's name for the saved file: its subdomain, or with every site on the sites
+  // host (no subdomains), the last part of its path.
+  function siteName(address) {
+    const url = new URL(address);
+    const parts = SITES_FRAME.indexOf("://*.") === -1
+      ? url.pathname.split("/").filter(Boolean)
+      : [url.hostname.split(".")[0]];
+    return (parts.length ? parts[parts.length - 1].toLowerCase().replace(/[^a-z0-9-]/g, "") : "") || "site";
+  }
+
+  // Sets (or, with no usable address, takes away) the live site behind the QR code and
+  // redraws the card and the popover. showCard: whether the chat shows the card now.
+  function setLive(url, version, showCard) {
+    const address = url === null ? null : qrAddress(url);
+    const next = address === null ? null : {
+      url: address,
+      host: new URL(address).host,
+      name: siteName(address),
+      version: typeof version === "number" ? version : null,
+    };
+    const same = next !== null && live !== null && next.url === live.url && next.version === live.version;
+    live = next;
+    const on = live !== null && showCard;
+    if (same && on === siteCardOn) {
+      return;
+    }
+    siteCardOn = on;
+    if (els.qrToggle) {
+      els.qrToggle.hidden = live === null;
+    }
+    if (live === null) {
+      setQrOpen(false);
+    } else if (els.qrPop && !els.qrPop.hidden) {
+      qrCard(els.qrPop, true);
+    }
+    if (els.siteCard) {
+      els.siteCard.hidden = !on;
+      if (on) {
+        qrCard(els.siteCard, false);
+        scrollDown();
+      } else {
+        els.siteCard.replaceChildren();
+      }
+    }
+  }
+
+  function setQrOpen(open) {
+    if (!els.qrPop || !els.qrToggle) {
+      return;
+    }
+    const show = open && live !== null;
+    els.qrPop.hidden = !show;
+    els.qrToggle.setAttribute("aria-expanded", show ? "true" : "false");
+    if (show) {
+      qrCard(els.qrPop, true);
+    } else {
+      els.qrPop.replaceChildren();
+    }
+  }
+
+  function qrCode() {
+    const coder = window.AgentackQR;
+    return live !== null && coder ? coder.encode(live.url) : null;
+  }
+
+  function qrSvg(qr) {
+    return window.AgentackQR.svg(qr, 4);
+  }
+
+  // Saves a file the page made (a blob: URL and a download link, never a request).
+  function saveFile(blob, filename) {
+    if (savedBlob !== null) {
+      URL.revokeObjectURL(savedBlob);
+    }
+    savedBlob = URL.createObjectURL(blob);
+    const link = el("a", "visually-hidden");
+    link.href = savedBlob;
+    link.setAttribute("download", filename);
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  // The QR code as a PNG: 12 pixels a module, a 4-module quiet zone, black on white.
+  function qrPng(qr, done) {
+    const scale = 12;
+    const border = 4;
+    const n = (qr.size + border * 2) * scale;
+    const canvas = document.createElement("canvas");
+    canvas.width = n;
+    canvas.height = n;
+    const ctx = canvas.getContext ? canvas.getContext("2d") : null;
+    if (!ctx || typeof canvas.toBlob !== "function") {
+      done(null);
+      return;
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, n, n);
+    ctx.fillStyle = "#000000";
+    for (let y = 0; y < qr.size; y++) {
+      for (let x = 0; x < qr.size; x++) {
+        if (qr.dark(x, y)) {
+          ctx.fillRect((x + border) * scale, (y + border) * scale, scale, scale);
+        }
+      }
+    }
+    canvas.toBlob(done, "image/png");
+  }
+
+  // For browsers that refuse the Clipboard API: the address in a hidden field, selected and
+  // copied the old way. True if the browser says it copied.
+  function copyBySelection(text) {
+    if (typeof document.execCommand !== "function") {
+      return false;
+    }
+    const field = el("textarea", "visually-hidden");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.setAttribute("aria-hidden", "true");
+    document.body.append(field);
+    let ok = false;
+    try {
+      field.select();
+      ok = document.execCommand("copy") === true;
+    } catch (err) {
+      ok = false;
+    }
+    field.remove();
+    return ok;
+  }
+
+  // The card, in the chat or in the preview bar's popover: the QR code, the address, what
+  // it is for, Download (PNG, or SVG) and Copy link. Guests are told their site is brief.
+  function qrCard(box, popover) {
+    box.replaceChildren();
+    const qr = qrCode();
+    if (qr === null) {
+      return;
+    }
+    const site = live;
+    const head = el("div", "build-qr-head");
+    head.append(el(popover ? "p" : "h3", "build-qr-title", popover ? "Open it on a phone" : "Your site is live"));
+    if (popover) {
+      const close = el("button", "build-qr-close", "×");
+      close.setAttribute("type", "button");
+      close.setAttribute("aria-label", "Close");
+      close.addEventListener("click", function () {
+        setQrOpen(false);
+        els.qrToggle.focus();
+      });
+      head.append(close);
+    }
+    const figure = el("div", "build-qr-code");
+    const img = el("img", "build-qr-img");
+    img.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(qrSvg(qr)));
+    img.setAttribute("alt", "QR code that opens " + site.host);
+    img.setAttribute("width", "168");
+    img.setAttribute("height", "168");
+    figure.append(img);
+    const info = el("div", "build-qr-info");
+    const address = el("p", "build-qr-address");
+    address.append(siteLink(site.url, site.host));
+    info.append(address);
+    info.append(el("p", "build-qr-hint", "Scan it to open your site on a phone. Print it on your menu, flyer or shop window, or share it."));
+    if (accountKind === "trial") {
+      info.append(el("p", "build-qr-guest", "Guest sites stay online for 1 hour. Sign in with your email to keep it."));
+    }
+    const status = el("p", "build-qr-status");
+    status.setAttribute("role", "status");
+    const actions = el("div", "build-qr-actions");
+    const png = el("button", "build-qr-download", "Download");
+    png.setAttribute("type", "button");
+    png.setAttribute("title", "Save the QR code as a PNG image");
+    png.addEventListener("click", function () {
+      qrPng(qr, function (blob) {
+        if (blob) {
+          saveFile(blob, site.name + "-qr.png");
+          status.textContent = "Saved " + site.name + "-qr.png.";
+        } else {
+          status.textContent = "This browser can't make a PNG here. Try SVG.";
+        }
+      });
+    });
+    const svg = el("button", "build-qr-svg", "SVG");
+    svg.setAttribute("type", "button");
+    svg.setAttribute("title", "Save the QR code as an SVG file, for print");
+    svg.addEventListener("click", function () {
+      saveFile(new Blob([qrSvg(qr)], { type: "image/svg+xml" }), site.name + "-qr.svg");
+      status.textContent = "Saved " + site.name + "-qr.svg.";
+    });
+    const copy = el("button", "build-qr-copy", "Copy link");
+    copy.setAttribute("type", "button");
+    copy.addEventListener("click", async function () {
+      const clipboard = window.navigator && window.navigator.clipboard;
+      let done = false;
+      try {
+        await clipboard.writeText(site.url);
+        done = true;
+      } catch (err) {
+        done = copyBySelection(site.url);
+      }
+      if (done) {
+        copy.textContent = "Copied";
+        status.textContent = "Link copied.";
+      } else {
+        status.textContent = "Couldn't copy here. Press and hold the address to copy it.";
+      }
+    });
+    actions.append(png, svg, copy);
+    info.append(actions, status);
+    const body = el("div", "build-qr-body");
+    body.append(figure, info);
+    box.append(head, body);
   }
 
   function clearPreview() {
@@ -745,6 +1017,9 @@
     els.open.hidden = true;
     els.open.removeAttribute("href");
     els.previewNote.textContent = "";
+    shownLive = null;
+    showAddress();
+    setLive(null, null, false);
     els.preview.hidden = true;
     els.chat.className = "build-studio";
     if (els.views) {
@@ -775,7 +1050,7 @@
         if (!(draft && showDraft(draft.url, draft.round))) {
           const site = body.site && typeof body.site === "object" ? body.site : null;
           if (site && safeUrl(site.url)) {
-            showLive(site.url, "Your live site.");
+            showLive(site.url, "Your live site.", siteVersion);
           } else {
             clearPreview();
           }
@@ -1149,9 +1424,13 @@
               ? "Updated (version " + data.version + "): "
               : "Your site is live: ";
           addSiteLink(url, words);
+          if (name === "published" && typeof data.version === "number") {
+            siteVersion = data.version;
+          }
           showLive(url, name === "renamed"
             ? "Your live site, at its new address."
-            : "Your live site" + (typeof data.version === "number" ? ", version " + data.version : "") + ".");
+            : "Your live site" + (typeof data.version === "number" ? ", version " + data.version : "") + ".", siteVersion);
+          setLive(url, siteVersion, true);
         } else {
           addToLog("builder", name === "renamed" ? "The site was renamed." : "The site was published.");
         }
@@ -1170,6 +1449,8 @@
         say("");
         if (preview !== null && preview.kind === "draft") {
           els.previewNote.textContent = "This draft wasn't published.";
+          preview.failed = true;
+          showAddress();
         }
         fail(explain(data.code));
         return "done";
@@ -1244,7 +1525,7 @@
   // or until it was cut off), "not_waiting", or null (an error before the stream, shown).
   // onStart runs once the service has accepted the build, before its events are read.
   async function stream(body, onStart) {
-    say("Starting… A build takes about 3 to 6 minutes; you can leave and come back.");
+    say("Starting… A build takes about 5 to 10 minutes; you can leave and come back.");
     const response = await callBuild("POST", BUILD_URL + "/v1/build", body);
     if (response === null) {
       say("");
@@ -1484,6 +1765,11 @@
         body.images = images;
       }
       const line = addToLog("you", text + (images.length ? " (with " + plural(images.length, "photo") + ")" : ""));
+      // The live site's card steps aside while a new build runs; `published` brings it back.
+      const cardWas = siteCardOn;
+      if (live !== null) {
+        setLive(live.url, live.version, false);
+      }
       els.message.value = "";
       const waiting = questionCard;
       // The photos leave the box as soon as the build is accepted: they were sent.
@@ -1495,6 +1781,9 @@
       } else {
         // Nothing was sent: the message goes back in the box, unless they typed again.
         line.remove();
+        if (cardWas && live !== null) {
+          setLive(live.url, live.version, true);
+        }
         if (!els.message.value) {
           els.message.value = text;
         }
@@ -1535,16 +1824,22 @@
     const site = chat.site && typeof chat.site === "object" ? chat.site : null;
     const url = site ? safeUrl(site.url) : null;
     const draft = chat.draft && typeof chat.draft === "object" ? chat.draft : null;
+    if (url && typeof site.version === "number") {
+      siteVersion = site.version;
+    }
     if (!(draft && showDraft(draft.url, draft.round))) {
       if (url) {
         if (preview === null || preview.kind !== "live" || preview.base !== url) {
-          showLive(url, "Your live site" + (typeof site.version === "number" ? ", version " + site.version : "") + ".");
+          showLive(url, "Your live site" + (typeof site.version === "number" ? ", version " + site.version : "") + ".", siteVersion);
         }
       } else {
         clearPreview();
       }
     }
     const build = chat.build && typeof chat.build === "object" ? chat.build : {};
+    // The chat's site is the address `published` or `renamed` gave; its card waits while a
+    // build runs.
+    setLive(url, siteVersion, build.running !== true);
     if (build.running === true) {
       const stage = typeof build.stage === "string" && STAGE_WORDS[build.stage] ? build.stage : "starting";
       say(STAGE_WORDS[stage] + "…");
@@ -1677,6 +1972,7 @@
     forgetChat();
     questionCard = null;
     els.log.replaceChildren();
+    siteVersion = null;
     clearPreview();
     clearMessages();
     els.message.focus();
@@ -1860,10 +2156,31 @@
   els.page.addEventListener("change", function () {
     if (PAGE_PATH.test(els.page.value)) {
       pagePath = els.page.value;
+      showAddress();
       loadFrame();
     }
   });
   els.reload.addEventListener("click", reloadPreview);
+  if (els.qrToggle && els.qrPop) {
+    els.qrToggle.addEventListener("click", function () {
+      setQrOpen(els.qrPop.hidden);
+    });
+    els.qrPop.addEventListener("keydown", function (event) {
+      if (event && event.key === "Escape") {
+        setQrOpen(false);
+        els.qrToggle.focus();
+      }
+    });
+    if (typeof document.addEventListener === "function") {
+      // A click anywhere else closes the popover.
+      document.addEventListener("click", function (event) {
+        const target = event && event.target;
+        if (!els.qrPop.hidden && target && !els.qrPop.contains(target) && !els.qrToggle.contains(target)) {
+          setQrOpen(false);
+        }
+      });
+    }
+  }
   if (els.views) {
     els.viewChat.addEventListener("click", function () {
       setView("chat");

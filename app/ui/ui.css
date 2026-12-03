@@ -2811,8 +2811,10 @@ td {
   box-shadow: none;
 }
 
+/* The example in an empty box: a light neutral grey, so it never reads as typed text
+   (3.7:1 on white; the typed text is 13.4:1). */
 .composer textarea::placeholder {
-  color: #5d6b7e;
+  color: #7f8691;
   opacity: 1;
 }
 
@@ -4314,11 +4316,232 @@ td {
 }
 
 .build-frame-box {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
   margin: 0 auto;
   background: #ffffff;
+}
+
+/* The address bar's contents: the host, a version pill, or the Draft pill. */
+.build-address {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.build-host {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ag-navy);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.build-tag {
+  flex: none;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: #e6eff0;
+  color: var(--ag-teal-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.build-tag.is-draft {
+  background: #fdf1e3;
+  color: #8a4a08;
+}
+
+/* What the preview shows, in words: read out always, seen only when there is no frame
+   (a guest's live site can't be framed). */
+.build-preview-note {
+  margin: 0;
+  padding: 2.5rem 1.5rem;
+  color: var(--ag-muted);
+  text-align: center;
+}
+
+.build-preview-note:empty,
+.build-frame-box iframe:not([hidden]) ~ .build-preview-note {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The live site's QR code: a card in the chat, and a popover under the preview bar. */
+.build-preview {
+  position: relative;
+}
+
+.build-site-card {
+  align-self: flex-start;
+  max-width: 34rem;
+  margin: 0.25rem 0 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid #d9e4e6;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(27, 47, 78, 0.05), 0 18px 40px -28px rgba(27, 47, 78, 0.35);
+}
+
+.build-site-card[hidden],
+.build-qr-pop[hidden] {
+  display: none;
+}
+
+.build-qr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.build-qr-title {
+  margin: 0;
+  color: var(--ag-navy);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.build-qr-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.build-qr-code {
+  flex: none;
+  padding: 0;
+  border: 1px solid #e1eaec;
+  border-radius: 12px;
+  background: #ffffff;
+  line-height: 0;
+}
+
+.build-qr-img {
+  display: block;
+  width: 9.5rem;
+  height: 9.5rem;
+  border-radius: 11px;
+}
+
+.build-qr-info {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.build-qr-info p {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.build-qr-address {
+  overflow-wrap: anywhere;
+}
+
+.build-qr-address a {
+  color: var(--ag-teal-ink);
+  font-weight: 700;
+}
+
+.build-qr-hint {
+  color: var(--ag-muted);
+}
+
+.build-qr-guest {
+  padding: 0.4rem 0.6rem;
+  border-radius: 10px;
+  background: #fdf1e3;
+  color: #7a4106;
+}
+
+.build-qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0.25rem;
+}
+
+.ag-build .build-qr-actions button {
+  min-height: 0;
+  margin: 0;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid #d9e4e6;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: none;
+  color: var(--ag-navy);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ag-build .build-qr-actions .build-qr-download {
+  border-color: var(--ag-navy);
+  background: var(--ag-navy);
+  color: #ffffff;
+}
+
+.ag-build .build-qr-actions button:hover {
+  border-color: var(--ag-navy);
+}
+
+.ag-build .build-qr-actions .build-qr-download:hover {
+  background: #0f1e35;
+  color: #ffffff;
+}
+
+.build-qr-info .build-qr-status {
+  min-height: 1.2em;
+  margin: 0;
+  color: var(--ag-muted);
+  font-size: 0.8125rem;
+}
+
+.build-qr-pop {
+  position: absolute;
+  top: 3.1rem;
+  right: 0.5rem;
+  z-index: 5;
+  width: min(24rem, calc(100% - 1rem));
+  padding: 0.9rem 1rem;
+  border: 1px solid #d9e4e6;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 12px 40px -12px rgba(27, 47, 78, 0.45);
+}
+
+.ag-build .build-qr-close {
+  min-height: 0;
+  width: 1.8rem;
+  height: 1.8rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ag-muted);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.ag-build .build-qr-close:hover {
+  background: #eef3f4;
+  color: var(--ag-navy);
+}
+
+.ag-build .build-icon-btn[aria-expanded="true"] {
+  border-color: var(--ag-navy);
+  color: var(--ag-navy);
 }
 
 .build-frame-box.is-phone {
@@ -4410,5 +4633,25 @@ td {
   .build-dots,
   .build-widths {
     display: none;
+  }
+
+  /* The address gets a row of its own, the buttons the row under it. */
+  .build-preview-bar {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+    padding: 0.45rem 0.5rem;
+  }
+
+  .build-address {
+    flex: 1 1 100%;
+    margin: 0;
+  }
+
+  .ag-build .build-page {
+    margin-right: auto;
+  }
+
+  .build-qr-pop {
+    top: 5.6rem;
   }
 }

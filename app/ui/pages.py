@@ -281,7 +281,7 @@ def trial_rules_html(info: TrialInfo, keep_href: str, heading: str = "h3") -> st
     contact = ""
     if info.contact_email:
         mail = escape(info.contact_email)
-        contact = f'<p>Need JavaScript or forms? <a href="mailto:{mail}">Ask for a full key</a>.</p>\n'
+        contact = f'<p>Need JavaScript or forms? <a href="mailto:{mail}">Ask about a Pro account</a>.</p>\n'
     return (
         f'<div id="{trial_rules.RULES_ANCHOR}" class="trial-rules">\n'
         f"<{heading}>The free trial includes:</{heading}>\n"
@@ -774,6 +774,8 @@ DASHBOARD_PATH = "/dashboard"
 KEEP_HELP_PATH = f"{DASHBOARD_PATH}#keep-help"
 # Build with AI (README "Build with AI"): only with AGENTACK_BUILD_URL.
 BUILD_PATH = "/build"
+# Build with AI explained for search (the app itself, /build, is noindex): only with a build URL.
+AI_BUILDER_PATH = "/ai-website-builder"
 BUILD_SCRIPT = "/build.js"
 # The QR code encoder for the live site's card on /build (no CDN, no QR service).
 QR_SCRIPT = "/qr.js"
@@ -1268,7 +1270,7 @@ def build_page(
     )
     return render_page(
         "Build with AI", body, "link", noindex=True, scripts=(QR_SCRIPT, BUILD_SCRIPT), header_html=header_html,
-        favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app ag-build", footer=site_footer(legal),
+        favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app ag-build", footer=site_footer(legal, build=True),
     ).encode("utf-8")
 
 
@@ -1645,9 +1647,19 @@ def docs_json_ld(api: str) -> dict:
     }
 
 
+# A link under one FAQ answer (the answer's text stays the JSON-LD's, word for word).
+_FAQ_MORE = {"Can AgenTack make the website for me?": (AI_BUILDER_PATH, "How the AI website builder works")}
+
+
 def _faq_html(facts: ProductFacts) -> str:
+    def more(q: str) -> str:
+        if q not in _FAQ_MORE:
+            return ""
+        href, text = _FAQ_MORE[q]
+        return f'<p><a href="{href}">{escape(text)}</a></p>\n'
+
     items = "\n".join(
-        f'<div class="faq-item">\n<h3>{escape(q)}</h3>\n<p>{escape(a)}</p>\n</div>' for q, a in faq_items(facts)
+        f'<div class="faq-item">\n<h3>{escape(q)}</h3>\n<p>{escape(a)}</p>\n{more(q)}</div>' for q, a in faq_items(facts)
     )
     return (
         '<section id="faq" class="section faq" aria-labelledby="faq-title">\n'
@@ -1923,7 +1935,8 @@ def _build_hero(facts: ProductFacts) -> str:
             ),
         )
         + '<p class="composer-note">A build takes about 5 to 10 minutes. Never type personal or secret information '
-        f'(<a href="{escape(facts.legal.privacy_href)}#builder">Privacy Policy</a>).</p>\n'
+        f'(<a href="{escape(facts.legal.privacy_href)}#builder">Privacy Policy</a>). '
+        f'<a href="{AI_BUILDER_PATH}">How the AI website builder works</a>.</p>\n'
         f'<noscript><p class="composer-note"><a href="{BUILD_PATH}">Open Build with AI</a></p></noscript>\n'
         "</section>\n"
     )
@@ -2034,9 +2047,9 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         )
         + "</section>\n"
         '<section class="section" aria-labelledby="hosting-title">\n'
-        '<h2 id="hosting-title">Static site hosting API, not a website builder</h2>\n'
-        f"<p>AgenTack serves static files only ({exts}). Every site runs in a sandbox, keys are stored as "
-        f"hashes, and a full key holds up to {facts.max_sites_per_key} sites of up to {facts.max_files} files.</p>\n"
+        '<h2 id="hosting-title">A static site hosting API for agents</h2>\n'
+        f"<p>The API serves static files only ({exts}). Every site runs in a sandbox, API keys are stored as "
+        f"hashes, and Pro accounts hold up to {facts.max_sites_per_key} sites of up to {facts.max_files} files each.</p>\n"
         "</section>\n"
         "</div>\n"
         + _faq_html(facts)
@@ -2049,7 +2062,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         json_ld=home_json_ld(facts),
     )
     return render_page(
-        "Home", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex), seo=seo,
+        "Home", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex, build=bool(facts.build_url)), seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home",
         scripts=(COMPOSE_SCRIPT,) if facts.build_url else (),
     ).encode("utf-8")
@@ -2119,7 +2132,7 @@ def connect_page(
         f"{facts.api}{OG_IMAGE_PATH}",
     )
     return render_page(
-        "Connect", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex), seo=seo,
+        "Connect", body, "link", analytics=analytics, footer=site_footer(facts.legal, apex=facts.apex, build=bool(facts.build_url)), seo=seo,
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
     ).encode("utf-8")
 
@@ -2143,17 +2156,21 @@ TERMS_DESCRIPTION = (
 )
 
 
-def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None, apex: str = "") -> str:
+def site_footer(
+    legal: Legal = NO_LEGAL, base: str = "", year: int | None = None, apex: str = "", build: bool = False
+) -> str:
     """The one footer on AgenTack's own pages (never on users' sites): labeled groups of links,
     side by side on wide screens and stacked on phones. "Guides" (the people's how-to pages,
     linked from every page so visitors and search engines find them); "Publish from your AI
     tool" (the guides at the bare sites domain, only with an apex, so each domain's pages link
     to the other's); "AgenTack" (Pricing, Security, About, Terms, Privacy, Contact with
     an email, For developers); then the copyright line. base makes the links absolute (the sites home page
-    links to the API host). Privacy always goes to AgenTack's own /privacy."""
+    links to the API host). Privacy always goes to AgenTack's own /privacy. build (a build URL is
+    set) adds the AI website builder page to the guides."""
     b = escape(base.rstrip("/"))
     a = escape(apex.rstrip("/"))
-    groups = [("guides", "Guides", [f'<a href="{b}{path}">{escape(label)}</a>' for path, label in FOOTER_GUIDES])]
+    guides = ((AI_BUILDER_PATH, "AI website builder"), *FOOTER_GUIDES) if build else FOOTER_GUIDES
+    groups = [("guides", "Guides", [f'<a href="{b}{path}">{escape(label)}</a>' for path, label in guides])]
     if apex:
         groups.append(
             ("tools", "Publish from your AI tool", [f'<a href="{a}{path}">{escape(label)}</a>' for path, label in APEX_GUIDES])
@@ -2213,7 +2230,7 @@ class DataFacts:
 def _legal_page(facts: ProductFacts, title: str, seo: Seo, body: str) -> bytes:
     """A people's page with no script at all: the light header, the text, the footer."""
     return render_page(
-        title, body, "link", seo=seo, footer=site_footer(facts.legal, apex=facts.apex),
+        title, body, "link", seo=seo, footer=site_footer(facts.legal, apex=facts.apex, build=bool(facts.build_url)),
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
     ).encode("utf-8")
 
@@ -2233,7 +2250,7 @@ def app_not_found_page(facts: ProductFacts) -> bytes:
         "</div>"
     )
     return render_page(
-        "Page not found", body, "link", noindex=True, footer=site_footer(facts.legal, apex=facts.apex),
+        "Page not found", body, "link", noindex=True, footer=site_footer(facts.legal, apex=facts.apex, build=bool(facts.build_url)),
         header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
     ).encode("utf-8")
 
@@ -3024,7 +3041,141 @@ def mcp_page(facts: ProductFacts) -> bytes:
         + agree_line(facts.legal)
     )
     seo = _seo(facts, MCP_PAGE_TITLE, MCP_PAGE_DESCRIPTION, MCP_PAGE_PATH)
-    return render_page("MCP server", body, "link", seo=seo, footer=site_footer(facts.legal, apex=facts.apex)).encode("utf-8")
+    return render_page("MCP server", body, "link", seo=seo, footer=site_footer(facts.legal, apex=facts.apex, build=bool(facts.build_url))).encode("utf-8")
+
+
+# --- /ai-website-builder: Build with AI, explained for search -------------------------------
+
+# Search cluster A5 "AI website builder" ("AI website builder", "make a website with AI",
+# "describe a website and get it built"): the tool itself, how it works and what it costs.
+# Not the home page's cluster (A1, both ways to get a site online with a link) and not the
+# result pages' (A2 /personal-website, A3 /cv-portfolio: what to ask for). Only with a build
+# URL: without one there is no builder to describe, so the page is a 404 and never linked.
+AI_BUILDER_TITLE = "AI Website Builder: Describe Your Site, Get a Live Link"
+AI_BUILDER_DESCRIPTION = (
+    "Describe the website you want in a chat. AgenTack's AI builder asks a few questions, writes it, "
+    "checks it and publishes it with a live link. Free to start."
+)
+AI_BUILDER_H1 = "AI website builder"
+# The answer an assistant can quote to "Can AI build me a website?" (the hero, word for word).
+AI_BUILDER_ANSWER = (
+    "Yes. Describe the website you want in AgenTack's chat: its AI builder asks a few questions, then "
+    "writes, checks and publishes the site and gives you a live link, in about 5 to 10 minutes."
+)
+AI_BUILDER_STEPS = (
+    "Describe the site in a sentence or two. You can add up to three photos or a logo.",
+    "The builder asks a few questions about what you want.",
+    "It plans the site, writes it, checks it and reviews it. You see a preview as it takes shape.",
+    "You get the live address and a QR code to share it.",
+)
+
+
+def ai_builder_faq(facts: ProductFacts) -> tuple[tuple[str, str], ...]:
+    """The page's questions: shown on it and in its FAQPage JSON-LD, the same text."""
+    t = facts.trial
+    lim = t.limits if t is not None else trial_rules.TrialLimits()
+    own = (
+        "Yes. Ask Claude or another AI agent for a site and to publish it with AgenTack; you get a live link "
+        "the same way. The Connect page has the steps for Claude."
+        if facts.mcp_url
+        else "Yes. Ask your own AI agent for a site and to publish it with AgenTack; you get a live link the same way."
+    )
+    return (
+        (
+            "Is the AI website builder free?",
+            f"You can start free: the Free plan is $0 and holds up to {_plural(lim.max_sites, 'site')} of static "
+            f"HTML and CSS. {plans_words()}",
+        ),
+        (
+            "How long does it take?",
+            "A build takes about 5 to 10 minutes. You can leave the page and come back to it.",
+        ),
+        (
+            "Do I need to know HTML?",
+            "No. You describe the site in your own words, and the builder writes the HTML and CSS for you.",
+        ),
+        (
+            "Can I change the site after it's built?",
+            "Yes. Ask for changes in the same chat, like a new color or another section, and the builder makes them.",
+        ),
+        ("Can I use my own AI agent instead?", own),
+    )
+
+
+def ai_builder_page(facts: ProductFacts, updated: str) -> bytes:
+    """/ai-website-builder (only with a build URL): what Build with AI does, for people who
+    search for an AI website builder. Each fact is the code's or the settings': the steps and
+    times are /build's, the plans are PLANS, the limits are the FAQ's own answers. No script but
+    /header.js (via _answer_page); the start button is a link to /build."""
+    faq_answers = dict(faq_items(facts))
+    t = facts.trial
+    steps = '<ol class="guide-steps">\n' + "".join(f"<li>{escape(s)}</li>\n" for s in AI_BUILDER_STEPS) + "</ol>\n"
+    demo = (
+        '<figure class="builder-demo">\n'
+        f'<a href="{DEMO_VIDEO_PATH}"><img src="{DEMO_POSTER_PATH}" width="1152" height="648" loading="lazy" '
+        'decoding="async" alt="The Build with AI chat beside a finished bakery website, with a QR code and the '
+        'site’s live address"></a>\n'
+        f"<figcaption>Someone asks for a website for their bakery. The builder asks three questions, plans, "
+        f'writes and checks the site, and publishes it with its own address and a QR code. '
+        f'<a href="{DEMO_VIDEO_PATH}">Watch the {DEMO_SECONDS}-second video</a>.</figcaption>\n'
+        "</figure>\n"
+    )
+    asks = (
+        _prompt("A personal website with a short intro, what I do, and an email link to reach me.")
+        + _prompt("A portfolio for my design work, with three projects and a way to contact me.")
+        + _prompt("A website for my bakery: opening hours, the menu, and where to find us.")
+        + _prompt("A page for my birthday party with the date, the place and an email link to reply.")
+        + f'<p>More ideas: <a href="{PERSONAL_PATH}">a personal website</a> and '
+        f'<a href="{CV_PATH}">a portfolio from your CV</a>.</p>\n'
+    )
+    plans = (
+        f"<p>Start on the Free plan at $0. {escape(plans_words())} "
+        f'See <a href="{PRICING_PATH}">the plans</a>.</p>\n'
+        "<p>To build, sign in first; a free account is enough to start.</p>\n"
+    )
+    if t is not None:
+        plans += f"<p>Just trying AgenTack? {escape(_guest_fact(t))}</p>\n"
+    # The FAQ's own answers, word for word, so the two never disagree.
+    limits = _ul(
+        (
+            "<strong>Files:</strong> " + escape(faq_answers["What files can I publish?"]),
+            "<strong>Custom domains:</strong> " + escape(faq_answers["Can I use a custom domain?"]),
+            "<strong>Search engines:</strong> " + escape(faq_answers["Do published sites show up in search engines?"]),
+        )
+    )
+    inner = (
+        _section("how", "How it works", steps + "<p>It takes about 5 to 10 minutes.</p>\n")
+        + _section("demo", "See it build a bakery website", demo)
+        + _section("ask", "What you can ask for", asks)
+        + _section(
+            "changes",
+            "Changing the site later",
+            "<p>Ask for changes in the same chat, like a new color or another section. The builder updates "
+            "the site and you see it in the preview.</p>\n",
+        )
+        + _section("plans", "What it costs", plans)
+        + _section("limits", "What it can’t do yet", limits)
+    )
+    hero = (
+        '<section class="ag-app-hero">\n'
+        f"<h1>{AI_BUILDER_H1}</h1>\n"
+        f'<p class="ag-sub">{escape(AI_BUILDER_ANSWER)}</p>\n'
+        f'<div class="hero-cta builder-cta"><a class="ag-pill ag-pill-navy hero-btn" href="{BUILD_PATH}">'
+        "Start building</a></div>\n"
+        "</section>\n"
+    )
+    crumbs = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Home", "item": f"{facts.api}/"},
+            {"@type": "ListItem", "position": 2, "name": "AI website builder", "item": f"{facts.api}{AI_BUILDER_PATH}"},
+        ],
+    }
+    return _answer_page(
+        facts, AI_BUILDER_PATH, AI_BUILDER_TITLE, AI_BUILDER_DESCRIPTION, AI_BUILDER_H1, "", inner,
+        ai_builder_faq(facts), updated, extra_ld=(crumbs,), hero=hero,
+    )
 
 
 # --- Pricing and Security: what it costs, and how sites are kept apart -------------------
@@ -3080,13 +3231,15 @@ def _answer_page(
     updated: str,
     lead: str = "",
     extra_ld: tuple[dict, ...] = (),
+    hero: str = "",
 ) -> bytes:
     """A people's page that answers one question: the guides' layout, plus its questions shown
     and in FAQPage JSON-LD (the same text), and a WebPage with its date. lead: a wide block
-    between the hero and the text (the pricing cards)."""
+    between the hero and the text (the pricing cards). hero: replaces the plain hero (one with a
+    button)."""
     faq_html = "".join(f"<h3>{escape(q)}</h3>\n<p>{escape(a)}</p>\n" for q, a in faq)
     body = (
-        _hero_block(h1, sub)
+        (hero or _hero_block(h1, sub))
         + lead
         + '<article class="legal guide">\n'
         + inner
@@ -3212,6 +3365,11 @@ def pricing_page(facts: ProductFacts, updated: str) -> bytes:
         notes += (
             f'<p class="pr-note"><strong>Just trying it?</strong> Publish as a guest with no sign-up: guest sites '
             f"stay online for {escape(lasting)}.{keep}</p>\n"
+        )
+    if facts.build_url:
+        notes += (
+            f'<p class="pr-note"><strong>No website yet?</strong> <a href="{AI_BUILDER_PATH}">Our AI website '
+            "builder</a> makes one from a description and publishes it.</p>\n"
         )
     custom = f"Contact us at {_mailto(contact)}." if contact else "Contact us."
     notes += f'<p class="pr-note"><strong>Need more than Scale?</strong> {custom}</p>\n'

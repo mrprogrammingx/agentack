@@ -36,7 +36,7 @@ SITES = "http://sites.example.test"
 
 API_PAGES = (
     "/", "/build", "/login", "/dashboard", "/connect", "/pricing", "/security", "/about", "/terms",
-    "/privacy", "/personal-website", "/cv-portfolio", "/publish-ai-website", "/agents/docs",
+    "/privacy", "/personal-website", "/cv-portfolio", "/publish-ai-website", "/ai-website-builder", "/agents/docs",
     "/agents/login", "/agents/dashboard", "/agents/mcp", "/no-such-page",
 )
 APEX_PAGES = ("/", "/from-chatgpt", "/from-claude", "/from-gemini", "/from-grok", "/from-cursor", "/site-names")
@@ -229,6 +229,15 @@ def test_no_page_scrolls_sideways_on_a_360px_phone(phone):
     assert wide == {}, f"wider than {WIDTH} px: {wide}"
 
 
+def test_the_ai_website_builder_page_fits_a_320px_phone(phone):
+    """The narrowest phone: nothing on /ai-website-builder scrolls sideways (360 and 1024 px
+    are covered with every page above and below)."""
+    phone.send("Emulation.setDeviceMetricsOverride", {"width": 320, "height": 640, "deviceScaleFactor": 1, "mobile": True})
+    scroll, client = _measure(phone, API + "/ai-website-builder",
+                              "[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+    assert client == 320 and scroll <= client, (scroll, client)
+
+
 def _measure(browser: Browser, url: str, expression: str):
     browser.send("Page.navigate", {"url": url})
     browser.wait_for("Page.loadEventFired")
@@ -268,7 +277,7 @@ def test_running_text_keeps_a_readable_measure_on_wide_screens(phone):
     wider than --measure (38rem: about 80 characters)."""
     _desktop(phone, 1440, 900)
     too_wide = {}
-    for path in ("/", "/about", "/terms", "/privacy", "/security", "/pricing", "/personal-website"):
+    for path in ("/", "/about", "/terms", "/privacy", "/security", "/pricing", "/personal-website", "/ai-website-builder"):
         widest = _measure(phone, API + path, (
             "Math.max(0, ...[...document.querySelectorAll('.legal > p, .legal > ul > li, .section > p, .ag-demo-text')]"
             ".map(e => e.getBoundingClientRect().width))"

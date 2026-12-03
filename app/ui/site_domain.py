@@ -23,6 +23,7 @@ from app.trial_rules import EMAIL_LINK_MINUTES, NOT_ALLOWED, size_words
 from app.names import NAME_MAX, NAME_MIN, RELEASE_DAYS, RENAMES_PER_DAY
 from app.ui import NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
 from app.ui.pages import (
+    AI_BUILDER_PATH,
     AGENTACK_FAVICON_LINKS,
     APEX_GUIDES,
     APEX_HOME,
@@ -52,8 +53,16 @@ from app.ui.pages import (
 )
 
 # When these pages last changed in substance: the sitemap's lastmod and the JSON-LD's
-# dateModified. Bump it by hand when the copy changes.
-UPDATED = "2026-12-02"
+# dateModified. Bump it by hand when the copy changes. HOME_UPDATED is the home page's
+# ("/"), UPDATED every other page's (the guides by AI tool and the site names page).
+UPDATED = "2026-12-04"
+HOME_UPDATED = "2026-12-04"
+
+
+def updated(path: str) -> str:
+    """The date a page here last changed in substance."""
+    return HOME_UPDATED if path == APEX_HOME else UPDATED
+
 SITE_NAME = "AgenTack Sites"
 # The body class of every page here: the light AgenTack look (.ag-home, .ag-app) plus this
 # domain's own landing-page layout (.ag-sites in ui.css), so the product's pages don't change.
@@ -258,7 +267,8 @@ def _home_hero(c: SiteDomainContext) -> str:
     )
     # What AgenTack is beyond hosting: it can make the site too (only with a build URL), and the plans.
     make = (
-        f"No website yet? AgenTack can make it for you: describe it in {_a(c.api + BUILD_PATH, 'Build with AI')}. "
+        f"No website yet? AgenTack can make it for you: describe it in {_a(c.api + BUILD_PATH, 'Build with AI')} "
+        f"({_a(c.api + AI_BUILDER_PATH, 'how the AI website builder works')}). "
         if c.build_url
         else ""
     )
@@ -858,7 +868,7 @@ def _json_ld(c: SiteDomainContext, page: _Page) -> tuple[dict, ...]:
         "description": page.description,
         "url": f"{c.apex}{page.path}",
         "inLanguage": "en",
-        "dateModified": UPDATED,
+        "dateModified": updated(page.path),
         "isPartOf": {"@type": "WebSite", "name": SITE_NAME, "url": f"{c.apex}/"},
         "publisher": {"@type": "Organization", "name": "AgenTack", "url": f"{c.api}/"},
     }
@@ -918,7 +928,7 @@ def _render(c: SiteDomainContext, page: _Page) -> bytes:
         body,
         "inline",
         analytics=c.analytics,
-        footer=site_footer(c.legal, base=c.api, apex=c.apex),
+        footer=site_footer(c.legal, base=c.api, apex=c.apex, build=bool(c.build_url)),
         seo=seo,
         header_html=_header(c),
         favicon_links=AGENTACK_FAVICON_LINKS,
@@ -949,7 +959,7 @@ def build(c: SiteDomainContext) -> SiteDomainPages:
     expected = {APEX_HOME, *(p for p, _ in APEX_GUIDES), *((APEX_KEEP_PATH,) if keep_page(c) else ())}
     if len(set(paths)) != len(paths) or set(paths) != expected:
         raise ValueError("the pages and APEX_GUIDES disagree")
-    urls = "".join(f"<url><loc>{escape(c.apex + path)}</loc><lastmod>{UPDATED}</lastmod></url>\n" for path in paths)
+    urls = "".join(f"<url><loc>{escape(c.apex + path)}</loc><lastmod>{updated(path)}</lastmod></url>\n" for path in paths)
     sitemap = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'

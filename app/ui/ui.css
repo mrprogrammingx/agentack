@@ -5712,3 +5712,27 @@ h3[tabindex="-1"]:focus {
     border-color: CanvasText;
   }
 }
+
+/* /ai-website-builder: the start button under the hero's answer, and the demo poster in the
+   guide's column. */
+.builder-cta {
+  justify-content: center;
+  margin-top: 1.25rem;
+}
+
+.builder-demo {
+  margin: 0;
+}
+
+.builder-demo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.builder-demo figcaption {
+  margin-top: 0.75rem;
+  color: var(--muted);
+}

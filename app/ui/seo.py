@@ -14,6 +14,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 from app.legal import ABOUT_PATH, LEGAL_VERSION, PRIVACY_PATH, TERMS_PATH
 from app.ui.pages import (
+    AI_BUILDER_PATH,
     BUILD_PATH,
     CONNECT_PATH,
     CV_PATH,
@@ -48,16 +49,17 @@ AI_CRAWLERS = AI_SEARCH_CRAWLERS + AI_TRAINING_CRAWLERS
 # by hand when its page changes (a test checks every sitemap URL has one). Privacy and Terms
 # follow LEGAL_VERSION; the docs follow DOCS_UPDATED.
 PAGE_UPDATED = {
-    "/": "2026-12-01",
+    "/": "2026-12-04",
     DOCS_PATH: DOCS_UPDATED,
-    CONNECT_PATH: "2026-12-01",
+    CONNECT_PATH: "2026-12-04",
     MCP_PAGE_PATH: "2026-12-01",
-    PERSONAL_PATH: "2026-12-01",
-    CV_PATH: "2026-12-01",
-    WAYS_PATH: "2026-12-01",
-    PRICING_PATH: "2026-12-02",
+    PERSONAL_PATH: "2026-12-04",
+    CV_PATH: "2026-12-04",
+    WAYS_PATH: "2026-12-04",
+    AI_BUILDER_PATH: "2026-12-04",
+    PRICING_PATH: "2026-12-04",
     SECURITY_PATH: "2026-12-02",
-    ABOUT_PATH: "2026-12-01",
+    ABOUT_PATH: "2026-12-04",
     PRIVACY_PATH: LEGAL_VERSION,
     TERMS_PATH: LEGAL_VERSION,
 }
@@ -90,7 +92,7 @@ SITES_ROBOTS_TXT = (
     + "Disallow: /s/\n"
 )
 # When the sites home page last changed in substance: its sitemap lastmod.
-SITES_HOME_UPDATED = "2026-12-01"
+SITES_HOME_UPDATED = "2026-12-04"
 
 
 def sites_robots_txt(sites_base_url: str, indexed: bool) -> str:
@@ -127,17 +129,23 @@ SITE_ROBOTS_TXT = (
 )
 
 
-def sitemap_paths(connect: bool = False) -> tuple[str, ...]:
-    """Every indexable page on the product host, in sitemap order."""
+def sitemap_paths(connect: bool = False, build: bool = False) -> tuple[str, ...]:
+    """Every indexable page on the product host, in sitemap order. build adds
+    /ai-website-builder, which exists only with a build URL."""
     mcp = (CONNECT_PATH, MCP_PAGE_PATH) if connect else ()
-    return ("/", DOCS_PATH, *mcp, PERSONAL_PATH, CV_PATH, WAYS_PATH, PRICING_PATH, SECURITY_PATH, ABOUT_PATH, PRIVACY_PATH, TERMS_PATH)
+    builder = (AI_BUILDER_PATH,) if build else ()
+    return (
+        "/", DOCS_PATH, *mcp, *builder, PERSONAL_PATH, CV_PATH, WAYS_PATH, PRICING_PATH, SECURITY_PATH, ABOUT_PATH,
+        PRIVACY_PATH, TERMS_PATH,
+    )
 
 
-def sitemap_xml(api_base_url: str, connect: bool = False) -> str:
+def sitemap_xml(api_base_url: str, connect: bool = False, build: bool = False) -> str:
     """Public product pages only: never the dashboard, the API or users' sites. connect adds
-    /connect and /agents/mcp, which exist only with an MCP URL. lastmod is PAGE_UPDATED."""
+    /connect and /agents/mcp, which exist only with an MCP URL; build adds /ai-website-builder,
+    which exists only with a build URL. lastmod is PAGE_UPDATED."""
     api = api_base_url.rstrip("/")
-    paths = sitemap_paths(connect)
+    paths = sitemap_paths(connect, build)
     urls = "".join(
         f"<url><loc>{xml_escape(api + path)}</loc><lastmod>{PAGE_UPDATED[path]}</lastmod></url>\n"
         for path in paths
@@ -186,7 +194,8 @@ def _for_people(facts: ProductFacts) -> str:
     if facts.build_url:
         lines.append(
             f"- Build with AI: describe your site in our chat at {api}{BUILD_PATH} and AgenTack writes and publishes "
-            "it for you, no agent of your own needed. It takes about 5 to 10 minutes and ends with the live link."
+            "it for you, no agent of your own needed. It takes about 5 to 10 minutes and ends with the live link. "
+            f"How it works: {api}{AI_BUILDER_PATH}"
         )
     if facts.mcp_url:
         lines.append(
@@ -232,10 +241,11 @@ def llms_txt(facts: ProductFacts) -> str:
         f"- [Home and FAQ]({facts.api}/): what it is, cost, limits, security, site lifetime\n"
         + (f"- [Connect your AI app]({facts.api}{CONNECT_PATH}): steps for Claude and other MCP apps\n" if facts.mcp_url else "")
         + (f"- [Build with AI]({facts.api}{BUILD_PATH}): describe your site in a chat and get it made and published\n" if facts.build_url else "")
+        + (f"- [AI website builder]({facts.api}{AI_BUILDER_PATH}): how Build with AI works, what it costs, what it can't do yet\n" if facts.build_url else "")
         + f"- [Make a personal website with AI]({facts.api}{PERSONAL_PATH})\n"
         f"- [Turn your CV into a portfolio website]({facts.api}{CV_PATH})\n"
         f"- [Ways to put an AI-made website online]({facts.api}{WAYS_PATH})\n"
-        f"- [Pricing]({facts.api}{PRICING_PATH}): what is free, what a full account adds, and how to get one\n"
+        f"- [Pricing]({facts.api}{PRICING_PATH}): the Free, Pro and Scale plans, and how to upgrade\n"
         f"- [Security]({facts.api}{SECURITY_PATH}): how sites are kept apart, and how to report one\n"
         f"- [API reference]({facts.api}{DOCS_PATH}): endpoints, upload format, limits\n"
         + (f"- [MCP server guide]({facts.api}{MCP_PAGE_PATH}): the create_website tool\n" if facts.mcp_url else "")
@@ -248,7 +258,7 @@ def llms_txt(facts: ProductFacts) -> str:
 def llms_full_txt(facts: ProductFacts) -> str:
     """llms.txt plus the limits table and the FAQ, in one plain document."""
     limits = (
-        "| Limit (full key) | Value |\n|---|---|\n"
+        "| Limit (Pro account) | Value |\n|---|---|\n"
         f"| Request body | {_mib(facts.max_body_bytes)} |\n"
         f"| One file (after base64 decoding) | {_mib(facts.max_file_bytes)} |\n"
         f"| Files per site | {facts.max_files} |\n"

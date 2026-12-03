@@ -44,6 +44,7 @@ from app.founder import PHOTO_PATH_PREFIX
 from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
 from app.ui.pages import (
     AGENTS_DASHBOARD_PATH,
+    AI_BUILDER_PATH,
     AGENTS_LOGIN_PATH,
     BUILD_PATH,
     BUILD_SCRIPT,
@@ -153,7 +154,8 @@ def _public_page(path: str, attr: str) -> None:
 
 
 # The people's guides and the developers' MCP page are public in the same way; the MCP page
-# exists only with an MCP URL (app.state.mcp_page is None: 404).
+# exists only with an MCP URL and the AI website builder page only with a build URL
+# (app.state.<attr> is None: 404).
 for _path, _attr in (
     (ABOUT_PATH, "about_page"),
     (PRIVACY_PATH, "privacy_page"),
@@ -161,6 +163,7 @@ for _path, _attr in (
     (PERSONAL_PATH, "personal_page"),
     (CV_PATH, "cv_page"),
     (WAYS_PATH, "ways_page"),
+    (AI_BUILDER_PATH, "ai_builder_page"),
     (PRICING_PATH, "pricing_page"),
     (SECURITY_PATH, "security_page"),
     (MCP_PAGE_PATH, "mcp_page"),

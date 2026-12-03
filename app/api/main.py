@@ -33,6 +33,7 @@ from app.storage.layout import Layout
 from app.ui import Analytics
 from app.ui import seo
 from app.ui.pages import (
+    AI_BUILDER_PATH,
     PRICING_PATH,
     SECURITY_PATH,
     AGENTACK_FAVICON_LINKS,
@@ -40,6 +41,7 @@ from app.ui.pages import (
     ProductFacts,
     TrialInfo,
     about_page,
+    ai_builder_page,
     app_not_found_page,
     build_page,
     cv_page,
@@ -202,13 +204,19 @@ def create_app(
     app.state.personal_page = personal_page(facts)
     app.state.cv_page = cv_page(facts)
     app.state.ways_page = ways_page(facts)
+    # The AI website builder page explains /build, so it exists only with a build URL.
+    app.state.ai_builder_page = (
+        ai_builder_page(facts, seo.PAGE_UPDATED[AI_BUILDER_PATH]) if settings.build_url else None
+    )
     app.state.mcp_page = mcp_page(facts) if settings.mcp_url else None
     # /connect (steps to add AgenTack to a chat app) exists only with a hosted MCP server.
     app.state.connect_page = (
         connect_page(facts, settings.trial_max_sites, settings.contact_email, analytics) if settings.mcp_url else None
     )
     app.state.robots_txt = seo.robots_txt(settings.api_base_url).encode()
-    app.state.sitemap_xml = seo.sitemap_xml(settings.api_base_url, connect=bool(settings.mcp_url)).encode()
+    app.state.sitemap_xml = seo.sitemap_xml(
+        settings.api_base_url, connect=bool(settings.mcp_url), build=bool(settings.build_url)
+    ).encode()
     app.state.llms_txt = seo.llms_txt(facts).encode()
     app.state.llms_full_txt = seo.llms_full_txt(facts).encode()
     # "Try as a guest" needs free keys: the sites home page makes them (it runs the bot check).
@@ -233,7 +241,7 @@ def create_app(
     # The email sign-in pages (/auth/verify) use the same light header.
     app.state.ag_header_html = ag_header(facts)
     app.state.agentack_favicon_links = AGENTACK_FAVICON_LINKS
-    app.state.people_footer = site_footer(legal)
+    app.state.people_footer = site_footer(legal, build=bool(settings.build_url))
     # A browser that sends a session cookie starts on "Loading your sites…" (no sign-in flash).
     app.state.dashboard_page_session = signed_in_start(app.state.dashboard_page)
     app.state.agents_dashboard_page = dashboard_page(

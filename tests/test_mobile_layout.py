@@ -15,6 +15,7 @@ import os
 import select
 import shutil
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -80,6 +81,7 @@ class Browser:
         self._events: list[dict] = []
         self.session = ""
         self.urls: list[str] = []
+        self.key = ""
 
     def close(self) -> None:
         self.proc.kill()
@@ -169,6 +171,7 @@ def phone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
         # A trial site (so it wears the "Demo site" bar) and an expired one.
         code, out, err = run_cli("create-key", "--name", "phone")
         assert code == 0, err
+        key = out.strip().splitlines()[-1]
         # A user's page that is itself phone-ready, so what is measured is AgenTack's bar on it.
         page = (
             '<!doctype html><html lang="en"><head><meta charset="utf-8">'
@@ -183,7 +186,7 @@ def phone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
 
         def answer(method: str, url: str, headers: dict[str, str]) -> tuple[int, list[tuple[str, str]], bytes]:
             client = api if urlsplit(url).hostname == urlsplit(API).hostname else sites
-            keep = {k: v for k, v in headers.items() if k.lower() in ("cookie", "range", "accept")}
+            keep = {k: v for k, v in headers.items() if k.lower() in ("cookie", "range", "accept", "authorization", "content-type")}
             r = client.request(method, url, headers=keep, follow_redirects=False)
             return r.status_code, [(k, v) for k, v in r.headers.multi_items() if k.lower() not in ("content-length", "content-encoding")], r.content
 
@@ -202,6 +205,7 @@ def phone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
             browser.urls = [API + p for p in API_PAGES] + [APEX + p for p in APEX_PAGES] + [
                 SITES + "/", f"http://{slug}.example.test/", "http://gone-site.example.test/",
             ]
+            browser.key = key
             yield browser
         finally:
             browser.close()
@@ -285,7 +289,8 @@ def test_start_free_and_menu_share_one_middle_on_phones(phone):
     off = {}
     for width in (360, 390):
         phone.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 740, "deviceScaleFactor": 1, "mobile": True})
-        for url in (API + "/", API + "/login", APEX + "/"):
+        # Not /login: there Start free would lead to the same page, so it steps aside (below).
+        for url in (API + "/", API + "/build", APEX + "/"):
             start, menu = _measure(phone, url, (
                 # Start free is the navy pill; the outline one (Dashboard) is hidden on phones.
                 "[document.querySelector('.ag-cta .ag-pill-navy'), document.querySelector('.ag-menu-button')]"
@@ -294,6 +299,8 @@ def test_start_free_and_menu_share_one_middle_on_phones(phone):
             if abs(start - menu) > 1:
                 off[(width, url)] = (start, menu)
     assert off == {}, f"Start free and Menu not centred together: {off}"
+    shown = _measure(phone, API + "/login", "getComputedStyle(document.querySelector('.ag-cta')).display")
+    assert shown == "none", "the header's Start free and Dashboard lead back to /login itself"
 
 
 def test_no_terminal_card_is_clipped_on_phones(phone):
@@ -313,3 +320,44 @@ def test_no_terminal_card_is_clipped_on_phones(phone):
                 if not (ok and inside):
                     clipped[(width, url, i)] = (ok, inside)
     assert clipped == {}, f"terminal cards cut off: {clipped}"
+
+
+# What a visitor sees on the people's dashboard page, read in the browser after the
+# scripts ran: visible headings in <main> (not the screen-reader-only ones), the status
+# boxes that show, the tab's title, and whether "Your sites" wears a focus box.
+_SEEN = (
+    "(() => { const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2"
+    " && getComputedStyle(e).visibility !== 'hidden'; };"
+    " const heads = [...document.querySelectorAll('main h1, main h2')].filter(shown).map((e) => e.textContent.trim());"
+    " const boxes = [...document.querySelectorAll('main .status')].filter((e) => shown(e) && e.textContent.trim())"
+    ".map((e) => e.textContent.trim());"
+    " const t = document.getElementById('sites-title');"
+    " const ring = t && document.activeElement === t ? getComputedStyle(t).outlineStyle : 'none';"
+    " return { heads, boxes, title: document.title, ring }; })()"
+)
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_the_dashboard_page_reads_right_signed_out_and_signed_in(phone, width):
+    """Signed out, /login is a sign-in page: no heading on screen calls it a dashboard and
+    the tab says Sign in. Signed in (an API key handed over in the address), the Dashboard
+    heading shows, the tab follows, the site count is shown once, and the heading the
+    script focuses has no focus box."""
+    phone.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 800, "deviceScaleFactor": 1, "mobile": width < 768})
+    out = _measure(phone, API + "/login", _SEEN)
+    assert "Dashboard" not in out["heads"] and "Welcome to AgenTack" in out["heads"], out
+    assert out["title"] == "Sign in · AgenTack", out
+    phone.send("Page.navigate", {"url": "about:blank"})
+    phone.wait_for("Page.loadEventFired")
+    phone.send("Page.navigate", {"url": API + "/dashboard#key=" + phone.key})
+    phone.wait_for("Page.loadEventFired")
+    signed_in = None
+    for _ in range(40):  # the sites load after the page: wait for the dashboard to show
+        signed_in = phone.send("Runtime.evaluate", {"expression": _SEEN, "returnByValue": True})["result"]["value"]
+        if "Your sites" in signed_in["heads"] and signed_in["boxes"]:
+            break
+        time.sleep(0.1)
+    assert signed_in["heads"][0] == "Dashboard" and "Welcome to AgenTack" not in signed_in["heads"], signed_in
+    assert signed_in["title"] == "Dashboard · AgenTack", signed_in
+    assert not any(b.startswith("You have ") for b in signed_in["boxes"]), signed_in
+    assert signed_in["ring"] == "none", signed_in

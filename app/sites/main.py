@@ -646,7 +646,11 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
     )
     # The light hop behind the people's "Try as a guest": the same strict CSP as the home
     # page (its own script, Turnstile, the API), without analytics.
-    guest = guest_page(settings.api_base_url, settings.turnstile_site_key) if trial else None
+    guest = (
+        guest_page(settings.api_base_url, settings.turnstile_site_key, settings.trial_key_ttl_minutes)
+        if trial
+        else None
+    )
     guest_headers = home_page_headers(guest, settings.api_base_url, turnstile=True) if guest else None
     errors = error_pages(settings)
     # The bare sites domain gets the people's pages when it is neither the sites host nor the

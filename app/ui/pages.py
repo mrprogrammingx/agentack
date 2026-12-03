@@ -671,10 +671,12 @@ def _guest_start(
     return (
         f'<a class="button guest-button" id="{"build-guest" if build else "guest"}" href="{escape(guest_url)}">'
         "Try as a guest</a>\n"
-        f'<p class="hint guest-terms">By continuing you agree to the <a href="{TERMS_PATH}">Terms</a> and '
+        f'<p class="hint guest-terms">Trying as a guest means you agree to the <a href="{TERMS_PATH}">Terms</a> and '
         f'<a href="{escape(legal.privacy_href)}">Privacy Policy</a>.</p>\n'
         f'<p class="hint guest-note">Guest sites stay online for {duration_words(trial_minutes)[0]}, up to '
         f"{_plural(trial_max_sites, 'site')}.{keep}</p>\n"
+        + ('<p class="hint guest-note build-guest-limits">Guests can use the builder too: '
+           "each build becomes one of your guest sites.</p>\n" if build else "")
     )
 
 
@@ -836,7 +838,7 @@ def _email_signin(legal: Legal = NO_LEGAL) -> str:
     """"Continue with email": signing in by email makes the account the first time, so the
     form has the required "I agree" box."""
     return (
-        '<button type="button" class="secondary email-button" id="email-start">Continue with email</button>\n'
+        f'<button type="button" class="secondary email-button" id="email-start">{ICON_MAIL}Continue with email</button>\n'
         '<form id="email-form" class="email-form" data-clarity-mask="True" hidden novalidate>\n'
         '<label for="email">Your email</label>\n'
         f'<span class="soft-field">{ICON_MAIL}'
@@ -860,7 +862,7 @@ _SIGNIN_MARK = (
     '<span class="signin-mark" aria-hidden="true">'
     '<img src="/agentack-icon-192.png" alt="" width="44" height="44"></span>\n'
 )
-SIGNIN_LEAD = "Publish your first site in a minute. No sign-up."
+SIGNIN_LEAD = "Try it as a guest in one click, or sign in to keep your sites."
 
 
 def signin_card(
@@ -916,17 +918,10 @@ def _build_signin(facts: "ProductFacts", guest_url: str, email_login: bool, keep
     )
     key = (
         f'<details class="key-signin" {DEVELOPERS}>\n'
-        "<summary>For developers: sign in with an API key</summary>\n"
+        "<summary>For developers: API key</summary>\n"
         "<p>Paste your key on the sign-in page; you come straight back here.</p>\n"
         f'<a class="button secondary" href="{back}#key-signin">{ICON_KEY}Sign in with an API key</a>\n'
         "</details>\n"
-    )
-    guest_build = (
-        '<p class="hint build-guest-limits">As a guest you can try the builder: each build publishes a site, '
-        "and guest sites follow the guest limits above. When guest building is paused, the page says so; "
-        "sign in with your email to build more and keep your sites.</p>\n"
-        if guest_url
-        else ""
     )
     if not guest_url and not email_login:
         email = f'<a class="button guest-button" href="{back}">Sign in</a>\n'
@@ -940,10 +935,9 @@ def _build_signin(facts: "ProductFacts", guest_url: str, email_login: bool, keep
             keep_enabled,
             email=email,
             key=key,
-            lead="Sign in to build your site with AI. Each build publishes to your account.",
-            extra=guest_build
+            lead="Try the builder as a guest, or sign in to keep what you build.",
             # Shown by build.js when the home page handed over a request that waits for sign-in.
-            + '<p id="build-signin-note" class="hint" hidden>Your request is kept in this tab: sign in, '
+            extra='<p id="build-signin-note" class="hint" hidden>Your request is kept in this tab: sign in, '
             "and you come back here and it starts.</p>\n",
             legal=facts.legal,
             build=True,
@@ -968,7 +962,7 @@ def _human_signin(
     key_form = (
         (f'<details id="key-signin" class="key-signin" {DEVELOPERS}>\n' if guest_url
          else f'<details id="key-signin" class="key-signin" {DEVELOPERS} open>\n')
-        + "<summary>For developers: sign in with an API key</summary>\n"
+        + "<summary>For developers: API key</summary>\n"
         '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
         "<p>Paste your API key. It starts with <code>ap_</code>.</p>\n"
         + _KEY_FORM_FIELDS
@@ -1002,12 +996,14 @@ def _human_signin(
 def signed_in_start(page: bytes) -> bytes:
     """The people's dashboard as it should first look to a browser that sends an email
     sign-in session cookie: the sites section with "Loading your sites…" instead of the
-    sign-in card, so a reload doesn't flash the sign-in. Whether the session is still alive
+    sign-in card (and the Dashboard heading and title), so a reload doesn't flash the sign-in. Whether the session is still alive
     is for dashboard.js to find out: on a 401 it shows the sign-in as usual."""
     swaps = (
         (b'<section id="signin" aria-labelledby="signin-title"', b'<section id="signin" hidden aria-labelledby="signin-title"'),
         (b'<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title" hidden>',
          b'<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title">'),
+        (_dash_hero(False, signed_in=False).encode(), _dash_hero(False, signed_in=True).encode()),
+        ("<title>Sign in · AgenTack</title>".encode(), "<title>Dashboard · AgenTack</title>".encode()),
         (b'<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>',
          '<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite">Loading your sites…</p>'.encode()),
     )
@@ -1016,6 +1012,33 @@ def signed_in_start(page: bytes) -> bytes:
             raise ValueError(f"dashboard page changed shape: {old!r}")
         page = page.replace(old, new)
     return page
+
+def _dash_hero(agents: bool, signed_in: bool) -> str:
+    """The page's one <h1>, which follows the state (dashboard.js keeps it in step). Signed
+    out the sign-in card is the page and carries the visible title, so the <h1> says "Sign
+    in to AgenTack" for screen readers only and its line is hidden; signed in it is the
+    visible "Dashboard" with its line. One heading, never two titles on screen."""
+    if agents:
+        lead = "Publish, update, open and delete the sites your API key owns."
+        return (
+            f'<section id="dash-hero" class="hero hero-compact"{"" if signed_in else " data-signed-out"}>\n'
+            '<div class="hero-copy">\n'
+            f'<p class="eyebrow" data-signed-in-only{"" if signed_in else " hidden"}>Your sites</p>\n'
+            + ('<h1 id="dash-title">Dashboard</h1>\n' if signed_in
+               else '<h1 id="dash-title" class="visually-hidden">Sign in to AgenTack</h1>\n')
+            + f'<p class="hero-lead" data-signed-in-only{"" if signed_in else " hidden"}>{lead}</p>\n'
+            "</div>\n"
+            "</section>\n"
+        )
+    lead = "Publish, update and share the sites you and your agents make."
+    return (
+        f'<section id="dash-hero" class="ag-app-hero"{"" if signed_in else " data-signed-out"}>\n'
+        + ('<h1 id="dash-title">Dashboard</h1>\n' if signed_in
+           else '<h1 id="dash-title" class="visually-hidden">Sign in to AgenTack</h1>\n')
+        + f'<p class="ag-sub" data-signed-in-only{"" if signed_in else " hidden"}>{lead}</p>\n'
+        "</section>\n"
+    )
+
 
 def dashboard_page(
     sites_base_url: str = "",
@@ -1044,26 +1067,14 @@ def dashboard_page(
         if agents
         else _human_signin(guest_url, trial_minutes, trial_max_sites, keep_enabled, email_login, contact_email, legal)
     )
-    hero = (
-        '<section class="hero hero-compact">\n'
-        '<div class="hero-copy">\n'
-        '<p class="eyebrow">Your sites</p>\n'
-        "<h1>Dashboard</h1>\n"
-        '<p class="hero-lead">Publish, update, open and delete the sites your API key owns.</p>\n'
-        "</div>\n"
-        "</section>\n"
-        if agents
-        else '<section class="ag-app-hero">\n'
-        "<h1>Dashboard</h1>\n"
-        '<p class="ag-sub">Publish, update and share the sites you and your agents make.</p>\n'
-        "</section>\n"
-    )
+    hero = _dash_hero(agents, signed_in=False)
     body = (
         hero
         + '<noscript><p class="error">The dashboard needs JavaScript. You can still use the API '
         'directly; see the <a href="/">API home page</a>.</p></noscript>\n'
         + signin
         + '<p id="status" data-clarity-mask="True" class="status" role="status" aria-live="polite"></p>\n'
+        '<p id="status-quiet" class="visually-hidden" role="status" aria-live="polite"></p>\n'
         '<p id="error" data-clarity-mask="True" class="error" role="alert"></p>\n'
         '<section id="sites" data-clarity-mask="True" aria-labelledby="sites-title" hidden>\n'
         '<div class="toolbar">\n'
@@ -1131,12 +1142,13 @@ def dashboard_page(
     )
     if agents:
         return render_page(
-            "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True,
+            "Sign in", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True,
             footer=site_footer(legal),
         ).encode("utf-8")
     return render_page(
-        "Dashboard", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True,
-        header_html=header_html, favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
+        "Sign in", body, "link", noindex=True, scripts=("/dashboard.js",), analytics=analytics, ga_only=True,
+        # ag-dash: the header's Dashboard and Start free would only lead back to this page.
+        header_html=header_html, favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app ag-dash",
         footer=site_footer(legal),
     ).encode("utf-8")
 
@@ -3339,7 +3351,7 @@ a { color: var(--teal-ink); font-weight: 600; }
 """
 
 
-def guest_page(api_base_url: str, turnstile_site_key: str) -> bytes:
+def guest_page(api_base_url: str, turnstile_site_key: str, trial_minutes: int = 60) -> bytes:
     """The light hop behind the people's "Try as a guest": the moving logo and one line of
     status while /guest.js runs the bot check and makes the free key, then straight back to
     the people's dashboard. On a failure: the error and Try again. Fixed markup, never user
@@ -3358,7 +3370,9 @@ def guest_page(api_base_url: str, turnstile_site_key: str) -> bytes:
         f'<main id="guest" class="is-waiting" data-api="{api}" data-sitekey="{escape(turnstile_site_key)}">\n'
         f"{_GUEST_LOGO}\n"
         '<p id="guest-status" class="status" role="status" aria-live="polite">Setting up your guest account…</p>\n'
-        '<p class="hint">No sign-up: your guest sites stay online for an hour, then you can keep them.</p>\n'
+        # The real guest time, as the sign-in card says it (not a fixed "an hour").
+        f'<p class="hint">No sign-up: your guest sites stay online for {duration_words(trial_minutes)[0]}, '
+        "then you can keep them.</p>\n"
         '<p id="guest-error" class="error" role="alert" hidden></p>\n'
         '<button type="button" id="guest-retry" hidden>Try again</button>\n'
         '<div id="guest-widget"></div>\n'

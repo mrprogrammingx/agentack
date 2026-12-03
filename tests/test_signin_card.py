@@ -42,9 +42,12 @@ def test_build_leads_with_the_guest_then_email_then_the_api_key(web):
     key = card.index('<details class="key-signin" data-audience="developers">')
     assert guest < email < key
     assert 'href="/login?next=build#key-signin"' in card
-    # The guest's limits are plain on the card: time and sites, and that the builder may be paused for guests.
+    # The guest's limits are plain on the card, and what a guest may build sits right under
+    # the guest button, before the other ways in (not after the developers' disclosure).
     assert "Guest sites stay online for 1 hour, up to 3 sites." in card
-    assert "When guest building is paused, the page says so" in card
+    note = card.index("Guests can use the builder too: each build becomes one of your guest sites.")
+    assert guest < note < email
+    assert "When guest building is paused" not in card
     # build.js still finds the note for a request handed over from the home page.
     assert '<p id="build-signin-note" class="hint" hidden>' in card
 
@@ -159,3 +162,128 @@ def test_the_error_pages_logo_is_allowed_by_their_csp_and_served(settings, sites
             assert urlsplit(src).path in FAVICONS
             served = asgi_get(app, urlsplit(src).path, headers={"host": urlsplit(src).netloc or host})
             assert served.status == 200 and served.headers["content-type"] == "image/png"
+
+
+class _Text(HTMLParser):
+    """The page as a visitor meets it: headings, and text outside hidden parts. An element
+    with the hidden attribute or the visually-hidden class (screen readers only) and all
+    its children count as not on screen."""
+
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stack: list[tuple[str, bool]] = []
+        self.h1: list[tuple[str, bool]] = []  # (text, shown on screen)
+        self.shown_text: list[str] = []
+        self._h1_text: list[str] | None = None
+
+    def _shown(self) -> bool:
+        return not any(hidden for _, hidden in self.stack)
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        hidden = "hidden" in a or "visually-hidden" in (a.get("class") or "").split() or tag in ("script", "style", "title", "head")
+        if tag == "h1":
+            self._h1_text = []
+            self._h1_shown = self._shown() and not hidden
+        if tag not in self.VOID:
+            self.stack.append((tag, hidden))
+
+    def handle_endtag(self, tag):
+        if tag == "h1" and self._h1_text is not None:
+            self.h1.append(("".join(self._h1_text).strip(), self._h1_shown))
+            self._h1_text = None
+        while self.stack:
+            if self.stack.pop()[0] == tag:
+                break
+
+    def handle_data(self, data):
+        if self._h1_text is not None:
+            self._h1_text.append(data)
+        if self._shown() and data.strip():
+            self.shown_text.append(data.strip())
+
+
+def _read(page: str) -> _Text:
+    reader = _Text()
+    reader.feed(page)
+    return reader
+
+
+def _main(page: str) -> str:
+    return page.split("<main", 1)[1].split("</main>", 1)[0]
+
+
+def test_signed_out_the_sign_in_card_is_the_page_not_the_dashboard(web):
+    """/login and /dashboard signed out: one <h1>, for screen readers ("Sign in to
+    AgenTack"), the card's "Welcome to AgenTack" as the visible title, and nothing on
+    screen that calls the page a dashboard; the tab says Sign in."""
+    for path in ("/login", "/dashboard"):
+        page = web.get(path).text
+        seen = _read(_main(page))
+        assert seen.h1 == [("Sign in to AgenTack", False)], path
+        assert "Dashboard" not in seen.shown_text, path
+        assert not any(t.startswith("Publish, update and share") for t in seen.shown_text), path
+        assert "Welcome to AgenTack" in seen.shown_text, path
+        assert "<title>Sign in · AgenTack</title>" in page, path
+
+
+def test_signed_in_start_shows_the_dashboard_heading_and_title(full_settings, clock, mailer):  # noqa: F811
+    """A browser with a session cookie gets the signed-in start: the visible Dashboard
+    <h1> and its line, the tab titled Dashboard, still one <h1>."""
+    from app.ui.pages import signed_in_start
+
+    with client_for(full_settings, clock, mailer) as c:
+        page = signed_in_start(c.get("/login").content).decode()
+    seen = _read(_main(page))
+    assert seen.h1 == [("Dashboard", True)]
+    assert "Publish, update and share the sites you and your agents make." in seen.shown_text
+    assert "<title>Dashboard · AgenTack</title>" in page
+
+
+def test_the_agent_sign_in_is_not_titled_dashboard_either(web):
+    page = web.get("/agents/login").text
+    seen = _read(_main(page))
+    assert seen.h1 == [("Sign in to AgenTack", False)]
+    assert "Dashboard" not in seen.shown_text and "Your sites" not in seen.shown_text
+    assert "Sign in" in seen.shown_text and "<title>Sign in · AgenTack</title>" in page
+
+
+def test_each_consent_line_says_what_it_covers(web):
+    """The guest line names the guest choice; the email form keeps its own box. Never the
+    same "By continuing you agree" asked twice on one card."""
+    for path in ("/login", "/build"):
+        page = web.get(path).text
+        assert "By continuing you agree" not in page, path
+        assert "Trying as a guest means you agree to the" in page, path
+    assert 'id="email-agree"' in web.get("/login").text or "I agree to the" in web.get("/login").text
+
+
+def test_the_dashboard_page_header_does_not_link_to_itself(web):
+    """On /login and /dashboard the header's Dashboard and Start free would lead back to
+    the same page: the page is marked (ag-dash) and ui.css hides them there."""
+    page = web.get("/login").text
+    assert '<body class="ag-home ag-app ag-dash"' in page
+    assert ".ag-dash .ag-cta {\n  display: none;\n}" in web.get("/ui.css").text
+
+
+def test_the_site_count_is_said_once(web):
+    """The plan line shows the count; the list's own count goes to a screen-reader-only
+    live region instead of a second box with the same number."""
+    page = web.get("/login").text
+    assert '<p id="status-quiet" class="visually-hidden" role="status" aria-live="polite"></p>' in page
+    js = DASHBOARD_JS_BYTES.decode()
+    assert "els.quiet.textContent = words;" in js
+
+
+def test_the_guest_page_uses_the_real_guest_time(settings, clock):  # noqa: F811
+    """The guest hop's line follows AGENTACK trial time, like the sign-in card, not a fixed
+    "an hour"."""
+    s = replace(
+        settings, ip_hash_salt=SALT, trial_key_ttl_minutes=90,
+        turnstile_site_key="site-key-for-tests", turnstile_secret_key="secret-for-tests",
+    )
+    page = asgi_get(create_sites(s, clock=clock), "/guest").body.decode()
+    assert "your guest sites stay online for 1 hour 30 minutes" in page or "for 90 minutes" in page
+    assert "for an hour" not in page

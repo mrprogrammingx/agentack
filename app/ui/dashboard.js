@@ -136,6 +136,10 @@
     input: document.getElementById("api-key"),
     remember: document.getElementById("remember"),
     status: document.getElementById("status"),
+    // Said to screen readers only: the site count, which the plan line already shows.
+    quiet: document.getElementById("status-quiet"),
+    // "Dashboard" and its line: only once signed in (the sign-in card has its own title).
+    hero: document.getElementById("dash-hero"),
     error: document.getElementById("error"),
     sites: document.getElementById("sites"),
     heading: document.getElementById("sites-title"),
@@ -436,7 +440,13 @@
     }
     render(result.body.sites);
     const count = result.body.sites.length;
-    say(count === 1 ? "You have 1 site." : "You have " + count + " sites.");
+    const words = count === 1 ? "You have 1 site." : "You have " + count + " sites.";
+    say("");
+    if (els.quiet) {
+      els.quiet.textContent = words;
+    } else {
+      say(words);
+    }
     await loadPlan();
     return true;
   }
@@ -1675,6 +1685,30 @@
         useSession();
       }
     });
+  }
+  // The page's heading and the tab's title follow what is shown: the sign-in card is its own
+  // page ("Sign in", the card's heading) and the sites are the dashboard. One place for it,
+  // whichever of the many paths above shows or hides the sites.
+  function syncTitle() {
+    const signedIn = !els.sites.hidden;
+    if (els.hero) {
+      // One <h1>: "Dashboard" (shown, with its line) once signed in; signed out it says
+      // "Sign in to AgenTack" to screen readers only, as the card carries the visible title.
+      els.hero.toggleAttribute("data-signed-out", !signedIn);
+      const title = document.getElementById("dash-title");
+      if (title) {
+        title.textContent = signedIn ? "Dashboard" : "Sign in to AgenTack";
+        title.classList.toggle("visually-hidden", !signedIn);
+      }
+      els.hero.querySelectorAll("[data-signed-in-only]").forEach(function (el) {
+        el.hidden = !signedIn;
+      });
+    }
+    document.title = (signedIn ? "Dashboard" : "Sign in") + " · AgenTack";
+  }
+  if (els.sites && typeof MutationObserver === "function") {
+    new MutationObserver(syncTitle).observe(els.sites, { attributes: true, attributeFilter: ["hidden"] });
+    syncTitle();
   }
   restore();
 })();

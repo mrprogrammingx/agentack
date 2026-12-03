@@ -515,3 +515,63 @@ def test_the_access_log_never_holds_a_sign_in_link(login_settings, clock, mailer
     assert any('"GET /auth/verify?… HTTP/1.1" 200' in line for line in lines), lines
     text = "\n".join(lines)
     assert mailer.token() not in text and "token=" not in text and ME not in text
+
+
+# The signed-in marker (SIGNED_IN_COOKIE): what app/ui/header.js reads, since the session
+# cookie is HttpOnly. It goes with the session cookie exactly, and carries nothing.
+
+MARKER = "__Host-agentack_signed_in"
+
+
+def _cookies(r) -> dict[str, str]:
+    """Each Set-Cookie of a response, by name, as sent."""
+    return {line.split("=", 1)[0]: line for line in r.headers.get_list("set-cookie")}
+
+
+def _attrs(line: str) -> set[str]:
+    return {part.strip().lower() for part in line.split(";")[1:]}
+
+
+def test_the_marker_is_set_with_the_session_and_says_nothing(web, mailer):
+    sent = _cookies(sign_in(web, mailer))
+    assert set(sent) == {"__Host-agentack_session", MARKER}
+    session, marker = sent["__Host-agentack_session"], sent[MARKER]
+    assert marker.startswith(MARKER + "=1;")
+    # Same lifetime and attributes as the session, except that a page may read it.
+    assert _attrs(session) - {"httponly"} == _attrs(marker)
+    assert "httponly" in _attrs(session) and "httponly" not in _attrs(marker)
+    assert {"secure", "samesite=lax", "path=/", "max-age=2592000"} <= _attrs(marker)
+
+
+def test_the_marker_is_renewed_with_the_session(web, mailer, clock):
+    sign_in(web, mailer)
+    clock.advance(hours=1)
+    assert _cookies(web.get("/v1/account")) == {}
+    clock.advance(days=2)
+    renewed = _cookies(web.get("/v1/account"))
+    assert set(renewed) == {"__Host-agentack_session", MARKER}
+    assert _attrs(renewed["__Host-agentack_session"]) - {"httponly"} == _attrs(renewed[MARKER])
+
+
+def test_signing_out_clears_the_marker_too(web, mailer):
+    sign_in(web, mailer)
+    cleared = _cookies(web.post("/auth/logout", headers=SAME))
+    assert set(cleared) == {"__Host-agentack_session", MARKER}
+    for line in cleared.values():
+        assert "max-age=0" in _attrs(line) and "secure" in _attrs(line) and "path=/" in _attrs(line)
+    assert MARKER not in {c.name for c in web.cookies.jar}
+
+
+def test_an_ended_session_clears_the_marker(web, mailer, clock):
+    """Expired (or ended elsewhere): the 401 takes the marker away, so the header stops
+    offering Dashboard."""
+    sign_in(web, mailer)
+    clock.advance(days=30, seconds=1)
+    r = web.get("/v1/account")
+    assert r.status_code == 401
+    cleared = _cookies(r)
+    assert set(cleared) == {MARKER} and "max-age=0" in _attrs(cleared[MARKER])
+
+
+def test_a_request_without_a_session_sets_no_cookie(web):
+    assert _cookies(web.get("/v1/account")) == {}

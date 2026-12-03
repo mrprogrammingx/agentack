@@ -212,11 +212,20 @@ def _guide_cards(c: SiteDomainContext) -> tuple[tuple[str, str, str], ...]:
 
 
 def _buttons(c: SiteDomainContext, where: str) -> str:
-    start = "Start free" if c.trial is not None else "Sign in"
+    """This host cannot know whether the visitor is signed in on the API host (another
+    site), so the pair reads right either way: Start free, and Sign in, which lands a
+    signed-in browser on its dashboard (/login does that). Without free keys, Sign in alone."""
+    login = f"{escape(c.api)}{LOGIN_PATH}"
+    start = (
+        f'<a class="sd-btn sd-btn-primary" href="{login}" data-track="{where}_start_click">Start free</a>\n'
+        if c.trial is not None
+        else ""
+    )
+    sign_in = "sd-btn-ghost" if c.trial is not None else "sd-btn-primary"
     return (
         '<div class="sd-actions">\n'
-        f'<a class="sd-btn sd-btn-primary" href="{escape(c.api)}{LOGIN_PATH}" data-track="{where}_start_click">{start}</a>\n'
-        f'<a class="sd-btn sd-btn-ghost" href="{escape(c.api)}{DASHBOARD_PATH}" data-track="open_dashboard_click">Open the dashboard</a>\n'
+        + start
+        + f'<a class="sd-btn {sign_in}" href="{login}">Sign in</a>\n'
         "</div>\n"
     )
 

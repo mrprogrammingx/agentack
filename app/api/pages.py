@@ -29,6 +29,9 @@ from app.ui import (
     DEMO_VIDEO_PATH,
     FAVICON_CACHE,
     FAVICONS,
+    HEADER_JS_BYTES,
+    HEADER_JS_VERSION,
+    HEADER_SCRIPT,
     OG_IMAGE_BYTES,
     OG_IMAGE_PATH,
     QR_JS_BYTES,
@@ -361,6 +364,15 @@ async def compose_script(request: Request) -> Response:
     if request.app.state.build_page is None:
         raise HTTPException(404)
     return static_response(request, COMPOSE_JS_BYTES, JS)
+
+
+@router.api_route(HEADER_SCRIPT, methods=["GET", "HEAD"], include_in_schema=False)
+async def header_script(request: Request) -> Response:
+    """The header's sign-in state (app/ui/header.js), on every page with the AgenTack header.
+    Pages ask for it with ?v=<its hash> (HEADER_JS_URL): that answer may be kept for a year,
+    since a changed file gets a new URL. Any other address (none, or an old hash) is no-store."""
+    current = request.query_params.get("v") == HEADER_JS_VERSION
+    return static_response(request, HEADER_JS_BYTES, JS, cache=PHOTO_CACHE if current else "no-store")
 
 
 @router.api_route("/dashboard.js", methods=["GET", "HEAD"], include_in_schema=False)

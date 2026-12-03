@@ -181,9 +181,12 @@ def test_the_home_page_is_a_landing_page_with_two_calls_to_action(sites_app):
     page = asgi_get(sites_app, f"{APEX}/").body.decode()
     hero = re.search(r'<section class="sd-hero".*?</section>', page, re.S).group(0)
     assert "<h1" in hero and "Put it online" in hero
-    # Start free goes to the product's sign-in, the second button to its dashboard.
-    assert f'class="sd-btn sd-btn-primary" href="{PRODUCT}/login"' in hero and ">Start free<" in hero
-    assert f'class="sd-btn sd-btn-ghost" href="{PRODUCT}/dashboard"' in hero and ">Open the dashboard<" in hero
+    # Start free and Sign in both go to the product's sign-in, which sends a signed-in
+    # browser on to its dashboard: this host cannot know the state, so no "Open the
+    # dashboard" for people who have none.
+    assert f'class="sd-btn sd-btn-primary" href="{PRODUCT}/login" data-track="hero_start_click">Start free<' in hero
+    assert f'<a class="sd-btn sd-btn-ghost" href="{PRODUCT}/login">Sign in</a>' in hero
+    assert "Open the dashboard" not in hero
     # The example address is built from the settings.
     assert f"https://my-portfolio.{DOMAIN}/" in hero and "example.org" not in hero.split("sd-btn")[0]
     # Three numbered steps, a card per guide, what you get, and a closing call to action.
@@ -193,7 +196,7 @@ def test_the_home_page_is_a_landing_page_with_two_calls_to_action(sites_app):
     assert all(line.strip() for line in re.findall(r"<p>(.*?)</p>", cards)) and cards.count("<p>") == len(APEX_GUIDES)
     assert 'id="what-you-get"' in page and "What it doesn't do" in page
     closing = re.search(r'<section class="sd-closing".*?</section>', page, re.S).group(0)
-    assert f'href="{PRODUCT}/login"' in closing and f'href="{PRODUCT}/dashboard"' in closing
+    assert f'href="{PRODUCT}/login"' in closing and "Open the dashboard" not in closing
 
 
 def test_the_home_faq_is_visible_and_in_its_faqpage_json_ld(sites_app):

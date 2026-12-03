@@ -29,6 +29,7 @@ ROUTES = {
     "/agents/login": "text/html; charset=utf-8",
     "/agents/dashboard": "text/html; charset=utf-8",
     "/dashboard.js": "text/javascript; charset=utf-8",
+    "/header.js": "text/javascript; charset=utf-8",
 }
 # The people's pages differ with the email sign-in session cookie (no sign-in flash).
 VARY_COOKIE = {"/login", "/dashboard"}
@@ -218,7 +219,7 @@ def test_login_and_dashboard_for_people_are_one_light_page(api):
     # The light AgenTack look and header, like the home page.
     assert '<body class="ag-home ag-app ag-dash"' in login
     assert '<img src="/agentack-logo.png" alt="AgenTack"' in login
-    assert '<a class="ag-pill ag-pill-navy" href="/login">Start free</a>' in login
+    assert '<a class="ag-pill ag-pill-navy ag-auth ag-out" href="/login">Start free</a>' in login
     # The only agent link is the footer's "For developers", marked for developers.
     assert 'data-words="people"' in login
     assert login.replace('<a href="/agents/docs" data-audience="developers">For developers</a>', "").count("/agents/") == 0

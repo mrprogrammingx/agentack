@@ -77,6 +77,14 @@ LINKS_PER_IP_PER_HOUR = 10
 HOUR = timedelta(hours=1)
 BROWSER_COOKIE = "__Host-agentack_signin"
 SESSION_COOKIE = "__Host-agentack_session"
+# A marker that says only "this browser has a session": "1", not HttpOnly, nothing worth
+# stealing. The session cookie is HttpOnly, so page scripts cannot see it, and the public
+# pages are cached, so the server cannot put the state into their HTML; app/ui/header.js
+# reads this marker to show Dashboard instead of Sign in and Start free. Set, renewed and
+# cleared only together with SESSION_COOKIE (set_session_cookie, clear_session_cookie), with
+# the same lifetime and attributes. It never signs anyone in: every request still needs
+# the session itself.
+SIGNED_IN_COOKIE = "__Host-agentack_signed_in"
 # The session cookie's name before sites moved to subdomains. Read for one release, so a
 # browser signed in before that deploy stays signed in; never written. Its first use on GET
 # /v1/account (the dashboard's first call) writes the new cookie. Remove it in the release
@@ -133,6 +141,15 @@ def same_origin(request: Request, origin: str) -> bool:
     if site == "same-origin":
         return sent is None or sent == "null" or sent.lower() == origin
     return sent is not None and sent.lower() == origin
+
+
+def clear_marker_header() -> str:
+    """A Set-Cookie value that clears SIGNED_IN_COOKIE: sent with the 401 for a session
+    cookie whose session has ended (signed out elsewhere, or revoked), so the header stops
+    saying Dashboard. The dead session cookie itself does no harm and runs out."""
+    response = Response()
+    response.delete_cookie(SIGNED_IN_COOKIE, path="/", httponly=False, samesite="lax", secure=True)
+    return response.headers["set-cookie"]
 
 
 def session_cookie(request: Request) -> tuple[str, bool]:
@@ -192,9 +209,14 @@ class EmailLogin:
             SESSION_COOKIE, value, max_age=int(SESSION_TTL.total_seconds()), path="/",
             httponly=True, samesite="lax", secure=True,
         )
+        response.set_cookie(
+            SIGNED_IN_COOKIE, "1", max_age=int(SESSION_TTL.total_seconds()), path="/",
+            httponly=False, samesite="lax", secure=True,
+        )
 
     def clear_session_cookie(self, response: Response) -> None:
         response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=True)
+        response.delete_cookie(SIGNED_IN_COOKIE, path="/", httponly=False, samesite="lax", secure=True)
 
     # 1. The link
 

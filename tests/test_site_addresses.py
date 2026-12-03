@@ -629,7 +629,8 @@ def test_no_set_cookie_anywhere_has_a_domain(prod, clock, fake_turnstile, mailer
             if "{" not in path and "GET" in getattr(route, "methods", ()):
                 web.get(path)
     names = {cookie.split("=", 1)[0] for cookie in seen}
-    assert names == {"__Host-agentack_signin", "__Host-agentack_session", "ap_admin"}, names
+    # __Host-agentack_signed_in: the session's non-secret marker for the page header.
+    assert names == {"__Host-agentack_signin", "__Host-agentack_session", "__Host-agentack_signed_in", "ap_admin"}, names
     for cookie in seen:
         assert "domain" not in cookie.lower(), cookie
     assert not any(cookie.startswith("agentack_") for cookie in seen)  # the old name is never written

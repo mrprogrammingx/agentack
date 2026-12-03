@@ -320,6 +320,9 @@ def _trial_card(api: str, turnstile_site_key: str, trial_key_minutes: int, info:
         f'<span class="tile-icon">{ICON_KEY}</span>\n'
         '<h2 id="key-title">Try it free — no sign-up</h2>\n'
         f"<p>Get a key that works for {lasting}. Publish a site in 30 seconds.</p>\n"
+        # This host cannot see a sign-in on the API host (another site), so it says so.
+        f'<p class="hint" id="trial-signed-in">Already signed in to AgenTack? '
+        f'<a href="{api}{DASHBOARD_PATH}">Go to your dashboard</a> instead.</p>\n'
         '<div id="trial-widget" class="trial-widget"></div>\n'
         f'<p id="trial-start"><button type="button" id="trial-button">Get a free {adjective} key</button></p>\n'
         '<noscript><p class="hint">The free key needs JavaScript.</p></noscript>\n'
@@ -764,6 +767,8 @@ def _agents_signin(legal: Legal = NO_LEGAL) -> str:
 # agent pages; dashboard.js keeps the address in step).
 LOGIN_PATH = "/login"
 DASHBOARD_PATH = "/dashboard"
+# The dashboard's Keep flow for a guest: signed in there, its note points at Keep my sites.
+KEEP_HELP_PATH = f"{DASHBOARD_PATH}#keep-help"
 # Build with AI (README "Build with AI"): only with AGENTACK_BUILD_URL.
 BUILD_PATH = "/build"
 BUILD_SCRIPT = "/build.js"
@@ -1625,28 +1630,39 @@ AGENTACK_FAVICON_LINKS = (
 _ICON_MENU = _icon('<path d="M4 7h16M4 12h16M4 17h16"/>')
 
 
-def header_html(home: str, links: str, dashboard: str, login: str) -> str:
+def header_html(home: str, links: str, dashboard: str, login: str, keep: str = "") -> str:
     """The AgenTack header (people's pages on both hosts). links is the nav's <a> lines.
-    Wide screens: logo, the links, Dashboard and Start free in one row. Under 48rem (ui.css)
-    the row would not fit, so the logo stays on the left with Start free and a Menu
-    disclosure on the right; the menu holds the links and Dashboard. A <details>, so it
-    opens with no script. Only one of the two navs shows at a time (display: none), so a
-    screen reader never meets the links twice."""
+    Wide screens: logo, the links and the sign-in buttons in one row. Under 48rem (ui.css)
+    the row would not fit, so the logo stays on the left with the navy pill and a Menu
+    disclosure on the right; the menu holds the links and the outline pill's link. A
+    <details>, so it opens with no script. Only one of the two navs shows at a time
+    (display: none), so a screen reader never meets the links twice.
+
+    The sign-in buttons for every state are all here; the HTML is the same for everyone (it
+    is cached) and signed out by default: Sign in and Start free (ag-out). header.js marks
+    <html data-ag-signed> when this browser is signed in, and ui.css then shows Dashboard
+    (ag-in) instead, plus Keep my sites (ag-guest, only with keep) for a guest. keep is the
+    dashboard's Keep flow; empty on the sites host, which never knows the state."""
     dash = f'href="{dashboard}" data-track="open_dashboard_click">Dashboard</a>\n'
+    sign_in = f'href="{login}">Sign in</a>\n'
+    keep_in = f'href="{keep}">Keep my sites</a>\n' if keep else ""
     nav = f'<nav class="ag-nav" aria-label="Main">\n{links}</nav>\n' if links else ""
     return (
         '<header class="ag-header">\n'
         f'<a class="ag-logo" href="{home}"><img src="/agentack-logo.png" alt="AgenTack" width="126" height="36"></a>\n'
         + nav
         + '<div class="ag-cta">\n'
-        f'<a class="ag-pill ag-pill-outline" {dash}'
-        f'<a class="ag-pill ag-pill-navy" href="{login}">Start free</a>\n'
+        f'<a class="ag-pill ag-pill-outline ag-auth ag-out" {sign_in}'
+        f'<a class="ag-pill ag-pill-navy ag-auth ag-out" href="{login}">Start free</a>\n'
+        + (f'<a class="ag-pill ag-pill-outline ag-auth ag-guest" {keep_in}' if keep else "")
+        + f'<a class="ag-pill ag-pill-navy ag-auth ag-in" {dash}'
         "</div>\n"
         '<details class="ag-menu">\n'
         f'<summary class="ag-menu-button">{_ICON_MENU}<span class="ag-menu-label">Menu</span></summary>\n'
         '<nav class="ag-menu-panel" aria-label="Menu">\n'
-        f"{links}<a {dash}"
-        "</nav>\n"
+        f'{links}<a class="ag-auth ag-out" {sign_in}'
+        + (f'<a class="ag-auth ag-guest" {keep_in}' if keep else "")
+        + "</nav>\n"
         "</details>\n"
         "</header>\n"
     )
@@ -1661,7 +1677,8 @@ def ag_header(facts: ProductFacts) -> str:
     links += f'<a href="{BUILD_PATH}">Build with AI</a>\n' if facts.build_url else ""
     if facts.github_url:
         links += f'<a href="{escape(facts.github_url)}" rel="noopener">GitHub</a>\n'
-    return header_html("/", links, DASHBOARD_PATH, LOGIN_PATH)
+    keep = KEEP_HELP_PATH if facts.trial is not None and facts.trial.keep_enabled else ""
+    return header_html("/", links, DASHBOARD_PATH, LOGIN_PATH, keep)
 
 
 CONNECT_PATH = "/connect"
@@ -1804,7 +1821,8 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None, below: bo
             "Try it in your browser</button>\n"
         )
     else:
-        buttons += f'<a class="ag-pill {second} hero-btn" href="{LOGIN_PATH}">Start free</a>\n'
+        # ag-out: hidden once header.js finds a sign-in, like the header's Start free.
+        buttons += f'<a class="ag-pill {second} hero-btn ag-out" href="{LOGIN_PATH}">Start free</a>\n'
     fact = (
         f'<p class="demo-fact">{escape(_guest_fact(trial))}</p>\n'
         # Browsers without popover get a plain link instead of the popup.

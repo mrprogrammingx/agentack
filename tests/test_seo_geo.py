@@ -19,6 +19,7 @@ from test_trial_keys import clock, fake_turnstile, trial_settings  # noqa: F401 
 
 from app.api.main import create_app as create_api
 from app.sites.main import create_app as create_sites
+from app.ui import HEADER_JS_URL
 from app.ui.pages import DEFINITION, DEFINITION_DEVELOPERS
 from app.ui.seo import AI_CRAWLERS, AI_TRAINING_CRAWLERS, PAGE_UPDATED, sitemap_paths
 
@@ -195,7 +196,8 @@ def test_llms_txt_without_mcp_or_free_keys_promises_neither(api):
 @pytest.mark.parametrize("path", GUIDES)
 def test_guides_are_light_scriptless_answer_first_and_linked(full, path):
     page = full.get(path).text
-    assert '<body class="ag-home ag-app">' in page and "<script" not in page
+    # The only script is the header's sign-in state.
+    assert '<body class="ag-home ag-app">' in page and page.count("<script") == 1 and f'<script src="{HEADER_JS_URL}"></script>' in page
     sub = re.search(r'<p class="ag-sub">(.*?)</p>', page).group(1)
     assert "AgenTack" in sub or "agent" in sub
     assert 'href="/connect#claude"' in page or path == "/publish-ai-website"

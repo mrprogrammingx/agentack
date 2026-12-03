@@ -111,3 +111,46 @@ def test_compose_logic_checks_all_pass():
     passed = _run(COMPOSE_HARNESS, COMPOSE_JS)
     for label in COMPOSE_REQUIRED:
         assert f"PASS  {label}" in passed, label
+
+
+# The live site's QR code and the preview's address bar (section 14 of build_logic.mjs).
+QR_CARD_REQUIRED = (
+    "qr: never built from a preview or draft URL",
+    "qr: a /preview/ link given as published is never encoded",
+    "qr: only published addresses were ever encoded",
+    "qr: the live card shows after published, and its QR opens the live address",
+    "qr: it updates after renamed",
+    "guest: the card adds the guest note, and the QR still shows",
+    "download: Download saves padaria-sol-qr.png, a PNG of the same code with its quiet zone",
+    "download: SVG saves padaria-sol-qr.svg that reads back to the address",
+    "copy: Copy link copies the live address and says so",
+    "popover: it opens with the same QR, address, Download and Copy link",
+    "address: a draft shows Draft and the round as a pill, never its link",
+    "address: a live site shows its address without https:// and a v1 pill",
+    "source: the QR code is made in the page: no QR service, no request with the address",
+)
+
+# The encoder itself (tests/js/qr_logic.mjs): read back by a separate reader, and fixed vectors.
+QR_HARNESS = ROOT / "tests" / "js" / "qr_logic.mjs"
+QR_JS = ROOT / "app" / "ui" / "qr.js"
+QR_REQUIRED = (
+    "decode: site addresses read back exactly",
+    "decode: every length from 1 to 213 bytes reads back, in the smallest version",
+    "level: error correction is M",
+    "svg: a 4-module quiet zone, black modules on a white background, crisp edges",
+    "reader: a damaged code is refused",
+    "source: no network, no storage, no eval",
+)
+
+
+def test_build_qr_card_checks_all_pass():
+    passed = _run(HARNESS, BUILD_JS)
+    for label in QR_CARD_REQUIRED:
+        assert f"PASS  {label}" in passed, label
+
+
+def test_qr_encoder_checks_all_pass():
+    passed = _run(QR_HARNESS, QR_JS)
+    for label in QR_REQUIRED:
+        assert f"PASS  {label}" in passed, label
+    assert any(line.startswith("PASS  vector: ") for line in passed), "no fixed vectors in tests/js/qr_vectors.json"

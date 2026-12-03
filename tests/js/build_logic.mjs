@@ -10,9 +10,13 @@
 // /v1/build streams Server-Sent Events, GET /v1/chats/{id} and GET /v1/chats answer JSON.
 import fs from "node:fs";
 import vm from "node:vm";
+import path from "node:path";
 import { FakeElement, pick } from "./fake_dom.mjs";
+import { decode, readSvg } from "./qr_decode.mjs";
 
 const SCRIPT = fs.readFileSync(process.argv[2], "utf8");
+// /build loads /qr.js (the QR code encoder) before /build.js.
+const QR_SCRIPT = fs.readFileSync(path.join(path.dirname(process.argv[2]), "qr.js"), "utf8");
 const BUILD = "https://build.example.com";
 const SITES = "https://*.sites.example.com"; // data-sites-frame, as pages.py writes it
 const SANDBOX = "allow-scripts allow-forms allow-popups";
@@ -79,6 +83,10 @@ const PAGE = [
   ["build-preview-note", "p"],
   ["build-frame-box", "div", {}, { className: "build-frame-box" }],
   ["build-frame", "iframe", { sandbox: SANDBOX, referrerpolicy: "no-referrer" }, { hidden: true }],
+  ["build-address", "p"],
+  ["build-qr", "button", { "aria-expanded": "false", "aria-controls": "build-qr-pop" }, { hidden: true }],
+  ["build-qr-pop", "div", { role: "dialog" }, { hidden: true }],
+  ["build-site", "section", {}, { hidden: true }],
 ];
 
 function storage(initial) {
@@ -229,16 +237,53 @@ function blob(size) {
   return { size, arrayBuffer: async () => bytes.buffer.slice(0) };
 }
 
-async function page({ search = "", session = {}, replies = {}, now = Date.UTC(2026, 11, 2, 12), idb = {}, idbBroken = false } = {}) {
+async function page({ search = "", session = {}, replies = {}, now = Date.UTC(2026, 11, 2, 12), idb = {}, idbBroken = false, clipboardFails = false, execCopy = null } = {}) {
+  // What the page draws on a canvas (the QR code's PNG), and the files it saves.
+  const canvases = [];
+  const saved = [];
   const document = {
     activeElement: null,
     byId: {},
+    listeners: {},
     getElementById(id) {
       return this.byId[id] || null;
     },
     createElement(tag) {
-      return new FakeElement(tag, document);
+      const node = new FakeElement(tag, document);
+      if (tag === "canvas") {
+        const fills = [];
+        node.getContext = () => ({
+          fillStyle: "",
+          fillRect(x, y, w, h) {
+            fills.push([this.fillStyle, x, y, w, h]);
+          },
+        });
+        node.toBlob = (done, type) => done({ type, canvas: node, fills });
+        canvases.push(node);
+      }
+      return node;
     },
+    addEventListener(type, handler) {
+      (this.listeners[type] ||= []).push(handler);
+    },
+  };
+  // The old way to copy (a selected field), only when a check asks for it.
+  const execCopied = [];
+  if (execCopy !== null) {
+    document.execCommand = (command) => {
+      const field = document.body.children.find((n) => n.tagName === "TEXTAREA" && n.selected);
+      if (command === "copy" && field && execCopy) execCopied.push(field.value);
+      return command === "copy" && execCopy;
+    };
+  }
+  document.body = new FakeElement("body", document);
+  const bodyAppend = document.body.append.bind(document.body);
+  document.body.append = (...nodes) => {
+    for (const n of nodes) {
+      if (n.tagName === "A") n.click = () => saved.push({ href: n.href, download: n.getAttribute("download") });
+      if (n.tagName === "TEXTAREA") n.select = () => (n.selected = true);
+    }
+    bodyAppend(...nodes);
   };
   for (const [id, tag, attrs = {}, props = {}] of PAGE) {
     const el = new FakeElement(tag, document);
@@ -278,11 +323,12 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
       return clock.now;
     }
   }
-  const blobs = { made: [], revoked: [] };
+  const blobs = { made: [], revoked: [], byUrl: {} };
   class FakeURL extends URL {
     static createObjectURL(file) {
       const url = "blob:https://www.example.com/" + (blobs.made.length + 1);
       blobs.made.push([url, file.name]);
+      blobs.byUrl[url] = file;
       return url;
     }
     static revokeObjectURL(url) {
@@ -292,7 +338,16 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
   const history = [];
   const location = { pathname: "/build", search };
   const indexedDB = fakeIndexedDB(idb, idbBroken);
+  const copied = [];
   const window = {
+    navigator: {
+      clipboard: {
+        writeText: async (text) => {
+          if (clipboardFails) throw new Error("NotAllowedError");
+          copied.push(text);
+        },
+      },
+    },
     indexedDB,
     sessionStorage: storage(session),
     location,
@@ -312,6 +367,12 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
     URL: FakeURL,
     URLSearchParams,
     TextDecoder,
+    Blob: class {
+      constructor(parts, options) {
+        this.parts = parts;
+        this.type = (options && options.type) || "";
+      }
+    },
     JSON,
     Date: FakeDate,
     Math,
@@ -328,7 +389,16 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
       if (timers[id - 1]) timers[id - 1].fn = null;
     },
   };
-  vm.runInNewContext(SCRIPT, context);
+  vm.createContext(context);
+  vm.runInContext(QR_SCRIPT, context);
+  // Every text the page asks qr.js to encode.
+  const encoded = [];
+  const encode = window.AgentackQR.encode;
+  window.AgentackQR.encode = (text) => {
+    encoded.push(text);
+    return encode(text);
+  };
+  vm.runInContext(SCRIPT, context);
   await flush();
   const $ = (id) => document.byId[id];
   const p = {
@@ -340,6 +410,12 @@ async function page({ search = "", session = {}, replies = {}, now = Date.UTC(20
     blobs,
     frameWrites,
     indexedDB,
+    encoded,
+    copied,
+    execCopied,
+    saved,
+    canvases,
+    document,
     session: window.sessionStorage,
     location,
     work: () => calls.filter((c) => !c.url.startsWith(BUILD + "/v1/chats?")),
@@ -1215,8 +1291,208 @@ const neverInAUrl = (p, words) => p.calls.every((c) => !c.url.includes(words) &&
     JSON.stringify(seen.slice(1)) === JSON.stringify([["Planning your site…"], ["Writing the site…"]]), seen);
 }
 
+// 14. The live site's QR code, the preview's address bar
+// The text a QR image on the page encodes, read back by tests/js/qr_decode.mjs.
+function qrText(img) {
+  const src = img && img.getAttribute("src");
+  const prefix = "data:image/svg+xml;charset=utf-8,";
+  if (!src || !src.startsWith(prefix)) return null;
+  return decode(readSvg(decodeURIComponent(src.slice(prefix.length))).grid).text;
+}
+const qrImg = (p, box) => p.find(box, (n) => n.tagName === "IMG");
+const button = (p, box, text) => p.find(box, (n) => n.tagName === "BUTTON" && n.textContent === text);
+const RENAMED = "https://sweet-lisbon.sites.example.com/";
+const HINT = "Scan it to open your site on a phone. Print it on your menu, flyer or shop window, or share it.";
+const GUEST_NOTE = "Guest sites stay online for 1 hour. Sign in with your email to keep it.";
+const noDraftEncoded = (p) => p.encoded.every((t) => !t.includes("/preview/") && !t.startsWith(BUILD));
+{
+  // A draft that never became a site: no QR anywhere, and the bar never shows its link.
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["preview", { url: DRAFT_1, round: 1 }], ["failed", { code: "timeout" }]])] },
+  });
+  await p.send("a bakery");
+  const bar = p.$("build-address");
+  check("qr: never built from a preview or draft URL",
+    p.encoded.length === 0 && p.$("build-site").hidden === true && p.$("build-qr").hidden === true && p.$("build-qr-pop").hidden === true, p.encoded);
+  check("address: a draft shows Draft and the round as a pill, never its link",
+    bar.children.length === 1 && bar.children[0].className === "build-tag is-draft" && bar.textContent.startsWith("Draft · round 1") &&
+    !/preview|tok1|https?:/.test(bar.textContent + (bar.getAttribute("title") || "")), bar.textContent);
+  check("address: a failed draft says it wasn't published", bar.textContent === "Draft · round 1 · not published", bar.textContent);
+}
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["preview", { url: DRAFT_0, round: 0 }]])] },
+  });
+  await p.send("a bakery");
+  check("address: the first draft is just Draft", p.$("build-address").textContent === "Draft" && p.encoded.length === 0);
+}
+{
+  const p = await page({
+    replies: {
+      ...SIGNED_IN,
+      "POST /v1/build-tokens": [MINT(TOKEN_1)],
+      [BUILD_POST]: [
+        sse(FIRST_BUILD),
+        sse([["chat", { chat_id: CHAT }], ["preview", { url: BUILD + "/preview/tok2/index.html", round: 0 }], ["summary", { text: "Blue.", made_up: [], suggestions: [] }], ["preview", { url: SITE, round: 0 }], PUBLISHED(2)]),
+        sse([["chat", { chat_id: CHAT }], ["renamed", { url: RENAMED, site_id: "s", name: "sweet-lisbon" }]]),
+      ],
+    },
+  });
+  await p.send("A website for my bakery");
+  const card = p.$("build-site");
+  check("qr: the live card shows after published, and its QR opens the live address",
+    card.hidden === false && qrText(qrImg(p, card)) === SITE && p.encoded.length > 0 && p.encoded.every((t) => t === SITE), p.encoded);
+  check("qr: the card has the address, the one line, Download, SVG and Copy link",
+    p.find(card, (n) => n.tagName === "H3" && n.textContent === "Your site is live") &&
+    p.find(card, (n) => n.tagName === "A" && n.textContent === "padaria-sol.sites.example.com" && n.href === SITE) &&
+    p.find(card, (n) => n.textContent === HINT) && button(p, card, "Download") && button(p, card, "SVG") && button(p, card, "Copy link"));
+  check("qr: no guest note for an email account", !p.find(card, (n) => n.textContent === GUEST_NOTE));
+  check("qr: the image says what it opens", qrImg(p, card).getAttribute("alt") === "QR code that opens padaria-sol.sites.example.com");
+  const bar = p.$("build-address");
+  check("address: a live site shows its address without https:// and a v1 pill",
+    bar.children[0].textContent === "padaria-sol.sites.example.com" && bar.children[1].className === "build-tag" && bar.children[1].textContent === "v1", bar.textContent);
+  p.$("build-page").value = "menu.html";
+  await p.$("build-page").fire("change");
+  check("address: another page adds its path", bar.children[0].textContent === "padaria-sol.sites.example.com/menu.html", bar.textContent);
+  p.$("build-page").value = "index.html";
+  await p.$("build-page").fire("change");
+  // Download: a PNG drawn module by module, then an SVG
+  await p.click(button(p, card, "Download"));
+  const png = p.saved.at(-1);
+  const blob = png && p.blobs.byUrl[png.href];
+  const fills = blob ? blob.fills : [];
+  const scale = fills[1] ? fills[1][3] : 0;
+  const n = fills[0] ? fills[0][3] / scale : 0;
+  const grid = Array.from({ length: n - 8 }, () => new Array(n - 8).fill(false));
+  for (const [color, x, y] of fills.slice(1)) if (color === "#000000") grid[y / scale - 4][x / scale - 4] = true;
+  let pngText = null;
+  try {
+    pngText = decode(grid).text;
+  } catch (err) {
+    pngText = String(err);
+  }
+  check("download: Download saves padaria-sol-qr.png, a PNG of the same code with its quiet zone",
+    png && png.download === "padaria-sol-qr.png" && blob.type === "image/png" && fills[0][0] === "#ffffff" && fills[0][1] === 0 && pngText === SITE, [png, pngText]);
+  await p.click(button(p, card, "SVG"));
+  const svgFile = p.saved.at(-1);
+  const svgBlob = svgFile && p.blobs.byUrl[svgFile.href];
+  check("download: SVG saves padaria-sol-qr.svg that reads back to the address",
+    svgFile && svgFile.download === "padaria-sol-qr.svg" && svgBlob.type === "image/svg+xml" && decode(readSvg(svgBlob.parts.join("")).grid).text === SITE);
+  check("download: the earlier file's blob: URL is freed, and the links leave the page",
+    p.blobs.revoked.includes(png.href) && !p.document.body.children.some((c) => c.tagName === "A"));
+  await p.click(button(p, card, "Copy link"));
+  check("copy: Copy link copies the live address and says so", p.copied.length === 1 && p.copied[0] === SITE &&
+    button(p, card, "Copied") && p.find(card, (n) => n.textContent === "Link copied."));
+  // The preview bar's QR button and its popover
+  const toggle = p.$("build-qr");
+  const pop = p.$("build-qr-pop");
+  check("popover: the QR button shows beside Open site once the site is live", toggle.hidden === false && pop.hidden === true);
+  await p.click(toggle);
+  check("popover: it opens with the same QR, address, Download and Copy link",
+    pop.hidden === false && toggle.getAttribute("aria-expanded") === "true" && qrText(qrImg(p, pop)) === SITE &&
+    p.find(pop, (n) => n.textContent === HINT) && button(p, pop, "Download") && button(p, pop, "Copy link"));
+  for (const h of pop.listeners.keydown || []) await h({ key: "Escape" });
+  check("popover: Escape closes it and gives focus back to the button", pop.hidden === true && toggle.getAttribute("aria-expanded") === "false" && p.document.activeElement === toggle);
+  await p.click(toggle);
+  for (const h of p.document.listeners.click || []) await h({ target: p.$("build-log") });
+  check("popover: a click elsewhere closes it", pop.hidden === true);
+  await p.click(toggle);
+  for (const h of p.document.listeners.click || []) await h({ target: qrImg(p, pop) });
+  check("popover: a click inside keeps it open", pop.hidden === false);
+  // A follow-up: version 2, then a rename
+  await p.send("make it blue");
+  check("address: a new version shows v2", bar.children[1] && bar.children[1].textContent === "v2", bar.textContent);
+  check("qr: the card comes back after the update, same address", card.hidden === false && qrText(qrImg(p, card)) === SITE);
+  await p.send("call it sweet-lisbon");
+  check("qr: it updates after renamed", qrText(qrImg(p, card)) === RENAMED && qrText(qrImg(p, pop)) === RENAMED &&
+    p.find(card, (n) => n.tagName === "A" && n.textContent === "sweet-lisbon.sites.example.com"));
+  check("address: after renamed, the new address keeps the version pill", bar.children[0].textContent === "sweet-lisbon.sites.example.com" && bar.children[1].textContent === "v2");
+  await p.click(button(p, card, "Download"));
+  check("download: after renamed, the file takes the new name", p.saved.at(-1).download === "sweet-lisbon-qr.png");
+  await p.click(button(p, card, "Copy link"));
+  check("copy: after renamed, the new address is copied", p.copied.at(-1) === RENAMED);
+  check("qr: only published addresses were ever encoded", noDraftEncoded(p) && p.encoded.every((t) => t === SITE || t === RENAMED), [...new Set(p.encoded)]);
+  await p.click(p.$("build-new"));
+  check("qr: New chat takes the card, the button and the popover away",
+    card.hidden === true && card.children.length === 0 && toggle.hidden === true && pop.hidden === true && p.$("build-address").textContent === "");
+}
+{
+  const p = await page({
+    clipboardFails: true,
+    replies: {
+      "GET /v1/account": [json(200, { ...ACCOUNT, kind: "trial" })],
+      "POST /v1/build-tokens": [MINT(TOKEN_1)],
+      [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], ["preview", { url: DRAFT_0, round: 0 }], PUBLISHED(1)])],
+    },
+  });
+  await p.send("x");
+  const card = p.$("build-site");
+  check("guest: the card adds the guest note, and the QR still shows",
+    p.find(card, (n) => n.textContent === GUEST_NOTE) && qrText(qrImg(p, card)) === SITE && noDraftEncoded(p));
+  await p.click(p.$("build-qr"));
+  check("guest: the popover has the guest note too", p.find(p.$("build-qr-pop"), (n) => n.textContent === GUEST_NOTE));
+  await p.click(button(p, card, "Copy link"));
+  check("copy: when the browser refuses, it says so and nothing claims Copied",
+    !button(p, card, "Copied") && p.find(card, (n) => n.textContent.startsWith("Couldn't copy here.")));
+}
+{
+  const p = await page({
+    clipboardFails: true,
+    execCopy: true,
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], PUBLISHED(1)])] },
+  });
+  await p.send("x");
+  const card = p.$("build-site");
+  await p.click(button(p, card, "Copy link"));
+  check("copy: when the Clipboard API is refused, a selected field copies the address instead",
+    p.execCopied.length === 1 && p.execCopied[0] === SITE && button(p, card, "Copied") && !p.document.body.children.some((n) => n.tagName === "TEXTAREA"));
+}
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], PUBLISHED(1, "https://elsewhere.example.com/")])] },
+  });
+  await p.send("x");
+  check("qr: an address outside the sites gets no QR code", p.encoded.length === 0 && p.$("build-site").hidden === true && p.$("build-qr").hidden === true);
+}
+{
+  const p = await page({
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], PUBLISHED(1, BUILD + "/preview/tok0.sig_A-1/")])] },
+  });
+  await p.send("x");
+  check("qr: a /preview/ link given as published is never encoded", p.encoded.length === 0 && p.$("build-site").hidden === true);
+}
+{
+  const p = await page({
+    replies: {
+      ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)],
+      [BUILD_POST]: [sse([["chat", { chat_id: CHAT }], PUBLISHED(1)]), sse([["chat", { chat_id: CHAT }], ["planning", {}], ["refused", { reason: "No." }]])],
+    },
+  });
+  await p.send("x");
+  await p.send("something bad");
+  check("qr: a refused follow-up takes the card away with the preview", p.$("build-site").hidden === true && p.$("build-qr").hidden === true);
+}
+{
+  // Coming back: the chat's site (what `published` gave) gets the card once nothing runs.
+  const running = {
+    chat_id: CHAT, created_at: "x", updated_at: "x", messages: [{ role: "user", text: "A bakery", at: "x" }],
+    site: { id: "s", url: SITE, version: 3 }, build: { running: true, stage: "fixing" }, questions: null, draft: { url: DRAFT_1, round: 1 },
+  };
+  const p = await page({
+    search: "?chat=" + CHAT,
+    replies: { ...SIGNED_IN, "POST /v1/build-tokens": [MINT(TOKEN_1)], [CHAT_GET]: [json(200, running), json(200, { ...running, build: { running: false }, draft: null })] },
+  });
+  check("return: while a build runs the card waits, and the bar shows the draft",
+    p.$("build-site").hidden === true && p.$("build-address").textContent === "Draft · round 1" && noDraftEncoded(p));
+  await p.runTimers();
+  check("return: once done, the card shows the site's QR and the bar its version",
+    p.$("build-site").hidden === false && qrText(qrImg(p, p.$("build-site"))) === SITE && p.$("build-address").textContent === "padaria-sol.sites.example.comv3");
+}
+
 check("source: never innerHTML, eval, EventSource or localStorage", !/innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function|EventSource\(|localStorage/.test(SCRIPT));
 check("source: never touches the frame's sandbox or adds allow-same-origin", !/sandbox|allow-same-origin|srcdoc/.test(SCRIPT.replace(/^\s*\/\/.*$/gm, "")));
+check("source: the QR code is made in the page: no QR service, no request with the address",
+  !/qrserver|chart\.googleapis|quickchart|cdn\./i.test(SCRIPT + QR_SCRIPT) && !/fetch\(|XMLHttpRequest|sendBeacon/.test(QR_SCRIPT));
 check("source: no inline styles", !/\.style\.|\.style\s*=(?!=)|setAttribute\("style"/.test(SCRIPT));
 check("source: calls only the service's real routes", /"\/v1\/build"/.test(SCRIPT) && /"\/v1\/chats/.test(SCRIPT) && !/\/messages/.test(SCRIPT));
 

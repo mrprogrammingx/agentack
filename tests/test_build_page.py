@@ -49,6 +49,7 @@ def off(settings, clock, mailer):
 def test_without_a_build_url_there_is_no_page_and_no_link(off):
     assert off.get("/build").status_code == 404
     assert off.get("/build.js").status_code == 404
+    assert off.get("/qr.js").status_code == 404
     for path in ("/", "/dashboard", "/privacy"):
         page = off.get(path).text
         assert "/build" not in page.replace("/build.js", ""), path
@@ -64,7 +65,8 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     parts = parse_page(r.text)
     scripts = [attrs.get("src") for attrs, text in parts.scripts]
-    assert scripts == ["/build.js"]
+    # The QR code encoder first (deferred scripts run in order), then the page's own.
+    assert scripts == ["/qr.js", "/build.js"]
     assert all(text.strip() == "" for _, text in parts.scripts)  # no inline script
     assert not parts.styles
     assert all(not name.startswith("on") for _, attrs in parts.tags for name in attrs)
@@ -75,7 +77,7 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     # Signed out: the sign-in card first, the chat hidden.
     assert '<div id="build-signin" class="card signin-card">' in r.text
     assert '<div id="build-chat" class="build-studio" hidden>' in r.text
-    for words in ("3 to 6 minutes", "you can leave and come back", "Never type personal or secret information"):
+    for words in ("5 to 10 minutes", "you can leave and come back", "Never type personal or secret information"):
         assert words in r.text
     assert 'id="build-message"' in r.text and 'id="build-send"' in r.text
     # The build service takes messages of up to 4000 characters (agentack-agents BuildRequest).
@@ -113,9 +115,20 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     assert 'href="/privacy#builder">Privacy Policy</a>' in r.text
     assert 'data-sites-frame="http://localhost:8001"' in r.text  # path mode: the sites host
     assert "build-steps" not in r.text  # the progress feed replaced the stage pills
-    js = on.get("/build.js")
-    assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript")
-    assert js.headers["content-security-policy"] == PAGE_CSP
+    for path in ("/build.js", "/qr.js"):
+        js = on.get(path)
+        assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript"), path
+        assert js.headers["content-security-policy"] == PAGE_CSP, path
+    # The live site's card and the preview bar's QR button and popover, filled by build.js;
+    # the address bar has its own element, the preview's words sit under the frame.
+    assert '<section id="build-site" class="build-site-card" aria-label="Your site is live" hidden></section>' in r.text
+    assert r.text.index('id="build-log"') < r.text.index('id="build-site"') < r.text.index('id="build-status"')
+    assert buttons["build-qr"]["aria-controls"] == "build-qr-pop" and "hidden" in buttons["build-qr"]
+    assert r.text.index('id="build-qr"') < r.text.index('id="build-open"')
+    assert '<div id="build-qr-pop" class="build-qr-pop" role="dialog" aria-label="QR code for your site" hidden></div>' in r.text
+    assert '<p id="build-address" class="build-address"></p>' in r.text
+    assert '<p id="build-preview-note" class="build-preview-note" aria-live="polite"></p>' in r.text
+    assert r.text.index('id="build-frame"') < r.text.index('id="build-preview-note"')
 
 
 def test_only_the_build_page_may_connect_to_frame_and_show_blobs(on):
@@ -127,7 +140,7 @@ def test_only_the_build_page_may_connect_to_frame_and_show_blobs(on):
     )
     assert "script-src 'self';" in csp and "frame-ancestors 'none'" in csp and "default-src 'none'" in csp
     assert "child-src" not in csp and "unsafe" not in csp
-    for path in ("/", "/dashboard", "/login", "/privacy", "/agents/dashboard", "/dashboard.js", "/build.js"):
+    for path in ("/", "/dashboard", "/login", "/privacy", "/agents/dashboard", "/dashboard.js", "/build.js", "/qr.js"):
         other = on.get(path).headers["content-security-policy"]
         assert BUILD not in other and "frame-src" not in other and "blob:" not in other, path
     assert BUILD not in on.get("/v1/healthz").headers.get("content-security-policy", "")

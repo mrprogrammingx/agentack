@@ -78,6 +78,10 @@ export class FakeElement {
       return this.tagName === tag.toUpperCase() && (!cls || this.className.split(" ").includes(cls));
     });
   }
+  contains(node) {
+    for (let n = node; n; n = n.parentNode) if (n === this) return true;
+    return false;
+  }
   querySelector(selector) {
     for (const child of this.children) {
       if (child.matches(selector)) return child;

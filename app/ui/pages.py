@@ -746,6 +746,8 @@ DASHBOARD_PATH = "/dashboard"
 # Build with AI (README "Build with AI"): only with AGENTACK_BUILD_URL.
 BUILD_PATH = "/build"
 BUILD_SCRIPT = "/build.js"
+# The QR code encoder for the live site's card on /build (no CDN, no QR service).
+QR_SCRIPT = "/qr.js"
 # The build service accepts messages of up to 4000 characters.
 BUILD_MAX_CHARS = 4000
 # Photos with a message (agentack-agents docs/API.md "POST /v1/build"): at most 3, PNG, JPEG
@@ -773,6 +775,13 @@ _ICON_IMAGE_PLUS = (
     '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
     '<path d="M16 5h6M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/>'
     '<path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/><circle cx="9" cy="9" r="2"/></svg>'
+)
+# A QR code, drawn in the Lucide style ("qr-code").
+_ICON_QR = (
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    '<rect x="3" y="3" width="5" height="5" rx="1"/><rect x="16" y="3" width="5" height="5" rx="1"/>'
+    '<rect x="3" y="16" width="5" height="5" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7'
+    'M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1"/></svg>'
 )
 _ICON_SEND = (
     '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'
@@ -955,7 +964,7 @@ def dashboard_page(
             '<div id="build-card" class="publish-card">\n'
             "<h3>Build with AI</h3>\n"
             '<p class="hint">Describe the site you want; the builder makes it and publishes it here, '
-            "in about 3 to 6 minutes.</p>\n"
+            "in about 5 to 10 minutes.</p>\n"
             f'<p><a class="button" href="{BUILD_PATH}">Build with AI</a></p>\n'
             "</div>\n"
             if build
@@ -1056,6 +1065,8 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
         "</div>\n"
         # The chat: messages, one short line per progress event, question cards and the summary.
         '<ol id="build-log" data-clarity-mask="True" class="build-log" aria-label="Chat" aria-live="polite"></ol>\n'
+        # The live site's card: its QR code, address, Download and Copy link (build.js).
+        '<section id="build-site" class="build-site-card" aria-label="Your site is live" hidden></section>\n'
         '<p id="build-status" class="build-status" role="status" aria-live="polite">'
         + ("Loading…" if signed_in else "")
         + "</p>\n"
@@ -1069,7 +1080,7 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
         "</div>\n"
         '<div class="build-dock">\n'
         + composer("build", "What should your site be?")
-        + '<p class="composer-note">A build takes 3 to 6 minutes; you can leave and come back. Ask for changes in '
+        + '<p class="composer-note">A build takes 5 to 10 minutes; you can leave and come back. Ask for changes in '
         "the same chat. Photos lose their metadata and become part of your public site. Never type personal or "
         f'secret information (<a href="{privacy}#builder">Privacy Policy</a>).</p>\n'
         "</div>\n"
@@ -1078,7 +1089,9 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
         '<section id="build-preview" class="build-preview" aria-label="Preview" hidden>\n'
         '<div class="build-preview-bar">\n'
         '<span class="build-dots" aria-hidden="true"><i></i><i></i><i></i></span>\n'
-        '<p id="build-preview-note" class="build-address" aria-live="polite"></p>\n'
+        # The address: the live site's host and version, or "Draft" and the round; never a
+        # draft's link (it holds a preview token).
+        '<p id="build-address" class="build-address"></p>\n'
         '<label for="build-page" class="visually-hidden">Page</label>\n'
         '<select id="build-page" class="build-page" disabled></select>\n'
         '<div class="build-widths" role="group" aria-label="Preview width">\n'
@@ -1092,18 +1105,23 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
         '<button type="button" id="build-reload" class="build-icon-btn" title="Reload the preview">'
         '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/>'
         '<path d="M21 3v5h-5"/></svg><span class="visually-hidden">Reload</span></button>\n'
+        '<button type="button" id="build-qr" class="build-icon-btn" title="QR code" aria-expanded="false" '
+        f'aria-controls="build-qr-pop" hidden>{_ICON_QR}<span class="visually-hidden">QR code</span></button>\n'
         '<a id="build-open" class="build-open" target="_blank" rel="noopener noreferrer" hidden>Open site</a>\n'
         "</div>\n"
+        '<div id="build-qr-pop" class="build-qr-pop" role="dialog" aria-label="QR code for your site" hidden></div>\n'
         '<div id="build-frame-box" class="build-frame-box">\n'
         f'<iframe id="build-frame" title="Preview of your site" sandbox="{BUILD_FRAME_SANDBOX}" '
         'referrerpolicy="no-referrer" hidden></iframe>\n'
+        # What the preview shows, in words: read out always, seen only when there is no frame.
+        '<p id="build-preview-note" class="build-preview-note" aria-live="polite"></p>\n'
         "</div>\n"
         "</section>\n"
         "</div>\n"
         "</section>"
     )
     return render_page(
-        "Build with AI", body, "link", noindex=True, scripts=(BUILD_SCRIPT,), header_html=header_html,
+        "Build with AI", body, "link", noindex=True, scripts=(QR_SCRIPT, BUILD_SCRIPT), header_html=header_html,
         favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app ag-build", footer=site_footer(legal),
     ).encode("utf-8")
 
@@ -1692,7 +1710,7 @@ def _build_hero(facts: ProductFacts) -> str:
                 f'data-max-photos="{BUILD_MAX_PHOTOS}" data-max-photo-bytes="{BUILD_MAX_PHOTO_BYTES}"'
             ),
         )
-        + '<p class="composer-note">A build takes about 3 to 6 minutes. Never type personal or secret information '
+        + '<p class="composer-note">A build takes about 5 to 10 minutes. Never type personal or secret information '
         f'(<a href="{escape(facts.legal.privacy_href)}#builder">Privacy Policy</a>).</p>\n'
         f'<noscript><p class="composer-note"><a href="{BUILD_PATH}">Open Build with AI</a></p></noscript>\n'
         "</section>\n"

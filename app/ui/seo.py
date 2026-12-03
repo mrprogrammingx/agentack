@@ -12,8 +12,17 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from xml.sax.saxutils import escape as xml_escape
 
-from app.legal import ABOUT_PATH, LEGAL_VERSION, PRIVACY_PATH, TERMS_PATH
+from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
+from app import trial_rules
+from app.trial_rules import TrialLimits
 from app.ui.pages import (
+    PLANS,
+    SCALE_FILES,
+    SCALE_SITE_MIB,
+    SCALE_SITES,
+    _dollars,
+    chatgpt_words,
+    PAGE_UPDATED,
     AI_BUILDER_PATH,
     BUILD_PATH,
     CONNECT_PATH,
@@ -45,24 +54,7 @@ AI_SEARCH_CRAWLERS = ("OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "Clau
 AI_TRAINING_CRAWLERS = ("GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot")
 AI_CRAWLERS = AI_SEARCH_CRAWLERS + AI_TRAINING_CRAWLERS
 
-# When each indexable page last changed in substance: the sitemap's lastmod. Bump a date
-# by hand when its page changes (a test checks every sitemap URL has one). Privacy and Terms
-# follow LEGAL_VERSION; the docs follow DOCS_UPDATED.
-PAGE_UPDATED = {
-    "/": "2026-12-04",
-    DOCS_PATH: DOCS_UPDATED,
-    CONNECT_PATH: "2026-12-04",
-    MCP_PAGE_PATH: "2026-12-01",
-    PERSONAL_PATH: "2026-12-04",
-    CV_PATH: "2026-12-04",
-    WAYS_PATH: "2026-12-04",
-    AI_BUILDER_PATH: "2026-12-04",
-    PRICING_PATH: "2026-12-04",
-    SECURITY_PATH: "2026-12-02",
-    ABOUT_PATH: "2026-12-04",
-    PRIVACY_PATH: LEGAL_VERSION,
-    TERMS_PATH: LEGAL_VERSION,
-}
+# PAGE_UPDATED (each page's lastmod) lives in pages.py, next to the pages; re-exported here.
 # Never useful in search: the JSON API and the admin page. /dashboard stays crawlable so
 # crawlers can see its noindex.
 DISALLOWED = ("/v1/", "/admin")
@@ -213,7 +205,9 @@ def _for_people(facts: ProductFacts) -> str:
     lines.append(
         f"- Every site gets its own address, {facts.site_address}, and is marked noindex, so share the link."
     )
-    lines.append("- ChatGPT isn't tested with AgenTack yet.")
+    lines.append("- ChatGPT: " + chatgpt_words(bool(facts.build_url)))
+    plans = "Guest, Free, Pro, Scale" if trial is not None else "Free, Pro, Scale"
+    lines.append(f"- Every plan side by side ({plans}): the Plans table in {api}/llms-full.txt")
     return "\n".join(lines) + "\n"
 
 
@@ -255,6 +249,41 @@ def llms_txt(facts: ProductFacts) -> str:
     )
 
 
+def plans_table(facts: ProductFacts) -> str:
+    """The plans as one Markdown table for AI assistants: Guest (only with free guest keys)
+    and Free from the trial settings, Pro from the API's limits, Scale from SCALE_*; the
+    prices from PLANS, the same as /pricing."""
+    lim = facts.trial.limits if facts.trial is not None else TrialLimits()
+    prices = {key: (monthly, yearly) for key, _name, monthly, yearly in PLANS}
+    static = ", ".join(trial_rules.extensions())
+    full = ", ".join(facts.extensions)
+
+    def price(key: str) -> tuple[str, str]:
+        monthly, yearly = prices[key]
+        if not monthly:
+            return "$0", "$0"
+        return f"{_dollars(monthly)} a month", f"{_dollars(yearly)} a year ({_dollars(yearly / 12)} a month)"
+
+    rows = []
+    if facts.trial is not None:
+        rows.append((
+            "Guest (no sign-up)", "$0", "$0", str(lim.max_sites), trial_rules.size_words(lim.max_site_bytes),
+            str(lim.max_files), static, f"Removed after {duration_words(facts.trial.ttl_minutes)[0]}",
+        ))
+    rows += [
+        ("Free", *price("free"), str(lim.max_sites), trial_rules.size_words(lim.max_site_bytes), str(lim.max_files),
+         static, "None"),
+        ("Pro", *price("pro"), str(facts.max_sites_per_key), _mib(facts.max_body_bytes), str(facts.max_files), full,
+         "None"),
+        ("Scale", *price("scale"), str(SCALE_SITES), f"{SCALE_SITE_MIB} MiB", str(SCALE_FILES), full, "None"),
+    ]
+    head = ("Plan", "Price monthly", "Price yearly", "Sites", "Size per site", "Files per site", "File types",
+            "Expiry")
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    lines += ["| " + " | ".join(row) + " |" for row in rows]
+    return "\n".join(lines) + "\n"
+
+
 def llms_full_txt(facts: ProductFacts) -> str:
     """llms.txt plus the limits table and the FAQ, in one plain document."""
     limits = (
@@ -281,6 +310,8 @@ def llms_full_txt(facts: ProductFacts) -> str:
         "`GET /v1/names/{name}` checks one first. `PATCH /v1/sites/{id}` with `{\"name\": \"...\"}` "
         "renames a site under the same rules (not with a free trial key, at most 5 times a day); the old "
         "name redirects (301) to the new one for 90 days and only the renaming key can take it back.\n\n"
+        "## Plans\n\n" + plans_table(facts) + "\n"
+        f"Details and how to upgrade: {facts.api}{PRICING_PATH}. Custom domains come with Scale.\n\n"
         "## Limits\n\n" + limits + "\n"
         "Allowed extensions: " + ", ".join(facts.extensions) + "\n\n"
         "## FAQ\n\n" + faq

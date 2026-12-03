@@ -176,6 +176,7 @@ DEMO_VERTICAL_POSTER_PATH = "/agentack-demo-vertical-poster.jpg"
 DEMO_VERTICAL_POSTER_BYTES: bytes = (_MEDIA / "agentack-demo-vertical-poster.jpg").read_bytes()
 DEMO_SECONDS = 58
 OG_IMAGE_SIZE = (1200, 630)
+OG_IMAGE_ALT = "The AgenTack logo with the line Build a website by describing it"
 SITE_NAME = "AgenTack"
 
 CSS_MODES = ("inline", "link")
@@ -196,6 +197,7 @@ class Seo:
     image: str
     json_ld: tuple[dict, ...] = field(default=())
     og_type: str = "website"
+    image_alt: str = OG_IMAGE_ALT
 
     def head_tags(self) -> list[str]:
         e = html.escape
@@ -211,11 +213,12 @@ class Seo:
             f'<meta property="og:image" content="{e(self.image)}">',
             f'<meta property="og:image:width" content="{width}">',
             f'<meta property="og:image:height" content="{height}">',
-            '<meta property="og:image:alt" content="The AgenTack logo with the line Build a website by describing it">',
+            f'<meta property="og:image:alt" content="{e(self.image_alt)}">',
             '<meta name="twitter:card" content="summary_large_image">',
             f'<meta name="twitter:title" content="{e(self.title)}">',
             f'<meta name="twitter:description" content="{e(self.description)}">',
             f'<meta name="twitter:image" content="{e(self.image)}">',
+            f'<meta name="twitter:image:alt" content="{e(self.image_alt)}">',
         ]
         tags += [f'<script type="application/ld+json">{json_ld(obj)}</script>' for obj in self.json_ld]
         return tags

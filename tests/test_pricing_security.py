@@ -137,7 +137,7 @@ def test_pricing_json_ld_offers_match_the_cards_and_the_faq(operator, clock, fak
     with client(operator, clock, fake_turnstile) as c:
         page = c.get("/pricing").text
     blocks = ld(page)
-    assert [b["@type"] for b in blocks] == ["WebPage", "FAQPage", "Product"]
+    assert [b["@type"] for b in blocks] == ["WebPage", "FAQPage", "Product", "BreadcrumbList"]
     offers = blocks[2]["offers"]
     assert [(o["name"], o["price"], o["priceCurrency"]) for o in offers] == [
         ("Free", "0", "USD"), ("Pro", "9", "USD"), ("Scale", "19", "USD")]
@@ -201,7 +201,7 @@ def test_security_states_what_the_code_enforces(operator, clock, fake_turnstile)
     assert "<code>sandbox</code> Content Security Policy" in page and "SHA-256" in t and "__Host-" in t
     assert f"held for {RELEASE_DAYS} days" in t and all(word in t for word in NOT_ALLOWED)
     assert 'href="mailto:abuse@example.org"' in page and 'href="/.well-known/security.txt"' in page
-    assert [b["@type"] for b in ld(page)] == ["WebPage", "FAQPage"]
+    assert [b["@type"] for b in ld(page)] == ["WebPage", "FAQPage", "BreadcrumbList"]
 
 
 def test_security_without_an_abuse_address_points_to_about(settings, clock, fake_turnstile):

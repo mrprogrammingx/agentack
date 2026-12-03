@@ -290,7 +290,7 @@ def test_the_keep_page_quotes_the_settings_and_the_email_link_lifetime(split, cl
     assert f'<link rel="canonical" href="{APEX}{APEX_KEEP_PATH}">' in page and page.count("<h1") == 1
     assert f'href="{PRODUCT}/dashboard"' in page and f'href="{PRODUCT}/pricing"' in page
     blocks = _ld(page)
-    assert [b["@type"] for b in blocks] == ["TechArticle", "FAQPage", "BreadcrumbList"]
+    assert [b["@type"] for b in blocks] == ["TechArticle", "FAQPage", "BreadcrumbList", "HowTo"]
     # Linked from the home page.
     assert f'href="{APEX}{APEX_KEEP_PATH}"' in asgi_get(create_sites(custom, clock=clock), f"{APEX}/").body.decode()
 

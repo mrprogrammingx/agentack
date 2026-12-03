@@ -42,6 +42,7 @@ from app.ui import (
 from app.api.email_login import session_cookie
 from app.founder import PHOTO_PATH_PREFIX
 from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
+from app.ui.og import OG_PREFIX, og_bytes
 from app.ui.pages import (
     AGENTS_DASHBOARD_PATH,
     AI_BUILDER_PATH,
@@ -229,6 +230,19 @@ async def security_txt(request: Request) -> Response:
     if body is None:
         raise HTTPException(404)
     return static_response(request, body.encode(), TEXT, cache=PUBLIC_TEXT_CACHE)
+
+
+# Each shared page's own card (app/ui/og.py), read once at startup; an unknown or
+# not-yet-drawn name is a 404.
+OG_CARD_BYTES = og_bytes()
+
+
+@router.api_route(OG_PREFIX + "{name}.png", methods=["GET", "HEAD"], include_in_schema=False)
+async def og_card_image(request: Request, name: str) -> Response:
+    body = OG_CARD_BYTES.get(name)
+    if body is None:
+        raise HTTPException(404)
+    return static_response(request, body, "image/png", cache=FAVICON_CACHE)
 
 
 @router.api_route(OG_IMAGE_PATH, methods=["GET", "HEAD"], include_in_schema=False)

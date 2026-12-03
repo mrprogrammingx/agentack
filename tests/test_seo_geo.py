@@ -206,7 +206,7 @@ def test_no_untested_chatgpt_claim(full):
         text = full.get(path).text
         assert "custom GPT" not in text, path
     ways = full.get("/publish-ai-website").text
-    assert "ChatGPT isn’t tested with AgenTack yet." in ways
+    assert "AgenTack isn’t tested with ChatGPT’s own apps yet." in ways
 
 
 # llms.txt
@@ -246,8 +246,9 @@ def test_guides_link_past_the_free_sites_to_the_plans(full, path):
 @pytest.mark.parametrize("path", GUIDES)
 def test_guides_are_light_scriptless_answer_first_and_linked(full, path):
     page = full.get(path).text
-    # The only script is the header's sign-in state.
-    assert '<body class="ag-home ag-app">' in page and page.count("<script") == 1 and f'<script src="{HEADER_JS_URL}"></script>' in page
+    # The only script is the header's sign-in state (JSON-LD blocks are data, never run).
+    code = page.count("<script") - page.count('<script type="application/ld+json">')
+    assert '<body class="ag-home ag-app">' in page and code == 1 and f'<script src="{HEADER_JS_URL}"></script>' in page
     sub = re.search(r'<p class="ag-sub">(.*?)</p>', page).group(1)
     assert "AgenTack" in sub or "agent" in sub
     assert 'href="/connect#claude"' in page or path == "/publish-ai-website"

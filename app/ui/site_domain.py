@@ -21,8 +21,13 @@ from urllib.parse import urlsplit
 from app.legal import NO_LEGAL, Legal
 from app.trial_rules import EMAIL_LINK_MINUTES, NOT_ALLOWED, size_words
 from app.names import NAME_MAX, NAME_MIN, RELEASE_DAYS, RENAMES_PER_DAY
-from app.ui import NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
+from app.ui import NO_ANALYTICS, Analytics, Seo, render_page
 from app.ui.pages import (
+    chatgpt_words,
+    howto_ld,
+    image_ld,
+    page_image,
+    steps_ol,
     AI_BUILDER_PATH,
     AGENTACK_FAVICON_LINKS,
     APEX_GUIDES,
@@ -102,6 +107,9 @@ class _Page:
     # page's is its whole body; a guide's goes in its article, under its hero.
     faq: tuple[tuple[str, str], ...]  # plain text, escaped when written
     kind: str = "TechArticle"
+    # The page's numbered steps as shown (trusted markup, written with steps_ol(steps, "step")),
+    # and the HowTo's name: the HowTo JSON-LD is built from this same tuple.
+    howto: tuple[str, tuple[str, ...]] | None = None
 
 
 # Shared copy
@@ -111,8 +119,9 @@ def _a(href: str, text: str) -> str:
     return f'<a href="{escape(href)}">{text}</a>'
 
 
-def _dashboard_steps(c: SiteDomainContext, save: str) -> str:
-    """The route that works from any AI tool: save the page, publish the folder."""
+def _dashboard_steps(c: SiteDomainContext, save: str) -> tuple[str, ...]:
+    """The route that works from any AI tool: save the page, publish the folder. Trusted
+    markup; the page shows them with steps_ol and its HowTo reads the same tuple."""
     naming = (
         "and give the site a name if you like (guest sites get a random one)"
         if c.trial is not None
@@ -126,7 +135,7 @@ def _dashboard_steps(c: SiteDomainContext, save: str) -> str:
         f"pick the folder, {naming}.",
         f"Your site is live at once, at an address like <code>{escape(c.example('my-site'))}</code>. Share the link.",
     )
-    return '<ol class="guide-steps">\n' + "".join(f"<li>{step}</li>\n" for step in steps) + "</ol>\n"
+    return steps
 
 
 def _limits(c: SiteDomainContext) -> str:
@@ -137,7 +146,7 @@ def _limits(c: SiteDomainContext) -> str:
     if c.trial is not None:
         items.append(
             "Free sites are plain web pages: no JavaScript or forms. Ask your AI for HTML and CSS only, and use "
-            "an email link instead of a form. A full account can use JavaScript too."
+            "an email link instead of a form. A Pro account can use JavaScript too."
         )
     items.append("Your site is public: anyone with the link can see it. Leave out anything private.")
     return _ul(items)
@@ -176,7 +185,7 @@ def _account_answer(c: SiteDomainContext) -> str:
 
 def _search_answer(c: SiteDomainContext) -> str:
     if c.index_user_sites:
-        return "Sites in full accounts can show up in search engines; guest and free sites are always marked noindex."
+        return "Sites in paid accounts can show up in search engines; guest and free sites are always marked noindex."
     return "Not by default: every site is marked noindex for search engines, so share the link yourself."
 
 
@@ -358,7 +367,7 @@ def _home_benefits(c: SiteDomainContext) -> str:
     if c.trial is not None:
         limits.append(
             "Free sites are plain web pages: no JavaScript and no forms. "
-            f"{_a(c.api + PRICING_PATH, 'A full account')} can use JavaScript."
+            f"{_a(c.api + PRICING_PATH, 'A Pro account')} can use JavaScript."
         )
     limits.append(f"Every site lives under {escape(c.domain)}: your own domain isn't supported yet.")
     items = "".join(
@@ -391,8 +400,8 @@ def _home_faq(c: SiteDomainContext) -> tuple[tuple[str, str], ...]:
     if c.mcp_url:
         direct = (
             "Claude Code, Cursor and Gemini CLI can publish directly through AgenTack's MCP server, and the Claude "
-            "app through its connector. ChatGPT and Grok can add MCP connectors too, but haven't been tested with "
-            "AgenTack yet: with them, save the page and publish it from the dashboard."
+            "app through its connector. Grok can add MCP connectors too, but hasn't been tested with AgenTack yet: "
+            "save the page and publish it from the dashboard. " + chatgpt_words(bool(c.build_url))
         )
     else:
         direct = (
@@ -441,7 +450,8 @@ def _closing(c: SiteDomainContext, heading: str) -> str:
     return (
         '<section class="sd-closing" aria-labelledby="closing-title">\n'
         f'<h2 id="closing-title">{heading}</h2>\n'
-        "<p>Publish it from the dashboard and share the link in a minute.</p>\n"
+        "<p>Publish it from the dashboard and share the link in a minute. Free to start: "
+        f"{_a(c.api + PRICING_PATH, 'see the plans and pricing')}.</p>\n"
         + _buttons(c, "closing")
         + f'<p class="sd-closing-dev">Publishing from code or an agent? See the {_a(c.developers + "/", "page for developers and agents")} '
         f"and the {_a(c.api + DOCS_PATH, 'API docs')}.</p>\n"
@@ -484,6 +494,7 @@ def _home(c: SiteDomainContext) -> _Page:
 
 
 def _chatgpt(c: SiteDomainContext) -> _Page:
+    steps = _dashboard_steps(c, "Copy the code ChatGPT wrote into a file named <code>index.html</code> in a new, empty folder.")
     inner = (
         _section(
             "ask",
@@ -495,13 +506,9 @@ def _chatgpt(c: SiteDomainContext) -> _Page:
         + _section(
             "publish",
             "2. Save it and publish it",
-            _dashboard_steps(c, "Copy the code ChatGPT wrote into a file named <code>index.html</code> in a new, empty folder."),
+            steps_ol(steps, "step"),
         )
-        + _section(
-            "direct",
-            "Can ChatGPT publish it by itself?",
-            _untested("ChatGPT", "can add custom MCP connectors in developer mode, signing in with OAuth") + _key_note(c),
-        )
+        + _section("direct", "Can ChatGPT publish it by itself?", f"<p>{escape(chatgpt_words(bool(c.build_url)))}</p>\n")
         + _section("good-to-know", "Good to know", _limits(c))
         + _section("more", "Other AI tools", _guide_links(c, skip="/from-chatgpt"))
     )
@@ -524,57 +531,65 @@ def _chatgpt(c: SiteDomainContext) -> _Page:
         "Turn the page ChatGPT wrote into a live website with its own address: what to ask for, how to save "
         "it, and how to publish it in a minute.",
         "Publish a website you made with ChatGPT",
-        "ChatGPT can write a complete web page, and its preview shows how it looks, but the preview isn't a link "
-        "anyone else can open. Here's how to give that page a real address.",
+        # The answer to "How do I put an HTML file from ChatGPT online?"
+        "To put a page from ChatGPT online, save its HTML as <code>index.html</code> in an empty folder and publish "
+        "the folder from the AgenTack dashboard: it is live at once at its own address, like "
+        f"<code>{escape(c.example('my-site'))}</code>. ChatGPT's preview isn't a link anyone else can open.",
         inner,
         faq,
+        howto=("Publish a website you made with ChatGPT", steps),
     )
 
 
 def _claude(c: SiteDomainContext) -> _Page:
+    """Claude already made it: put the artifact or the Claude Code folder online. The steps to
+    add the connector (so Claude publishes by itself) are /connect's on the API host."""
+    steps = _dashboard_steps(
+        c, "Open the artifact, copy its code, and save it as <code>index.html</code> in a new, empty folder. From "
+        "Claude Code, use the folder it wrote."
+    )
     if c.mcp_url:
         direct = (
-            f"<p>In the Claude app, follow the {_a(c.api + CONNECT_PATH + '#claude', 'steps to connect AgenTack')}. "
-            "In Claude Code, add the MCP server once:</p>\n"
+            f"<p>Want Claude to publish the next one itself? {_a(c.api + CONNECT_PATH, 'Connect Claude to AgenTack')} "
+            "once, and Claude replies with the live link. In Claude Code, add the MCP server once:</p>\n"
             f"<pre><code>{escape(mcp_add_command(c.mcp_url))}</code></pre>\n"
-            + _prompt("Publish this page as a website with AgenTack.")
-            + "<p>Claude calls <code>create_website</code> and replies with the live link.</p>\n"
             + _key_note(c)
         )
     else:
         direct = f"<p>Claude Code can publish with one HTTPS request; the {_a(c.api + DOCS_PATH, 'API docs')} show it.</p>\n" + _key_note(c)
     inner = (
-        _section("direct", "Let Claude publish it", direct)
-        + _section(
-            "artifact",
-            "Or publish an artifact yourself",
-            _dashboard_steps(c, "Open the artifact, copy its code, and save it as <code>index.html</code> in a new, empty folder."),
-        )
+        _section("artifact", "Publish an artifact or a folder", steps_ol(steps, "step"))
+        + _section("direct", "Or let Claude publish it", direct)
         + _section("good-to-know", "Good to know", _limits(c))
         + _section("more", "Other AI tools", _guide_links(c, skip="/from-claude"))
     )
     faq = (
-        ("Does Claude need anything installed?", "No. AgenTack's MCP server runs online; Claude connects to it by URL."),
+        ("Do I need the connector to publish an artifact?", "No. Save the artifact's code as index.html and publish "
+         "the folder from the dashboard. The connector is only for letting Claude publish by itself."),
         (
-            "Can Claude update a site it published?",
-            "Yes. A site can be replaced with a new version, keeping its address, or deleted.",
+            "Can I update a site after publishing it?",
+            "Yes. Publish a new version and it replaces the old one, keeping its address, or delete it.",
         ),
         ("Will my site show up on Google?", _search_answer(c)),
     )
     return _Page(
         "/from-claude",
-        "Publish a Website From Claude · AgenTack",
-        "Let Claude publish the page it wrote, through AgenTack's MCP server in the Claude app or Claude Code, "
-        "or publish an artifact yourself from the dashboard.",
-        "Publish a website from Claude",
-        "Claude writes web pages as artifacts, and Claude Code writes whole sites into folders. Either way, "
-        "AgenTack gives the result its own address.",
+        "Put a Claude Artifact Online With Its Own Link · AgenTack",
+        "Already have an artifact from Claude or a folder from Claude Code? Save it, publish it from the "
+        "AgenTack dashboard, and share the live link in a minute.",
+        "Put what Claude made online",
+        # The answer to "How do I put a Claude artifact online?"
+        "To put an artifact Claude made online, copy its code into <code>index.html</code> in an empty folder and "
+        "publish the folder from the AgenTack dashboard: it gets its own address at once. A Claude Code folder "
+        "works the same way.",
         inner,
         faq,
+        howto=("Put a Claude artifact online", steps),
     )
 
 
 def _gemini(c: SiteDomainContext) -> _Page:
+    steps = _dashboard_steps(c, "Copy the code Gemini wrote and save it as <code>index.html</code> in a new, empty folder.")
     if c.mcp_url:
         cli = (
             "<p>Add AgenTack to <code>~/.gemini/settings.json</code>:</p>\n"
@@ -588,7 +603,7 @@ def _gemini(c: SiteDomainContext) -> _Page:
         _section(
             "app",
             "From the Gemini app",
-            _dashboard_steps(c, "Copy the code Gemini wrote and save it as <code>index.html</code> in a new, empty folder.")
+            steps_ol(steps, "step")
             + _untested("the Gemini app", "can connect custom apps in some accounts"),
         )
         + _section("cli", "From Gemini CLI", cli)
@@ -609,14 +624,18 @@ def _gemini(c: SiteDomainContext) -> _Page:
         "Put the page Gemini wrote online: save it from the Gemini app and publish it from the dashboard, or let "
         "Gemini CLI publish it through AgenTack's MCP server.",
         "Publish a website you made with Gemini",
-        "Gemini can write a web page in the chat or build one in its canvas. Here's how to put that page online "
-        "with its own address.",
+        # The answer to "How do I put a website from Gemini online?"
+        "To put a page Gemini wrote online, save its code as <code>index.html</code> in an empty folder and "
+        "publish the folder from the AgenTack dashboard: it gets its own address at once."
+        + (" Gemini CLI can also publish it for you." if c.mcp_url else ""),
         inner,
         faq,
+        howto=("Publish a website you made with Gemini", steps),
     )
 
 
 def _grok(c: SiteDomainContext) -> _Page:
+    steps = _dashboard_steps(c, "Copy the code Grok wrote and save it as <code>index.html</code> in a new, empty folder.")
     inner = (
         _section(
             "ask",
@@ -627,7 +646,7 @@ def _grok(c: SiteDomainContext) -> _Page:
         + _section(
             "publish",
             "2. Save it and publish it",
-            _dashboard_steps(c, "Copy the code Grok wrote and save it as <code>index.html</code> in a new, empty folder."),
+            steps_ol(steps, "step"),
         )
         + _section(
             "direct",
@@ -651,14 +670,17 @@ def _grok(c: SiteDomainContext) -> _Page:
         "Turn the web page Grok wrote into a live site with its own address: save the code, publish the folder "
         "from the AgenTack dashboard, and share the link.",
         "Publish a website you made with Grok",
-        "Grok can write the HTML and CSS for a page in one answer. To turn that answer into a website people "
-        "can visit, give it an address on AgenTack.",
+        # The answer to "How do I turn Grok's code into a website?"
+        "To turn Grok's code block into a website, save it as <code>index.html</code> in an empty folder and "
+        "publish the folder from the AgenTack dashboard: it is live at once at its own address.",
         inner,
         faq,
+        howto=("Publish a website you made with Grok", steps),
     )
 
 
 def _cursor(c: SiteDomainContext) -> _Page:
+    steps = _dashboard_steps(c, "Make sure the site's folder has an <code>index.html</code> at its top level.")
     if c.mcp_url:
         direct = (
             "<p>Add AgenTack to <code>~/.cursor/mcp.json</code>:</p>\n"
@@ -677,7 +699,7 @@ def _cursor(c: SiteDomainContext) -> _Page:
         + _section(
             "folder",
             "Or publish the folder yourself",
-            _dashboard_steps(c, "Make sure the site's folder has an <code>index.html</code> at its top level."),
+            steps_ol(steps, "step"),
         )
         + _section("good-to-know", "Good to know", _limits(c))
         + _section(
@@ -692,7 +714,7 @@ def _cursor(c: SiteDomainContext) -> _Page:
         (
             "Does it work with a build step, like React or Vite?",
             "Publish the built output (usually the dist or build folder), with relative paths and classic script "
-            "tags. It needs JavaScript, so it runs on a full account, not on a free site.",
+            "tags. It needs JavaScript, so it runs on a Pro account, not on a free site.",
         ),
         ("Will my site show up on Google?", _search_answer(c)),
     )
@@ -702,10 +724,17 @@ def _cursor(c: SiteDomainContext) -> _Page:
         "Let Cursor's agent publish the site it built through AgenTack's MCP server, or publish the folder "
         "yourself from the dashboard, and get a live link.",
         "Publish a website from Cursor",
-        "Cursor builds sites in a folder on your computer. AgenTack puts that folder online, and Cursor's agent "
-        "can do it without leaving the editor.",
+        # The answer to "How do I publish a website from Cursor?"
+        (
+            "To publish a site from Cursor, add AgenTack's MCP server to Cursor once and ask its agent to publish "
+            "the folder: it replies with the live link. You can also upload the folder in the AgenTack dashboard."
+            if c.mcp_url
+            else "To publish a site from Cursor, upload its folder in the AgenTack dashboard, or let Cursor's agent "
+            "send it in one HTTPS request: either way you get a live link."
+        ),
         inner,
         faq,
+        howto=("Publish the folder Cursor built", steps),
     )
 
 
@@ -769,8 +798,10 @@ def _names(c: SiteDomainContext) -> _Page:
         f"How site names work on {c.domain}: the rules, what happens when you don't pick one, how renaming "
         "works and how long an old name stays reserved.",
         "Choosing your website's name",
+        # The answer to "How do I choose my website's name?"
         f"A site's name is the first part of its address: <code>{escape(c.example('my-portfolio'))}</code> is "
-        "named <code>my-portfolio</code>.",
+        f"named <code>my-portfolio</code>. Names are {NAME_MIN} to {NAME_MAX} lowercase letters, digits and "
+        "hyphens; if you don't choose one, AgenTack names the site after the page's title.",
         inner,
         faq,
     )
@@ -795,8 +826,8 @@ def _keep(c: SiteDomainContext) -> _Page:
         _section(
             "how",
             "How to keep it",
-            '<ol class="guide-steps">\n' + "".join(f"<li>{step}</li>\n" for step in steps) + "</ol>\n"
-            "<p>Do it before your guest time ends: once it has run out, the sites are removed and confirming the "
+            steps_ol(steps, "step")
+            + "<p>Do it before your guest time ends: once it has run out, the sites are removed and confirming the "
             "link changes nothing.</p>\n",
         )
         + _section(
@@ -817,7 +848,7 @@ def _keep(c: SiteDomainContext) -> _Page:
         + _section(
             "more",
             "Need more than a free account?",
-            f"<p>{_a(c.api + PRICING_PATH, 'What a full account adds')}, and how to get one.</p>\n",
+            f"<p>{_a(c.api + PRICING_PATH, 'See the plans and pricing')}: what Pro and Scale add, and how to upgrade.</p>\n",
         )
         + _section("guides", "Publishing from your AI tool", _guide_links(c))
     )
@@ -848,6 +879,7 @@ def _keep(c: SiteDomainContext) -> _Page:
         "same address.",
         inner,
         faq,
+        howto=("Keep your guest site online", steps),
     )
 
 
@@ -869,6 +901,7 @@ def _json_ld(c: SiteDomainContext, page: _Page) -> tuple[dict, ...]:
         "url": f"{c.apex}{page.path}",
         "inLanguage": "en",
         "dateModified": updated(page.path),
+        "image": image_ld(page_image(c.api, "site:" + page.path)[0]),
         "isPartOf": {"@type": "WebSite", "name": SITE_NAME, "url": f"{c.apex}/"},
         "publisher": {"@type": "Organization", "name": "AgenTack", "url": f"{c.api}/"},
     }
@@ -887,7 +920,10 @@ def _json_ld(c: SiteDomainContext, page: _Page) -> tuple[dict, ...]:
             {"@type": "ListItem", "position": 2, "name": _CRUMBS[page.path], "item": f"{c.apex}{page.path}"},
         ],
     }
-    return (article, faq, crumbs)
+    if page.howto is None:
+        return (article, faq, crumbs)
+    name, steps = page.howto
+    return (article, faq, crumbs, howto_ld(f"{c.apex}{page.path}", name, steps, "step"))
 
 
 def _header(c: SiteDomainContext) -> str:
@@ -922,7 +958,8 @@ def _render(c: SiteDomainContext, page: _Page) -> bytes:
             + "</article>\n"
             + _closing(c, "Ready to put your page online?")
         )
-    seo = Seo(page.title, page.description, f"{c.apex}{page.path}", f"{c.api}{OG_IMAGE_PATH}", json_ld=_json_ld(c, page))
+    image, alt = page_image(c.api, "site:" + page.path)
+    seo = Seo(page.title, page.description, f"{c.apex}{page.path}", image, json_ld=_json_ld(c, page), image_alt=alt)
     return render_page(
         page.h1,
         body,

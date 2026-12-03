@@ -261,8 +261,8 @@ def test_the_organization_has_the_founder_person_only_when_set(founder_api, plai
         assert "founder" not in org
 
 
-def test_about_has_no_json_ld_without_a_founder(plain_api):
-    assert json_ld(plain_api.get("/about").text) == []
+def test_about_has_only_its_breadcrumbs_without_a_founder(plain_api):
+    assert [b["@type"] for b in json_ld(plain_api.get("/about").text)] == ["BreadcrumbList"]
 
 
 def test_site_labels():

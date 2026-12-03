@@ -682,7 +682,9 @@ name: trial and kept sites send `X-Robots-Tag: noindex, nofollow`, and standard 
 uploaded HTML is never changed. An expired trial site answers 410 Gone; any other miss is
 the usual 404. After changing the logo, redraw the favicons with
 `uv run python scripts/make_favicons.py` (needs `rsvg-convert`) and the social card and
-home-screen icons with `uv run --with pillow python scripts/make_og_image.py`.
+home-screen icons with `uv run --with pillow python scripts/make_og_image.py`. The pages people share each have their own card (`/og/<name>.png`, text
+in `app/ui/og.py`): after changing that text or the logo, redraw them with
+`uv run --with pillow python scripts/make_og_cards.py`.
 
 **Admin page.** Set `ADMIN_PASSWORD` (at least 16 characters; try
 `openssl rand -base64 24`) to get `/admin`: the operator's view of the server, and the

@@ -133,7 +133,9 @@ def test_api_pages_have_full_head_tags(api, path, title, description, canonical)
     assert meta["og:title"] == meta["twitter:title"] == title
     assert meta["og:description"] == meta["twitter:description"] == description
     assert meta["og:url"] == canonical
-    assert meta["og:image"] == meta["twitter:image"] == f"{API}/og-image.png"
+    # The home page has its own card; the docs keep the shared one.
+    own = {"/": f"{API}/og/home.png"}.get(path, f"{API}/og-image.png")
+    assert meta["og:image"] == meta["twitter:image"] == own
     assert meta["og:site_name"] == "AgenTack"
     assert meta["twitter:card"] == "summary_large_image"
     assert "robots" not in meta

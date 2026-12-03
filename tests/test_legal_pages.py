@@ -21,6 +21,7 @@ from app.api.pages import PAGE_HEADERS, PUBLIC_PAGE_CACHE
 from app.legal import LEGAL_VERSION, Legal, accepted
 from app.sites.main import create_app as create_sites
 from app.storage import db
+from app.ui import HEADER_JS_URL
 from app.ui.pages import APEX_GUIDES, FOOTER_GUIDES, GUIDE_PATHS, site_footer
 
 API = "http://localhost:8000"
@@ -82,8 +83,9 @@ def test_each_page_has_one_h1_the_header_the_footer_and_no_script(legal_api, pat
     assert page.count("<h1") == 1
     assert page.count('<header class="ag-header">') == 1 and page.count('<footer class="site-footer">') == 1
     assert '<body class="ag-home ag-app">' in page
-    # No JavaScript at all: no script tag of any kind (not even JSON-LD), no analytics.
-    assert "<script" not in page and "analytics.js" not in page
+    # No JavaScript but the header's sign-in state (/header.js): no other script tag of any
+    # kind (not even JSON-LD), no analytics.
+    assert page.count("<script") == 1 and f'<script src="{HEADER_JS_URL}"></script>' in page and "analytics.js" not in page
     # Nothing from other sites: every href/src is this origin, a mailto or the page's own URL.
     for tag, attrs in parse_page(page).tags:
         for name in ("href", "src", "srcset", "action"):

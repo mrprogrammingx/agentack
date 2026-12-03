@@ -16,7 +16,7 @@ from helpers import offsite_references, parse_page
 
 from app import config, trial_rules
 from app.api.main import create_app as create_api
-from app.ui import UI_CSS_BYTES
+from app.ui import HEADER_JS_URL, UI_CSS_BYTES
 from app.ui.pages import DEFINITION, DEMO_ASKS, DEMO_ORDER, DEMO_SLUG, ProductFacts, TrialInfo, api_home, connect_page
 
 MCP = "https://mcp.example.com/mcp"
@@ -111,9 +111,11 @@ def test_the_claude_logo_shows_only_when_its_file_is_there():
 @pytest.mark.parametrize("kwargs", [{}, {"trial": False}, {"mcp": False}, {"trial": False, "mcp": False}])
 def test_no_script_no_style_and_nothing_offsite(kwargs):
     page = _home(**kwargs)
-    # The only <script> tags are JSON-LD data blocks, which browsers never run.
+    # The only <script> tags are JSON-LD data blocks, which browsers never run, and the
+    # header's sign-in state (/header.js, same origin).
     scripts = [a for t, a in parse_page(page).tags if t == "script"]
-    assert scripts and all(a == {"type": "application/ld+json"} for a in scripts)
+    assert scripts and all(a in ({"type": "application/ld+json"}, {"src": HEADER_JS_URL}) for a in scripts)
+    assert scripts.count({"src": HEADER_JS_URL}) == 1
     assert " style=" not in page and "<style" not in page
     assert offsite_references(page) == []
     for part in (_section(page),):
@@ -164,7 +166,7 @@ def test_without_an_mcp_url_there_is_no_add_to_claude_and_no_agent_card():
 
 def test_without_free_keys_it_is_start_free_and_no_popup():
     section = _section(_home(trial=False))
-    assert ('<a class="ag-pill ag-pill-outline hero-btn" href="/login">Start free</a>') in section
+    assert ('<a class="ag-pill ag-pill-outline hero-btn ag-out" href="/login">Start free</a>') in section
     assert "popover" not in section and "guest sites" not in section and "I have my website files" not in section
     assert "Try it in your browser" not in section and "demo-fallback" not in section
     assert 'href="/connect#claude"' in section  # Add to Claude stays
@@ -173,7 +175,7 @@ def test_without_free_keys_it_is_start_free_and_no_popup():
 def test_with_neither_it_is_only_start_free():
     main = _main(_section(_home(trial=False, mcp=False)))
     cta = re.search(r'<div class="hero-cta">\n(.*?)</div>', main, re.S).group(1)
-    assert cta == '<a class="ag-pill ag-pill-navy hero-btn" href="/login">Start free</a>\n'
+    assert cta == '<a class="ag-pill ag-pill-navy hero-btn ag-out" href="/login">Start free</a>\n'
     assert "demo-fact" not in main and "Other MCP clients" not in main
 
 

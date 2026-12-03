@@ -219,8 +219,10 @@ def test_api_home_has_the_agentack_header_and_the_works_today_hero(api):
     assert "Docs</a>" not in text.split("</header>")[0]  # no agent page in the header
     assert '<a href="/connect">' not in text  # no MCP URL in tests: no /connect, so no Connect
     assert ">GitHub</a>" not in text  # no repository configured in tests
-    assert '<a class="ag-pill ag-pill-outline" href="/dashboard" data-track="open_dashboard_click">Dashboard</a>' in text
-    assert '<a class="ag-pill ag-pill-navy" href="/login">Start free</a>' in text
+    # Signed out by default (the page is cached); header.js switches to Dashboard.
+    assert '<a class="ag-pill ag-pill-outline ag-auth ag-out" href="/login">Sign in</a>' in text
+    assert '<a class="ag-pill ag-pill-navy ag-auth ag-in" href="/dashboard" data-track="open_dashboard_click">Dashboard</a>' in text
+    assert '<a class="ag-pill ag-pill-navy ag-auth ag-out" href="/login">Start free</a>' in text
     assert '<h1 id="ag-title">Ask your agent for a site. Get a live link back.</h1>' in text
     # The unfinished builder is no longer on the first screen: no disabled controls anywhere.
     assert "<textarea" not in text and "disabled" not in text and "ag-box" not in text

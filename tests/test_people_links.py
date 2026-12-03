@@ -135,7 +135,7 @@ def test_the_header_names_only_people_pages(people_pages):
         header = page.split("<header", 1)[1].split("</header>", 1)[0]
         hrefs = [href for href, _ in links("<header" + header + "</header>")]
         assert not any(agent_target(h) for h in hrefs), (name, hrefs)
-        assert '<a class="ag-pill ag-pill-navy" href="/login">Start free</a>' in header, name
+        assert '<a class="ag-pill ag-pill-navy ag-auth ag-out" href="/login">Start free</a>' in header, name
         assert ('href="/connect">Connect</a>' in header) == ("/connect" in people_pages), name
 
 

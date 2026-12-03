@@ -7,7 +7,7 @@ import pytest
 from helpers import parse_page
 from test_trial_keys import clock, fake_turnstile, trial_api, trial_settings  # noqa: F401 (fixtures)
 
-from app.ui import DASHBOARD_JS_BYTES
+from app.ui import DASHBOARD_JS_BYTES, HEADER_JS_URL
 
 FORBIDDEN = [
     "innerHTML",
@@ -80,7 +80,8 @@ def test_script_keeps_the_key_in_a_closure(served_js):
 
 def test_page_loads_only_the_dashboard_script(page):
     parts = parse_page(page)
-    assert parts.scripts == [({"src": "/dashboard.js", "defer": None}, "")]
+    # The header's sign-in state first (in <head>, not deferred), then the page's own.
+    assert parts.scripts == [({"src": HEADER_JS_URL}, ""), ({"src": "/dashboard.js", "defer": None}, "")]
     assert parts.styles == []
     for tag, attrs in parts.tags:
         assert not [a for a in attrs if a.lower().startswith("on")], tag

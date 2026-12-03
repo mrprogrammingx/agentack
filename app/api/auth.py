@@ -46,7 +46,7 @@ async def require_site_access(request: Request) -> int:
 
 
 async def _session_key(request: Request) -> int:
-    from app.api.email_login import same_origin, session_cookie  # email_login imports this module's router chain
+    from app.api.email_login import clear_marker_header, same_origin, session_cookie  # email_login imports this module's router chain
 
     login = getattr(request.app.state, "email_login", None)
     session, old_name = session_cookie(request)
@@ -56,7 +56,9 @@ async def _session_key(request: Request) -> int:
         raise unauthorized("missing API key")
     found = await run_in_threadpool(login.session_key, session)
     if found is None:
-        raise unauthorized("missing API key")
+        error = unauthorized("missing API key")
+        error.headers = {**(error.headers or {}), "Set-Cookie": clear_marker_header()}
+        raise error
     key_id, renewed = found
     # GET /v1/account sends a fresh 30-day cookie when the session was just renewed, and
     # the cookie under its new name when it came under the old one.

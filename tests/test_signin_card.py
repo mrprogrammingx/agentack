@@ -265,7 +265,7 @@ def test_the_dashboard_page_header_does_not_link_to_itself(web):
     the same page: the page is marked (ag-dash) and ui.css hides them there."""
     page = web.get("/login").text
     assert '<body class="ag-home ag-app ag-dash"' in page
-    assert ".ag-dash .ag-cta {\n  display: none;\n}" in web.get("/ui.css").text
+    assert ".ag-dash .ag-cta,\n.ag-dash .ag-menu-panel .ag-auth {\n  display: none;\n}" in web.get("/ui.css").text
 
 
 def test_the_site_count_is_said_once(web):

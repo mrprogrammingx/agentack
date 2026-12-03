@@ -6,6 +6,7 @@ read from disk once, at import; nothing is read per request.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 from dataclasses import dataclass, field
@@ -22,6 +23,15 @@ QR_JS_BYTES: bytes = (_HERE / "qr.js").read_bytes()
 HOME_JS_BYTES: bytes = (_HERE / "home.js").read_bytes()
 GUEST_JS_BYTES: bytes = (_HERE / "guest.js").read_bytes()
 ANALYTICS_JS_BYTES: bytes = (_HERE / "analytics.js").read_bytes()
+# The AgenTack header's sign-in state (header.js): every API page with that header loads it
+# in <head>, not deferred, so the first paint already has the right buttons.
+HEADER_JS_BYTES: bytes = (_HERE / "header.js").read_bytes()
+HEADER_SCRIPT = "/header.js"
+# Pages load it as HEADER_JS_URL, versioned by its bytes and cached for a year: a blocking
+# script that every page view had to fetch again would hold up the first paint. A new
+# header.js gets a new URL. The plain /header.js stays no-store.
+HEADER_JS_VERSION = hashlib.sha256(HEADER_JS_BYTES).hexdigest()[:16]
+HEADER_JS_URL = f"{HEADER_SCRIPT}?v={HEADER_JS_VERSION}"
 ANALYTICS_SCRIPT = "/static/analytics.js"
 
 
@@ -264,6 +274,10 @@ def render_page(
         *favicon_links,
         css,
     ]
+    # Only on the API host ("link"): the sites host inlines this page and has no header.js,
+    # and its header never knows the sign-in (another site), so it stays signed out.
+    if css_mode == "link" and header_html is not None and 'class="ag-header"' in header_html:
+        head.append(f'<script src="{html.escape(HEADER_JS_URL)}"></script>')
     head += [f'<script src="{html.escape(src)}" defer></script>' for src in scripts]
     return (
         "<!doctype html>\n"

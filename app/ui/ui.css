@@ -2368,6 +2368,17 @@ td {
   outline-offset: -3px;
 }
 
+/* Sign-in state (pages.header_html, header.js). The header holds the buttons for every
+   state and only hides: signed out (no data-ag-signed on the root element, which is also
+   what caches, people without JavaScript and the sites host get) it is Sign in and Start
+   free; signed in, Dashboard; as a guest, Dashboard and Keep my sites. On phones the row
+   keeps the navy pill and the Menu holds the outline one's link (rule below). */
+:root:not([data-ag-signed]) .ag-in,
+:root:not([data-ag-signed="guest"]) .ag-guest,
+:root[data-ag-signed] .ag-out {
+  display: none;
+}
+
 @media (max-width: 47.9375rem) {
   .ag-header {
     flex-wrap: nowrap;
@@ -5308,10 +5319,11 @@ td {
 }
 
 /* The people's dashboard page (/login and /dashboard, pages.dashboard_page): the header's
-   Dashboard and Start free would only lead back to this same page, so they step aside;
-   the nav (and the phone Menu) stay. Signed out, the card is the page: it gets the room
+   sign-in buttons (Sign in, Start free, Dashboard, Keep my sites) would only lead back to
+   this same page, so they step aside, in the Menu too; the nav links stay. Signed out, the card is the page: it gets the room
    the Dashboard heading had. */
-.ag-dash .ag-cta {
+.ag-dash .ag-cta,
+.ag-dash .ag-menu-panel .ag-auth {
   display: none;
 }
 

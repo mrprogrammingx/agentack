@@ -15,6 +15,7 @@ from test_trial_keys import SALT, clock  # noqa: F401 (fixtures)
 from app import config
 from app.api.main import create_app as create_api
 from app.api.pages import PAGE_CSP
+from app.ui import HEADER_JS_URL
 
 BUILD = "https://build.example.com"
 PROVIDERS = "Google (Gemini) & <OpenRouter>"
@@ -65,8 +66,9 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     parts = parse_page(r.text)
     scripts = [attrs.get("src") for attrs, text in parts.scripts]
-    # The QR code encoder first (deferred scripts run in order), then the page's own.
-    assert scripts == ["/qr.js", "/build.js"]
+    # The header's sign-in state (in <head>, not deferred), then the QR code encoder
+    # (deferred scripts run in order), then the page's own.
+    assert scripts == [HEADER_JS_URL, "/qr.js", "/build.js"]
     assert all(text.strip() == "" for _, text in parts.scripts)  # no inline script
     assert not parts.styles
     assert all(not name.startswith("on") for _, attrs in parts.tags for name in attrs)
@@ -256,9 +258,9 @@ def test_the_home_page_prompt_box_hands_over_to_build(on):
     assert "Voice" not in home and "ag-mode" not in home and "▾" not in home
     assert 'aria-disabled="true"' not in home and "Coming soon" not in home
     assert '<textarea id="home-message" data-clarity-mask="True"' in home
-    # Its only script is /compose.js; no inline script, and the home page's CSP is unchanged
+    # Its own script is /compose.js (after the header's /header.js); no inline script, and the home page's CSP is unchanged
     # (data: thumbnails, no blob:, no build service).
-    assert [attrs.get("src") for attrs, _ in parts.scripts if attrs.get("src")] == ["/compose.js"]
+    assert [attrs.get("src") for attrs, _ in parts.scripts if attrs.get("src")] == [HEADER_JS_URL, "/compose.js"]
     assert all(text.strip() == "" for attrs, text in parts.scripts if attrs.get("type") != "application/ld+json")
     assert r.headers["content-security-policy"] == PAGE_CSP and "form-action 'none'" in PAGE_CSP
     js = on.get("/compose.js")

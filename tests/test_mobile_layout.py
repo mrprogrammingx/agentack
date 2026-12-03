@@ -223,3 +223,57 @@ def test_no_page_scrolls_sideways_on_a_360px_phone(phone):
         if scroll > client:
             wide[url] = scroll
     assert wide == {}, f"wider than {WIDTH} px: {wide}"
+
+
+def _measure(browser: Browser, url: str, expression: str):
+    browser.send("Page.navigate", {"url": url})
+    browser.wait_for("Page.loadEventFired")
+    result = browser.send("Runtime.evaluate", {
+        "expression": f"document.fonts.ready.then(() => ({expression}))", "awaitPromise": True, "returnByValue": True,
+    })
+    return result["result"]["value"]
+
+
+def _desktop(browser: Browser, width: int, height: int = 720) -> None:
+    browser.send("Emulation.setDeviceMetricsOverride",
+                 {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+
+
+def test_no_page_scrolls_sideways_or_wraps_its_header_at_1024px(phone):
+    """The narrowest desktop: nothing wider than the window, and the header's links and
+    buttons on one line (their middles at one height)."""
+    _desktop(phone, 1024)
+    wide, wrapped = {}, {}
+    for url in phone.urls:
+        scroll, client, rows = _measure(phone, url, (
+            "[document.documentElement.scrollWidth, document.documentElement.clientWidth,"
+            " new Set([...document.querySelectorAll('header a, header button')]"
+            ".filter(e => e.getClientRects().length).map(e => { const b = e.getBoundingClientRect();"
+            " return Math.round((b.top + b.bottom) / 4); })).size]"
+        ))
+        if scroll > client:
+            wide[url] = scroll
+        if rows > 1:
+            wrapped[url] = rows
+    assert wide == {}, f"wider than 1024 px: {wide}"
+    assert wrapped == {}, f"header on more than one line at 1024 px: {wrapped}"
+
+
+def test_running_text_keeps_a_readable_measure_on_wide_screens(phone):
+    """At 1440 px no paragraph of the guides, legal pages or the home page's sections runs
+    wider than --measure (38rem: about 80 characters)."""
+    _desktop(phone, 1440, 900)
+    too_wide = {}
+    for path in ("/", "/about", "/terms", "/privacy", "/security", "/pricing", "/personal-website"):
+        widest = _measure(phone, API + path, (
+            "Math.max(0, ...[...document.querySelectorAll('.legal > p, .legal > ul > li, .section > p, .ag-demo-text')]"
+            ".map(e => e.getBoundingClientRect().width))"
+        ))
+        if widest > 38 * 16 + 1:
+            too_wide[path] = widest
+    for url in (APEX + "/from-chatgpt", APEX + "/site-names"):
+        widest = _measure(phone, url, "Math.max(0, ...[...document.querySelectorAll('.sd-guide > section:not(.sd-faq) p')]"
+                                      ".map(e => e.getBoundingClientRect().width))")
+        if widest > 38 * 16 + 1:
+            too_wide[url] = widest
+    assert too_wide == {}, f"text wider than 38rem: {too_wide}"

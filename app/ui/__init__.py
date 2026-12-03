@@ -154,6 +154,10 @@ DEMO_VIDEO_PATH = "/agentack-demo.mp4"
 DEMO_VIDEO_BYTES: bytes = (_MEDIA / "agentack-demo.mp4").read_bytes()
 DEMO_POSTER_PATH = "/agentack-demo-poster.jpg"
 DEMO_POSTER_BYTES: bytes = (_MEDIA / "agentack-demo-poster.jpg").read_bytes()
+# The same frame at the video's own 1920 px, for wide or high-density screens (a srcset
+# picks it), where the 1152 px poster looks soft.
+DEMO_POSTER_LARGE_PATH = "/agentack-demo-poster-1920.jpg"
+DEMO_POSTER_LARGE_BYTES: bytes = (_MEDIA / "agentack-demo-poster-1920.jpg").read_bytes()
 # The same walk cut for phones (1080 x 1920, also with sound): narrow screens get it (a
 # <source media> in pages._demo_video), and its poster, also without captions.
 DEMO_VERTICAL_PATH = "/agentack-demo-vertical.mp4"

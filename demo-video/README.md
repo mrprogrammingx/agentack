@@ -69,6 +69,12 @@ ffmpeg -y -i app/ui/media/agentack-demo.mp4 -an -c:v copy -movflags +faststart -
 ffmpeg -y -i demo-video/out/poster.png -vf scale=1152:-2 -q:v 8 -map_metadata -1 app/ui/media/agentack-demo-poster.jpg && cp app/ui/media/agentack-demo-poster.jpg docs/images/
 ```
 
+Wide and high-density screens get the full-size frame (a `srcset` picks it; keep it under 160 KB):
+
+```bash
+ffmpeg -y -i demo-video/out/poster.png -q:v 8 -map_metadata -1 app/ui/media/agentack-demo-poster-1920.jpg
+```
+
 Phones (up to 40rem wide) get the vertical cut instead, `app/ui/media/agentack-demo-vertical.mp4`
 with `app/ui/media/agentack-demo-vertical-poster.jpg` (keep the poster under 80 KB):
 

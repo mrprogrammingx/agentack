@@ -55,6 +55,8 @@
   --radius: 14px;
   --radius-lg: 26px;
   --gutter: clamp(1rem, 4vw, 2rem);
+  /* The widest a column of running text gets: about 80 characters of body text. */
+  --measure: 38rem;
   /* Headings use the same sans as the AgenTack pages (the name is kept for older rules). */
   --serif: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
@@ -748,7 +750,7 @@ details ul {
 }
 
 .section > p {
-  max-width: 42rem;
+  max-width: var(--measure);
 }
 
 .duo {
@@ -1544,22 +1546,28 @@ td {
   }
 
   .t-line:nth-child(4)::after {
-    animation-duration: 1.5s;
+    animation-duration: 0.85s;
     animation-delay: 4.1s;
-    animation-timing-function: steps(68), step-end;
+    animation-timing-function: steps(38), step-end;
+  }
+
+  .t-line:nth-child(5)::after {
+    animation-duration: 0.85s;
+    animation-delay: 5.05s;
+    animation-timing-function: steps(37), step-end;
   }
 
   .t-out,
   .t-wait {
-    animation: rise 0.45s ease-out 5.9s backwards;
+    animation: rise 0.45s ease-out 6.05s backwards;
   }
 
   .t-wait {
-    animation-delay: 6.3s;
+    animation-delay: 6.45s;
   }
 
   .caret {
-    animation: blink 1.1s step-end 6.3s 8;
+    animation: blink 1.1s step-end 6.45s 8;
   }
 
   .float {
@@ -2195,6 +2203,17 @@ td {
   border-radius: 24px;
   background: linear-gradient(160deg, #22406a, var(--ag-navy) 60%, #12213a);
   color: #ffffff;
+}
+
+/* Wide screens: the band is as wide as the sections around it, and its copy keeps the
+   text measure, so the terminal sits beside the copy instead of under it (stacked, the
+   band's top right was empty). */
+@media (min-width: 64rem) {
+  .ag-example {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: center;
+    gap: clamp(2rem, 4vw, 3.5rem);
+  }
 }
 
 .ag-example h2,
@@ -2935,6 +2954,14 @@ td {
   background: transparent;
 }
 
+/* Wider screens: the video keeps a margin of its own inside the page's gutter, so its
+   frame and shadow never run to the window's edges at 1024 px, and stops at 64rem. */
+@media (min-width: 40.0625rem) {
+  .ag-demo {
+    width: min(64rem, 100% - 5vw);
+  }
+}
+
 /* Phones get the vertical cut (pages.DEMO_NARROW: keep the two widths in step), as tall as
    it can be while it stays within 80% of the screen's height. */
 @media (max-width: 40rem) {
@@ -2947,7 +2974,7 @@ td {
 }
 
 .ag-demo-text {
-  max-width: 44rem;
+  max-width: 34rem;
   margin: 1rem auto 0;
   color: var(--muted);
   font-size: 0.95rem;
@@ -3251,7 +3278,7 @@ td {
 
 /* About, Privacy Policy and Terms of Service: one readable column under the light hero. */
 .legal {
-  max-width: 46rem;
+  max-width: var(--measure);
   margin: 0 auto;
 }
 
@@ -3438,7 +3465,18 @@ td {
   margin-right: auto;
 }
 
-/* On the home page the guides are cards in a row, like How it works above them. */
+/* On the home page the guides are cards in a row, like How it works above them, and as
+   wide as it: the guides and the developers' band don't stop at .section's 56rem. Their
+   running text keeps its own measure (.section > p). */
+.ag-home .guides,
+.ag-home .ag-example {
+  max-width: none;
+}
+
+.ag-home .ag-example .term {
+  max-width: none;
+}
+
 .guides .guide-list {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }
@@ -3963,8 +4001,9 @@ td {
   color: var(--border-strong);
 }
 
+/* The guides' steps are cards: the column is the text measure plus the cards' padding. */
 .sd-guide {
-  max-width: 50rem;
+  max-width: calc(var(--measure) + 4rem);
 }
 
 .sd-guide > section:not(.sd-faq) {
@@ -4034,6 +4073,13 @@ td {
     width: min(66rem, calc(100vw - 2 * var(--gutter)));
     transform: translateX(-50%);
     grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  }
+
+  /* One level alone stays in the text column: stretched to 66rem its lines run long. */
+  .sd-cards-pricing:has(> :only-child) {
+    left: 0;
+    width: auto;
+    transform: none;
   }
 }
 

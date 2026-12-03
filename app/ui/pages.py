@@ -18,6 +18,7 @@ from app.legal import ABOUT_PATH, LEGAL_VERSION, NO_LEGAL, PRIVACY_PATH, TERMS_P
 from app.trial_rules import TrialLimits
 from app.ui import (
     CLIENT_LOGOS,
+    DEMO_POSTER_LARGE_PATH,
     DEMO_POSTER_PATH,
     DEMO_SECONDS,
     DEMO_VERTICAL_PATH,
@@ -174,7 +175,10 @@ def _terminal(api: str, address: str) -> str:
         f'<span class="t-line t-cmd">curl -X POST {api}/v1/sites \\</span>',
         '<span class="t-line">  -H "Authorization: Bearer $AGENTACK_API_KEY" \\</span>',
         '<span class="t-line">  -H "Content-Type: application/json" \\</span>',
-        "<span class=\"t-line\">  -d '{\"files\":[{\"path\":\"index.html\",\"content\":\"&lt;h1&gt;Hello&lt;/h1&gt;\"}]}'</span>",
+        # The JSON on two lines (still valid shell and JSON), so no line is much wider than
+        # the Authorization one and the card fits beside the copy on wide screens.
+        "<span class=\"t-line\">  -d '{\"files\":[{\"path\":\"index.html\",</span>",
+        '<span class="t-line">       "content":"&lt;h1&gt;Hello&lt;/h1&gt;"}]}\'</span>',
         f'<span class="t-out"><span class="t-ok">✓ published</span> {address}</span>',
         '<span class="t-cmd t-wait"><span class="caret"></span></span>',
     )
@@ -1774,7 +1778,9 @@ def _demo_video() -> str:
         '<div class="ag-demo-frame">\n'
         '<picture class="ag-demo-poster">'
         f'<source srcset="{DEMO_VERTICAL_POSTER_PATH}" media="{DEMO_NARROW}" width="720" height="1280">'
-        f'<img src="{DEMO_POSTER_PATH}" alt="" width="1152" height="648" loading="lazy" decoding="async">'
+        f'<img src="{DEMO_POSTER_PATH}" srcset="{DEMO_POSTER_PATH} 1152w, {DEMO_POSTER_LARGE_PATH} 1920w" '
+        'sizes="(max-width: 40rem) 100vw, min(64rem, 95vw)" '
+        'alt="" width="1152" height="648" loading="lazy" decoding="async">'
         "</picture>\n"
         '<video class="ag-demo-video" controls preload="none" playsinline width="1920" height="1080" '
         f'poster="{CLEAR_POSTER}" aria-describedby="ag-demo-text">\n'

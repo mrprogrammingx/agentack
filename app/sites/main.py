@@ -663,6 +663,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable[[], datetime
                 api=settings.api_base_url.rstrip("/"),
                 developers=settings.sites_base_url.rstrip("/"),
                 mcp_url=settings.mcp_url,
+                build_url=settings.build_url,
                 trial=TrialInfo.from_settings(settings) if trial else None,
                 index_user_sites=settings.index_user_sites,
                 legal=Legal.from_settings(settings),

@@ -28,12 +28,17 @@ from app.sites.main import create_app as create_sites
 from app.sites.main import error_pages
 from app.ui import OG_IMAGE_BYTES, Seo, render_page
 from app.ui.pages import (
+    ABOUT_DESCRIPTION,
+    ABOUT_TITLE,
     DOCS_DESCRIPTION,
     DOCS_TITLE,
     DOCS_UPDATED,
     HOME_DESCRIPTION,
+    HOME_DESCRIPTION_NO_BUILD,
+    HOME_DESCRIPTION_NO_BUILD_NO_GUEST,
     HOME_DESCRIPTION_NO_GUEST,
     HOME_TITLE,
+    PLANS,
     SITES_EXPIRED,
     SITES_HOME_DESCRIPTION,
     SITES_HOME_TITLE,
@@ -85,10 +90,30 @@ def test_titles_and_descriptions_fit_search_results(title, description):
     assert len(title) <= 60 and len(description) <= 155
 
 
+@pytest.mark.parametrize(
+    "description",
+    [HOME_DESCRIPTION, HOME_DESCRIPTION_NO_GUEST, HOME_DESCRIPTION_NO_BUILD, HOME_DESCRIPTION_NO_BUILD_NO_GUEST,
+     SITES_HOME_DESCRIPTION, ABOUT_DESCRIPTION],
+)
+def test_every_new_description_is_140_to_160_characters(description):
+    assert 140 <= len(description) <= 160, (len(description), description)
+
+
+@pytest.mark.parametrize("title", [HOME_TITLE, SITES_HOME_TITLE, ABOUT_TITLE])
+def test_every_new_title_is_50_to_60_characters(title):
+    assert 50 <= len(title) <= 60, (len(title), title)
+
+
+def test_home_descriptions_name_our_chat_only_for_the_build_variants():
+    assert "our chat" in HOME_DESCRIPTION and "our chat" in HOME_DESCRIPTION_NO_GUEST
+    assert "chat" not in HOME_DESCRIPTION_NO_BUILD and "chat" not in HOME_DESCRIPTION_NO_BUILD_NO_GUEST
+    assert "guest" not in HOME_DESCRIPTION_NO_GUEST and "guest" not in HOME_DESCRIPTION_NO_BUILD_NO_GUEST
+
+
 def test_titles_and_descriptions_are_unique():
     assert len({HOME_TITLE, DOCS_TITLE, SITES_HOME_TITLE}) == 3
     assert len({HOME_DESCRIPTION, DOCS_DESCRIPTION, SITES_HOME_DESCRIPTION}) == 3
-    assert HOME_TITLE == "AgenTack: Ask Your AI Agent for a Website, Get a Live Link"
+    assert HOME_TITLE == "AgenTack: Get a Website Made and Put Online With AI"
     assert DOCS_TITLE == "AgenTack API: Publish a Static Site in One Request"
 
 
@@ -98,7 +123,7 @@ def test_titles_and_descriptions_are_unique():
 @pytest.mark.parametrize(
     ("path", "title", "description", "canonical"),
     # The api fixture has no free keys, so the home page says how to start without a guest.
-    [("/", HOME_TITLE, HOME_DESCRIPTION_NO_GUEST, f"{API}/"), ("/agents/docs", DOCS_TITLE, DOCS_DESCRIPTION, f"{API}/agents/docs")],
+    [("/", HOME_TITLE, HOME_DESCRIPTION_NO_BUILD_NO_GUEST, f"{API}/"), ("/agents/docs", DOCS_TITLE, DOCS_DESCRIPTION, f"{API}/agents/docs")],
 )
 def test_api_pages_have_full_head_tags(api, path, title, description, canonical):
     meta = head_meta(api.get(path).text)
@@ -178,10 +203,11 @@ def test_home_json_ld_parses_and_has_the_product_types(trial_api):
     blocks = json_ld(trial_api.get("/").text)
     assert ld_types(blocks) == {"WebSite", "Organization", "AboutPage", "SoftwareApplication", "FAQPage"}
     app = next(b for b in blocks if b.get("@type") == "SoftwareApplication")
-    assert app["applicationCategory"] == "DeveloperApplication"
-    assert app["offers"]["price"] == "0" and app["offers"]["url"] == f"{API}/"
-    assert app["offers"]["description"].startswith("Free to try with no sign-up: guest sites stay online for 1 hour")
-    assert "key" not in app["offers"]["description"].lower()
+    assert app["applicationCategory"] == "WebApplication"
+    assert app["isAccessibleForFree"] is True
+    assert [(o["name"], o["price"], o["url"]) for o in app["offers"]] == [
+        (name, str(monthly), f"{API}/pricing") for _key, name, monthly, _yearly in PLANS
+    ]
     org = next(i for b in blocks for i in b.get("@graph", []) if i["@type"] == "Organization")
     assert org["logo"] == f"{API}/apple-touch-icon.png"
     # The Organization's About page, linked by @id.
@@ -189,9 +215,15 @@ def test_home_json_ld_parses_and_has_the_product_types(trial_api):
     assert about["url"] == f"{API}/about" and about["about"] == {"@id": org["@id"]}
 
 
-def test_no_trial_offer_when_trial_keys_are_off(api):
-    app = next(b for b in json_ld(api.get("/").text) if b.get("@type") == "SoftwareApplication")
-    assert "offers" not in app
+def test_home_offers_are_the_plans_with_or_without_free_keys(api, trial_api):
+    # The same offers as /pricing's Product, from PLANS, and nothing about guests.
+    pricing = next(b for b in json_ld(api.get("/pricing").text) if b.get("@type") == "Product")
+    for client in (api, trial_api):
+        app = next(b for b in json_ld(client.get("/").text) if b.get("@type") == "SoftwareApplication")
+        assert app["offers"] == pricing["offers"] and app["isAccessibleForFree"] is True
+        assert [(o["name"], o["price"]) for o in app["offers"]] == [("Free", "0"), ("Pro", "9"), ("Scale", "19")]
+        assert [s["price"] for s in app["offers"][1]["priceSpecification"]] == ["9", "84"]
+        assert "guest" not in json.dumps(app["offers"]).lower()
 
 
 def test_faq_schema_matches_the_visible_faq(trial_api):
@@ -345,3 +377,9 @@ def test_expired_trial_site_is_410_and_unknown_is_404(trial_api, trial_settings,
     r = asgi_get(app, site["url"])
     assert (r.status, r.body) == (410, error_pages(trial_settings).expired)
     assert asgi_get(app, site_at(trial_settings, "aaaaaaaaaaaaaaaa")).status == 404
+
+
+def test_sites_home_opens_with_the_definition_and_points_people_to_the_product(sites):
+    page = asgi_get(sites.app, "/").body.decode()
+    assert '<p class="eyebrow">For developers and agents</p>' in page
+    assert f'AgenTack hosts websites made with AI; to have one made for you, start at <a href="{API}/">{API}</a>.' in page

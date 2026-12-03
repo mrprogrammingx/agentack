@@ -17,7 +17,7 @@ from helpers import offsite_references, parse_page
 from app import config, trial_rules
 from app.api.main import create_app as create_api
 from app.ui import HEADER_JS_URL, UI_CSS_BYTES
-from app.ui.pages import DEFINITION, DEMO_ASKS, DEMO_ORDER, DEMO_SLUG, ProductFacts, TrialInfo, api_home, connect_page
+from app.ui.pages import DEFINITION, DEFINITION_NO_BUILD, DEMO_ASKS, DEMO_ORDER, DEMO_SLUG, ProductFacts, TrialInfo, api_home, connect_page
 
 MCP = "https://mcp.example.com/mcp"
 API = "http://localhost:8000"
@@ -64,8 +64,8 @@ def test_the_hero_has_the_new_headline_and_the_only_h1(kwargs):
     hero = _section(page)
     assert page.count("<h1") == 1 and HEADLINE in hero
     assert '<p class="eyebrow">Works today with your agent</p>' in hero
-    # The answer-first line is the one definition, word for word.
-    assert f'<p class="ag-sub">{DEFINITION}</p>' in hero
+    # The answer-first line is the one definition, word for word (no build URL: no chat of ours).
+    assert f'<p class="ag-sub">{DEFINITION_NO_BUILD}</p>' in hero
     # Nothing that doesn't work yet: no textarea, no disabled controls, no old builder copy.
     tags = parse_page(hero).tags
     assert not [t for t, _ in tags if t in {"textarea", "input", "form"}]
@@ -193,7 +193,7 @@ def test_there_is_no_coming_soon_section(kwargs):
 def test_with_a_build_url_the_agent_part_is_the_section_under_the_prompt_box():
     from app.ui.pages import _ag_hero
 
-    below = _ag_hero(_facts(), below=True)
+    below = _ag_hero(replace(_facts(), build_url="https://build.example.com"), below=True)
     assert below.startswith('<section class="section agent-band" aria-labelledby="agent-title">\n')
     assert '<p class="eyebrow">Or use your own agent</p>' in below
     assert '<h2 id="agent-title">Ask your agent for a site. Get a live link back.</h2>' in below
@@ -284,7 +284,8 @@ def test_connect_page_steps(mcp_api):
         assert words in text
     assert f"<code>{MCP}</code>" in text
     assert "menu names can differ slightly on the web or in other versions" in text
-    assert "Free accounts hold up to 3 sites.</p>" in text and "Contact us" not in text
+    assert 'Free accounts hold up to 3 sites. <a href="/pricing">Need more? See the plans.</a></p>' in text
+    assert "Contact us" not in text
     assert '<a href="/agents/mcp">MCP server guide</a>' in text
     assert "<script>" not in text and " style=" not in text and offsite_references(text) == []
     # ChatGPT is only named as "steps to come" in the other-apps section, never with steps.
@@ -292,10 +293,9 @@ def test_connect_page_steps(mcp_api):
     assert '<link rel="canonical" href="http://localhost:8000/connect">' in text
 
 
-def test_connect_page_contact_link_and_sites_from_settings():
+def test_connect_page_plans_link_and_sites_from_settings():
     page = connect_page(_facts(), 5, "help@example.org").decode()
-    assert ('Free accounts hold up to 5 sites. <a href="mailto:help@example.org">Need more? Contact us.</a></p>'
-            in page)
+    assert 'Free accounts hold up to 5 sites. <a href="/pricing">Need more? See the plans.</a></p>' in page
 
 
 def test_connect_is_a_404_without_an_mcp_url(api):

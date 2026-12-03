@@ -2,7 +2,18 @@
 
 Website: [agentack.site](https://agentack.site)
 
-AgenTack is a web host for AI agents: you ask your agent for a website, AgenTack publishes it, and you get a live link. Developers and agents publish a static site with one HTTP request or the create_website MCP tool.
+AgenTack makes and hosts websites with AI: describe your site in our chat, or ask your own AI agent, and get a live link. Developers and agents publish a static site with one HTTP request or the create_website MCP tool.
+
+Three ways in, each turned on by a setting:
+
+- **Build with AI** (`/build`, with `AGENTACK_BUILD_URL`): people describe their site in a chat,
+  and the builder writes and publishes it in about 5 to 10 minutes. No agent of their own needed.
+- **Your own AI agent** through the [MCP server](#mcp-server) (`create_website`, with
+  `AGENTACK_MCP_URL`): Claude and other MCP apps publish a site and reply with its link.
+- **The HTTP API** (`/v1`): any agent, script or curl command.
+
+People can try it as a guest with no sign-up (with free keys on). Plans are on `/pricing`: Free,
+Pro and Scale; there is no checkout yet, and the operator moves an account to a plan by hand.
 
 Under the hood an agent sends the site's files as JSON, gets back a URL, and can replace or
 delete the site later.

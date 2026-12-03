@@ -14,6 +14,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 from app.legal import ABOUT_PATH, LEGAL_VERSION, PRIVACY_PATH, TERMS_PATH
 from app.ui.pages import (
+    BUILD_PATH,
     CONNECT_PATH,
     CV_PATH,
     DOCS_PATH,
@@ -31,6 +32,7 @@ from app.ui.pages import (
     definition,
     duration_words,
     faq_items,
+    plans_words,
 )
 
 # AI crawlers named explicitly on the product host, all allowed, so a later "User-agent: *"
@@ -181,6 +183,11 @@ def _for_people(facts: ProductFacts) -> str:
     """How a person gets a site online, as this server is set up; every number from settings."""
     api, trial = facts.api, facts.trial
     lines = []
+    if facts.build_url:
+        lines.append(
+            f"- Build with AI: describe your site in our chat at {api}{BUILD_PATH} and AgenTack writes and publishes "
+            "it for you, no agent of your own needed. It takes about 5 to 10 minutes and ends with the live link."
+        )
     if facts.mcp_url:
         lines.append(
             f"- Connect your AI app once, then ask it for a site: {api}{CONNECT_PATH} (Claude, and other apps that "
@@ -193,10 +200,11 @@ def _for_people(facts: ProductFacts) -> str:
             + (" Add your email to keep them, still free." if trial.keep_enabled else "")
         )
         lines.append(f"- Free accounts hold up to {_plural(trial.limits.max_sites, 'site')}.")
+    lines.append(f"- Plans: {facts.api}{PRICING_PATH}. " + plans_words() + " Custom domains come with Scale.")
     lines.append(
         f"- Every site gets its own address, {facts.site_address}, and is marked noindex, so share the link."
     )
-    lines.append("- No custom domains yet. ChatGPT isn't tested with AgenTack yet.")
+    lines.append("- ChatGPT isn't tested with AgenTack yet.")
     return "\n".join(lines) + "\n"
 
 
@@ -223,6 +231,7 @@ def llms_txt(facts: ProductFacts) -> str:
         "## Docs\n\n"
         f"- [Home and FAQ]({facts.api}/): what it is, cost, limits, security, site lifetime\n"
         + (f"- [Connect your AI app]({facts.api}{CONNECT_PATH}): steps for Claude and other MCP apps\n" if facts.mcp_url else "")
+        + (f"- [Build with AI]({facts.api}{BUILD_PATH}): describe your site in a chat and get it made and published\n" if facts.build_url else "")
         + f"- [Make a personal website with AI]({facts.api}{PERSONAL_PATH})\n"
         f"- [Turn your CV into a portfolio website]({facts.api}{CV_PATH})\n"
         f"- [Ways to put an AI-made website online]({facts.api}{WAYS_PATH})\n"

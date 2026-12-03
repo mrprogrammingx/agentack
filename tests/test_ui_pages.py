@@ -259,6 +259,9 @@ def test_render_page():
     # On a site's own host "/" is that site: the logo comes from the AgenTack home instead.
     away = render_page("T", "<p>x</p>", "inline", home_href="https://sites.example.test/")
     assert 'src="https://sites.example.test/agentack-logo.png"' in away
+    # In dark mode the white-lettered logo, from the same place.
+    assert '<source srcset="/agentack-logo-dark.png" media="(prefers-color-scheme: dark)">' in inline
+    assert 'srcset="https://sites.example.test/agentack-logo-dark.png"' in away
     linked = render_page("T", "<p>x</p>", "link", scripts=("/dashboard.js",))
     assert '<link rel="stylesheet" href="/ui.css">' in linked and "<style" not in linked
     assert '<script src="/dashboard.js" defer></script>' in linked
@@ -270,8 +273,10 @@ def test_render_page():
 
 def test_stylesheet_is_self_contained_and_accessible():
     assert re.search(r"@import|url\(", UI_CSS, flags=re.I) is None
-    # Light only, like the AgenTack pages: the logo is drawn for light backgrounds.
-    assert "color-scheme: light;" in UI_CSS and "prefers-color-scheme: dark" not in UI_CSS
+    # Light and dark, following the device; the .ag-home pages (home, /build, the dashboard)
+    # stay light, so the dark colours are set on every other page's body only.
+    assert "color-scheme: light dark;" in UI_CSS
+    assert "@media (prefers-color-scheme: dark) {\n  body:not(.ag-home) {" in UI_CSS
     assert "prefers-reduced-motion: reduce" in UI_CSS
     assert ":focus-visible" in UI_CSS
     assert "max-width: 42rem" in UI_CSS
@@ -313,12 +318,17 @@ UI_PAIRS = [
 ]
 
 
-def test_colour_tokens_meet_wcag_aa():
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_colour_tokens_meet_wcag_aa(mode):
     tokens = _tokens(_block(UI_CSS, ":root {"))
+    if mode == "dark":
+        dark = _tokens(_block(UI_CSS, "@media (prefers-color-scheme: dark) {"))
+        assert len(dark) >= 12
+        tokens = {**tokens, **dark}
     for a, b in TEXT_PAIRS:
-        assert _contrast(tokens[a], tokens[b]) >= 4.5, (a, b)
+        assert _contrast(tokens[a], tokens[b]) >= 4.5, (mode, a, b)
     for a, b in UI_PAIRS:
-        assert _contrast(tokens[a], tokens[b]) >= 3.0, (a, b)
+        assert _contrast(tokens[a], tokens[b]) >= 3.0, (mode, a, b)
 
 
 def test_hero_text_stays_aa_where_the_aurora_is_brightest():

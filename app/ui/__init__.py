@@ -77,14 +77,21 @@ def analytics_sources(analytics: Analytics, ga_only: bool = False) -> dict[str, 
     }
 
 # The header logo every page without its own header shows: the real AgenTack logo
-# (brand/agentack-logo.png, served at the root of both hosts). On a site's own host "/" is
-# that site, so there the image comes from the AgenTack home the header links to.
+# (brand/agentack-logo.png, served at the root of both hosts), and on a device in dark mode
+# the white-lettered one (agentack-logo-dark.png), as those pages turn dark too. On a
+# site's own host "/" is that site, so there the images come from the AgenTack home the
+# header links to.
 LOGO_PATH = "/agentack-logo.png"
+LOGO_DARK_PATH = "/agentack-logo-dark.png"
 
 
 def logo_img(home_href: str = "/") -> str:
     base = home_href.rstrip("/") if home_href.startswith(("http://", "https://")) else ""
-    return f'<img class="brand-logo" src="{html.escape(base + LOGO_PATH)}" alt="AgenTack" width="126" height="36">'
+    return (
+        f'<picture><source srcset="{html.escape(base + LOGO_DARK_PATH)}" media="(prefers-color-scheme: dark)">'
+        f'<img class="brand-logo" src="{html.escape(base + LOGO_PATH)}" alt="AgenTack" width="126" height="36">'
+        "</picture>"
+    )
 
 # The favicon: AgenTack's simplified mark (no circuit traces, so it stays sharp at 16 px),
 # its own small document with fixed colours. It is served at real root URLs (/favicon.svg,
@@ -105,6 +112,7 @@ FAVICONS: dict[str, tuple[bytes, str]] = {
     # transparent background, drawn from brand/originals/ by scripts/make_og_image.py. The
     # SVG is an older hand-drawn approximation, kept until a traced vector master replaces it.
     "/agentack-logo.png": ((_HERE / "brand" / "agentack-logo.png").read_bytes(), "image/png"),
+    "/agentack-logo-dark.png": ((_HERE / "brand" / "agentack-logo-dark.png").read_bytes(), "image/png"),
     "/agentack-logo.svg": ((_HERE / "brand" / "agentack-logo-light.svg").read_bytes(), "image/svg+xml"),
     "/agentack-favicon.svg": ((_HERE / "brand" / "agentack-favicon.svg").read_bytes(), "image/svg+xml"),
     # PNG copies of the brand mark: Google shows a favicon whose size is a multiple of 48px

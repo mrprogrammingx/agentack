@@ -302,3 +302,17 @@ def test_without_guest_keys_or_keeping_there_is_no_keep_page(split, clock, web, 
     for crawler_file in ("/sitemap.xml", "/llms.txt"):
         assert APEX_KEEP_PATH not in asgi_get(sites, f"{APEX}{crawler_file}").body.decode(), crawler_file
     assert f'href="{APEX}{APEX_KEEP_PATH}"' not in asgi_get(sites, f"{APEX}/").body.decode()
+
+
+def test_the_home_page_says_agentack_can_make_the_site_only_with_a_build_url(split, clock, web):
+    plain = asgi_get(create_sites(split, clock=clock), f"{APEX}/").body.decode()
+    assert f'<a href="{PRODUCT}/pricing">See the plans</a>, starting free.' in plain
+    # The inlined ui.css names "/build" and "Build with AI" in comments: look for the link and the hero words.
+    assert f'href="{PRODUCT}/build"' not in plain and "AgenTack can make it for you" not in plain and "or Build One" not in plain
+    built = asgi_get(create_sites(replace(split, build_url="https://build.example.com"), clock=clock), f"{APEX}/").body.decode()
+    title = re.search(r"<title>(.*?)</title>", built).group(1)
+    description = re.search(r'<meta name="description" content="([^"]*)"', built).group(1)
+    assert title == "Free Hosting for AI-Made Websites, or Build One · AgenTack" and len(title) <= 60
+    assert "let AgenTack make it in a chat" in description and 140 <= len(description) <= 160
+    assert f'AgenTack can make it for you: describe it in <a href="{PRODUCT}/build">Build with AI</a>.' in built
+    assert f'<a href="{PRODUCT}/pricing">See the plans</a>' in built

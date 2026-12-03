@@ -172,7 +172,9 @@ def test_faq_cost_is_in_peoples_words(people_pages):
     cost = faq.split("<h3>How much does AgenTack cost?</h3>\n<p>", 1)[1].split("</p>", 1)[0]
     assert cost == (
         "Trying it is free with no sign-up: guest sites stay online for 1 hour, up to 3 sites. "
-        "Add your email to keep them, still free. Free accounts hold up to 3 sites; need more? Contact us."
+        "Add your email to keep them, still free. Free accounts hold up to 3 sites, free forever. "
+        "Pro and Scale cost more: Pro $9 a month and Scale $19 a month ($7 and $15 a month paid yearly). "
+        "There is no online checkout yet: choose a plan on the pricing page and we switch your account."
     )
     assert "key" not in cost and SITES not in cost
 

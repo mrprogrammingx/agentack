@@ -20,7 +20,7 @@ from test_trial_keys import clock, fake_turnstile, trial_settings  # noqa: F401 
 from app.api.main import create_app as create_api
 from app.sites.main import create_app as create_sites
 from app.ui import HEADER_JS_URL
-from app.ui.pages import DEFINITION, DEFINITION_DEVELOPERS
+from app.ui.pages import DEFINITION, DEFINITION_DEVELOPERS, DEFINITION_NO_BUILD, PLANS
 from app.ui.seo import AI_CRAWLERS, AI_TRAINING_CRAWLERS, PAGE_UPDATED, sitemap_paths
 
 API = "http://localhost:8000"
@@ -36,6 +36,15 @@ GUIDES = ("/personal-website", "/cv-portfolio", "/publish-ai-website")
 @pytest.fixture
 def full(trial_settings, clock, fake_turnstile):
     s = replace(trial_settings, mcp_url=MCP, github_url=GITHUB, trial_key_ttl_minutes=90, trial_max_sites=4)
+    with TestClient(create_api(s, clock=clock, turnstile=fake_turnstile), base_url=API) as client:
+        client.s = s
+        yield client
+
+
+@pytest.fixture
+def full_settings_with_build(trial_settings, clock, fake_turnstile):
+    """`full` with Build with AI turned on."""
+    s = replace(trial_settings, mcp_url=MCP, github_url=GITHUB, build_url="https://build.example.com")
     with TestClient(create_api(s, clock=clock, turnstile=fake_turnstile), base_url=API) as client:
         client.s = s
         yield client
@@ -132,16 +141,18 @@ def test_json_ld_parses_and_has_no_ratings_or_reviews(full):
             assert banned not in raw, (path, banned)
     home = json_ld(full.get("/").text)
     org = next(i for b in home for i in b.get("@graph", []) if i["@type"] == "Organization")
-    assert org["sameAs"] == [GITHUB] and org["description"] == DEFINITION
+    assert org["sameAs"] == [GITHUB] and org["description"] == DEFINITION_NO_BUILD
     app = next(b for b in home if b.get("@type") == "SoftwareApplication")
-    assert app["description"] == f"{DEFINITION} {DEFINITION_DEVELOPERS}"
-    assert app["isAccessibleForFree"] is True and app["offers"]["price"] == "0"
+    assert app["description"] == f"{DEFINITION_NO_BUILD} {DEFINITION_DEVELOPERS}"
+    assert app["applicationCategory"] == "WebApplication" and app["isAccessibleForFree"] is True
+    assert [(o["name"], o["price"]) for o in app["offers"]] == [(n, str(m)) for _k, n, m, _y in PLANS]
 
 
 def test_no_sign_up_free_claims_without_free_keys(api):
     home = json_ld(api.get("/").text)
     app = next(b for b in home if b.get("@type") == "SoftwareApplication")
-    assert "offers" not in app and "isAccessibleForFree" not in app
+    # The Free plan is free with or without guests; the offers are the plans, never a guest trial.
+    assert "guest" not in json.dumps(app["offers"]).lower() and "no sign-up" not in json.dumps(app).lower()
     assert "guest" not in meta(api.get("/").text)["description"]
 
 
@@ -149,14 +160,45 @@ def test_no_sign_up_free_claims_without_free_keys(api):
 
 
 def test_what_is_agentack_has_one_answer_everywhere(full):
-    both = f"{DEFINITION} {DEFINITION_DEVELOPERS}"
+    # Without a build URL there is no chat of ours to name: the hosting definition.
+    both = f"{DEFINITION_NO_BUILD} {DEFINITION_DEVELOPERS}"
     home = full.get("/").text
-    assert f'<p class="ag-sub">{DEFINITION}</p>' in home
+    assert f'<p class="ag-sub">{DEFINITION_NO_BUILD}</p>' in home and DEFINITION not in home
     assert "<h3>What is AgenTack?</h3>\n<p>" + both + "</p>" in home
     assert f"<p>{both}</p>" in full.get("/about").text
     assert full.get("/llms.txt").text.startswith(f"# AgenTack\n\n> {both}\n")
+    # The README describes the whole product, Build with AI included.
     readme = " ".join(README.read_text(encoding="utf-8").split())
-    assert both in readme
+    assert f"{DEFINITION} {DEFINITION_DEVELOPERS}" in readme
+
+
+def test_with_a_build_url_the_definition_names_our_chat_everywhere(full_settings_with_build):
+    client = full_settings_with_build
+    both = f"{DEFINITION} {DEFINITION_DEVELOPERS}"
+    home = client.get("/").text
+    assert f'<p class="ag-sub">{DEFINITION}</p>' in home
+    blocks = json_ld(home)
+    org = next(i for b in blocks for i in b.get("@graph", []) if i["@type"] == "Organization")
+    app = next(b for b in blocks if b.get("@type") == "SoftwareApplication")
+    assert org["description"] == DEFINITION and app["description"] == both
+    llms = client.get("/llms.txt").text
+    assert llms.splitlines()[2] == f"> {both}"
+    # Build with AI: in the FAQ (and its JSON-LD) and in llms.txt, only with the build URL.
+    faq = next(b for b in blocks if b.get("@type") == "FAQPage")
+    answers = {q["name"]: q["acceptedAnswer"]["text"] for q in faq["mainEntity"]}
+    assert answers["Can AgenTack make the website for me?"].startswith("Yes, with Build with AI: no agent of your own needed.")
+    assert "<h3>Can AgenTack make the website for me?</h3>" in home
+    assert f"- Build with AI: describe your site in our chat at {API}/build " in llms
+    assert "about 5 to 10 minutes" in llms and f"[Build with AI]({API}/build)" in llms
+    assert "Can AgenTack make the website for me?" in client.get("/llms-full.txt").text
+
+
+def test_without_a_build_url_nothing_names_build_with_ai(full):
+    home = full.get("/").text
+    assert "Can AgenTack make the website for me?" not in home and "our chat" not in home
+    for path in ("/llms.txt", "/llms-full.txt"):
+        text = full.get(path).text
+        assert "Build with AI" not in text and "/build" not in text and "our chat" not in text, path
 
 
 def test_no_untested_chatgpt_claim(full):
@@ -175,7 +217,9 @@ def test_llms_txt_speaks_to_people_and_developers_with_the_settings_limits(full)
     people, developers = text.split("## For people\n", 1)[1].split("## For developers and agents\n", 1)
     assert f"{API}/connect" in people and f"{API}/login" in people
     assert "Guest sites stay online for 90 minutes, up to 4 sites." in people
-    assert "Free accounts hold up to 4 sites." in people and "No custom domains yet." in people
+    assert "Free accounts hold up to 4 sites." in people and "No custom domains yet." not in people
+    assert f"- Plans: {API}/pricing. Pro and Scale cost more: Pro $9 a month and Scale $19 a month " in people
+    assert "($7 and $15 a month paid yearly). Custom domains come with Scale." in people
     assert "key" not in people.lower()
     assert f"MCP server (Streamable HTTP): {MCP}" in developers and f"curl -X POST {API}/v1/sites" in developers
     for path in ("/agents/docs", "/agents/mcp", *GUIDES, "/about", "/privacy", "/terms"):
@@ -187,10 +231,16 @@ def test_llms_txt_speaks_to_people_and_developers_with_the_settings_limits(full)
 def test_llms_txt_without_mcp_or_free_keys_promises_neither(api):
     text = api.get("/llms.txt").text
     assert "/connect" not in text and "MCP" not in text and "guest" not in text.lower()
-    assert text.startswith(f"# AgenTack\n\n> {DEFINITION} Developers and agents publish a static site with one HTTP request.\n")
+    assert text.startswith(f"# AgenTack\n\n> {DEFINITION_NO_BUILD} Developers and agents publish a static site with one HTTP request.\n")
 
 
 # The new pages
+
+
+@pytest.mark.parametrize("path", GUIDES)
+def test_guides_link_past_the_free_sites_to_the_plans(full, path):
+    page = full.get(path).text
+    assert 'Free accounts hold up to 4 sites, with no time limit. <a href="/pricing">Need more? See the plans.</a>' in page
 
 
 @pytest.mark.parametrize("path", GUIDES)

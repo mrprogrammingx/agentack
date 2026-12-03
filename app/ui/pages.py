@@ -401,9 +401,12 @@ def sites_landing(
         actions = '<a class="button" href="#try">Try it free</a>\n' + actions.replace('"button"', '"button ghost"', 1)
     body = (
         _hero(
-            "Web hosting for AI agents",
+            "For developers and agents",
             "Static websites, published by AI agents.",
-            "AgenTack lets AI agents publish static websites through a small HTTP API. Every site "
+            # The definition's hosting half (this page can't know the build URL), then the
+            # people's home for everything else.
+            f'AgenTack hosts websites made with AI; to have one made for you, start at <a href="{api}/">{api}</a>. '
+            "Here, agents publish static websites through a small HTTP API. Every site "
             f"lives at its own address: <code>{address}</code>.",
             actions,
             _terminal(api, address),
@@ -1281,13 +1284,20 @@ AGENTS_DASHBOARD_PATH = "/agents/dashboard"
 
 # The one answer to "What is AgenTack?", word for word on the home page, /about, llms.txt,
 # the JSON-LD and the README: the first sentence for people, the second for developers.
+# Without a build URL there is no chat of ours to describe a site in (people_definition).
 DEFINITION = (
-    "AgenTack is a web host for AI agents: you ask your agent for a website, AgenTack "
-    "publishes it, and you get a live link."
+    "AgenTack makes and hosts websites with AI: describe your site in our chat, or ask your "
+    "own AI agent, and get a live link."
 )
+DEFINITION_NO_BUILD = "AgenTack hosts websites made with AI: ask your AI agent for a site and get a live link."
 DEFINITION_DEVELOPERS = (
     "Developers and agents publish a static site with one HTTP request or the create_website MCP tool."
 )
+
+
+def people_definition(facts: "ProductFacts") -> str:
+    """The first sentence: our chat is named only when there is a build URL."""
+    return DEFINITION if facts.build_url else DEFINITION_NO_BUILD
 
 
 def definition(facts: "ProductFacts") -> str:
@@ -1297,25 +1307,35 @@ def definition(facts: "ProductFacts") -> str:
         if facts.mcp_url
         else "Developers and agents publish a static site with one HTTP request."
     )
-    return f"{DEFINITION} {developers}"
+    return f"{people_definition(facts)} {developers}"
 
 
 # Titles about 50-60 characters, descriptions about 140-160 (tests/test_seo_geo.py). Each
 # indexable page targets one search cluster (deploy/local/seo-plan.md), so no two compete.
-HOME_TITLE = "AgenTack: Ask Your AI Agent for a Website, Get a Live Link"
+HOME_TITLE = "AgenTack: Get a Website Made and Put Online With AI"
+# One per setting: "our chat" only with a build URL, the guest only with free keys.
 HOME_DESCRIPTION = (
-    "Ask Claude or another AI agent for a website and AgenTack puts it online with a live link "
-    "to share. Free to try as a guest, no sign-up needed."
+    "Get a website made with AI and put online with a live link: describe it in our chat or ask "
+    "your own AI agent. Free to try as a guest, no sign-up needed."
 )
-# Without free keys there is no guest to try as.
 HOME_DESCRIPTION_NO_GUEST = (
-    "Ask Claude or another AI agent for a website and AgenTack puts it online with a live link "
-    "to share. Connect your agent once, then just ask for a site."
+    "Get a website made with AI and put online with a live link: describe it in our chat or ask "
+    "your own AI agent. Start free, with paid plans for more."
+)
+HOME_DESCRIPTION_NO_BUILD = (
+    "Get a website made by your AI agent and put online with a live link: ask Claude or another "
+    "agent for a site. Free to try as a guest, no sign-up needed."
+)
+HOME_DESCRIPTION_NO_BUILD_NO_GUEST = (
+    "Get a website made by your AI agent and put online with a live link: ask Claude or another "
+    "agent for a site. Start free, with paid plans for more."
 )
 
 
 def home_description(facts: "ProductFacts") -> str:
-    return HOME_DESCRIPTION if facts.trial is not None else HOME_DESCRIPTION_NO_GUEST
+    if facts.build_url:
+        return HOME_DESCRIPTION if facts.trial is not None else HOME_DESCRIPTION_NO_GUEST
+    return HOME_DESCRIPTION_NO_BUILD if facts.trial is not None else HOME_DESCRIPTION_NO_BUILD_NO_GUEST
 
 
 DOCS_TITLE = "AgenTack API: Publish a Static Site in One Request"
@@ -1330,8 +1350,8 @@ CONNECT_DESCRIPTION = (
 )
 SITES_HOME_TITLE = "Try AgenTack Free: Publish a Site From Your AI Agent"
 SITES_HOME_DESCRIPTION = (
-    "Get a free AgenTack trial key with no sign-up and publish a static website from your "
-    "AI agent in 30 seconds with one curl command."
+    "AgenTack hosts websites made with AI. For developers: get a free trial key with no sign-up "
+    "and publish a static site from your agent with one curl command."
 )
 
 
@@ -1392,6 +1412,14 @@ class ProductFacts:
         return self.site_url(SLUG_PLACEHOLDER)
 
 
+def plans_words() -> str:
+    """The paid plans in one sentence, from PLANS (the /pricing cards): the FAQ, llms.txt."""
+    paid = [p for p in PLANS if p[2]]
+    monthly = " and ".join(f"{name} {_dollars(month)} a month" for _, name, month, _ in paid)
+    yearly = " and ".join(_dollars(year / 12) for *_, year in paid)
+    return f"Pro and Scale cost more: {monthly} ({yearly} a month paid yearly)."
+
+
 def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
     """(question, plain-text answer) pairs. The same text is shown on the home page and
     written into its FAQPage JSON-LD, as Google requires."""
@@ -1402,16 +1430,22 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
         cost = (
             f"Trying it is free with no sign-up: guest sites stay online for {lasting}, up to {sites}."
             + (" Add your email to keep them, still free." if trial.keep_enabled else "")
-            + f" Free accounts hold up to {sites}; need more? Contact us"
-            + (f" at {trial.contact_email}." if trial.contact_email else ".")
+            + f" Free accounts hold up to {sites}, free forever. "
+            + plans_words()
+            + " There is no online checkout yet: choose a plan on the pricing page and we switch your account."
         )
     else:
-        cost = "There is no sign-up and no checkout yet: to get an account, contact us."
+        cost = (
+            "The Free plan is free forever: sign up with your email. "
+            + plans_words()
+            + " There is no online checkout yet: choose a plan on the pricing page and we switch your account."
+        )
     # People read these on the home page (and search engines in its FAQ JSON-LD), so they
     # say account, guest and upload, never key, PUT, Bearer or endpoint; the API reference
     # (For developers) has the technical version.
     limits = (
-        f"Full accounts hold up to {facts.max_sites_per_key} sites of up to {facts.max_files} files each. "
+        f"Pro accounts hold up to {facts.max_sites_per_key} sites of up to {facts.max_files} files each, "
+        f"and Scale accounts up to {SCALE_SITES} sites of up to {SCALE_FILES} files. "
         f"One upload can be {_mib(facts.max_body_bytes)}, and one file {_mib(facts.max_file_bytes)}."
     )
     if trial is not None:
@@ -1456,8 +1490,21 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
         if facts.mcp_url
         else []
     )
+    build = (
+        [
+            (
+                "Can AgenTack make the website for me?",
+                "Yes, with Build with AI: no agent of your own needed. Describe your site in the chat on the "
+                "Build with AI page; it asks a few questions, then writes and publishes the site and gives you "
+                "the live link. A build takes about 5 to 10 minutes, and you can ask for changes after.",
+            )
+        ]
+        if facts.build_url
+        else []
+    )
     return [
         ("What is AgenTack?", definition(facts)),
+        *build,
         *claude,
         ("How much does AgenTack cost?", cost),
         (
@@ -1483,8 +1530,8 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
         ),
         (
             "Can I use a custom domain?",
-            f"Not yet. Every site gets its own address on {facts.sites}, ending in a short random name "
-            "chosen when you publish.",
+            "Yes, with the Scale plan. On every plan, each site also gets its own address on "
+            f"{facts.sites}, with a name chosen when you publish.",
         ),
         ("Is it secure?", security),
         ("How long do published sites stay online?", lifetime),
@@ -1519,7 +1566,7 @@ def _org_full(facts: ProductFacts) -> dict:
     """The Organization with its logo and the one definition, its GitHub repository
     (sameAs) when set, and its founder when the settings name one."""
     api = facts.api
-    org = {**_org(api), "logo": f"{api}/apple-touch-icon.png", "description": DEFINITION}
+    org = {**_org(api), "logo": f"{api}/apple-touch-icon.png", "description": people_definition(facts)}
     if facts.github_url:
         org["sameAs"] = [facts.github_url]
     if facts.founder is not None:
@@ -1542,34 +1589,24 @@ def about_json_ld(facts: ProductFacts) -> dict:
 
 
 def home_json_ld(facts: ProductFacts) -> tuple[dict, ...]:
-    """WebSite + Organization, SoftwareApplication (with the free-trial offer when trial
-    keys are on) and FAQPage for the visible FAQ."""
+    """WebSite + Organization, SoftwareApplication (with the Free, Pro and Scale
+    offers from PLANS) and FAQPage for the visible FAQ."""
     api = facts.api
     org = _org_full(facts)
     app_ld: dict = {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "AgenTack",
-        "applicationCategory": "DeveloperApplication",
+        "applicationCategory": "WebApplication",
         "operatingSystem": "Any",
         "url": f"{api}/",
         "description": definition(facts),
         "image": f"{api}{OG_IMAGE_PATH}",
         "publisher": {"@id": org["@id"]},
     }
-    if facts.trial is not None:
-        app_ld["isAccessibleForFree"] = True
-        app_ld["offers"] = {
-            "@type": "Offer",
-            "name": "Free to try",
-            "price": "0",
-            "priceCurrency": "USD",
-            "description": (
-                f"Free to try with no sign-up: guest sites stay online for {duration_words(facts.trial.ttl_minutes)[0]}, "
-                f"up to {_plural(facts.trial.limits.max_sites, 'site')}."
-            ),
-            "url": f"{api}/",
-        }
+    # The plans, the same offers as /pricing's Product. Free is free with or without guests.
+    app_ld["isAccessibleForFree"] = True
+    app_ld["offers"] = [plan_offer(api, name, m, y) for _key, name, m, y in PLANS]
     return (
         {
             "@context": "https://schema.org",
@@ -1853,7 +1890,7 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None, below: bo
         )
     return (
         opening
-        + f'<p class="ag-sub">{escape(DEFINITION)}</p>\n'
+        + f'<p class="ag-sub">{escape(people_definition(facts))}</p>\n'
         f'<div class="hero-cta">\n{buttons}</div>\n'
         + fact
         + more
@@ -2032,7 +2069,8 @@ def connect_page(
     mcp = escape(facts.mcp_url)
     logos = CLIENT_LOGOS if logos is None else logos
     claude_img = f'<img src="{escape(logos["claude"])}" alt="" width="28" height="28">' if "claude" in logos else ""
-    contact = f' <a href="mailto:{escape(contact_email)}">Need more? Contact us.</a>' if contact_email else ""
+    # Past the free sites: the plans (contact_email stays for the callers; /pricing names it).
+    contact = f' <a href="{PRICING_PATH}">Need more? See the plans.</a>'
     example = "Make a one-page site for my running club and publish it with AgenTack."
     body = (
         '<section class="ag-app-hero">\n'
@@ -2088,10 +2126,10 @@ def connect_page(
 
 # --- About, Privacy, Terms and the footer -------------------------------------------------
 
-ABOUT_TITLE = "About AgenTack: Web Hosting for Sites Your AI Agent Makes"
+ABOUT_TITLE = "About AgenTack: Why We Make and Host Websites With AI"
 ABOUT_DESCRIPTION = (
-    "AgenTack puts the websites your AI agent makes online and gives you the link. Why it "
-    "exists, who runs it, and how sandboxing and privacy work."
+    "AgenTack makes and hosts websites with AI and gives you the link. Why it exists, who runs "
+    "it, and how sandboxing and privacy keep your sites safe."
 )
 PRIVACY_TITLE = "AgenTack Privacy Policy: What We Collect and Why"
 PRIVACY_DESCRIPTION = (
@@ -2287,13 +2325,24 @@ def about_page(facts: ProductFacts) -> bytes:
     else:
         who_section = _founder_section(founder, legal)
     body = (
-        _hero_block("About AgenTack", "Your agent writes the page, AgenTack puts it online, and you get the link.")
+        _hero_block(
+            "About AgenTack",
+            "AgenTack makes the page with you or takes it from your agent, puts it online, and you get the link."
+            if facts.build_url
+            else "Your agent writes the page, AgenTack puts it online, and you get the link.",
+        )
         + '<article class="legal">\n'
         + _section(
             "what",
             "What AgenTack is",
             f"<p>{escape(definition(facts))}</p>\n"
-            "<p>Ask Claude or another agent for a site, and it sends the pages to AgenTack. Your site is live at "
+            + (
+                f'<p>No agent of your own? Describe your site in <a href="{BUILD_PATH}">Build with AI</a>, our chat: '
+                "it asks a few questions, then writes and publishes the site for you.</p>\n"
+                if facts.build_url
+                else ""
+            )
+            + "<p>Ask Claude or another agent for a site, and it sends the pages to AgenTack. Your site is live at "
             "once, at its own address, and you get the link to share. You can also upload a folder of web pages "
             "yourself.</p>\n",
         )
@@ -2753,7 +2802,7 @@ def _free_words(facts: ProductFacts) -> str:
     sites = _plural(trial.limits.max_sites, "site")
     return (
         f"<p>{escape(_guest_fact(trial))}</p>\n"
-        f"<p>Free accounts hold up to {sites}, with no time limit.</p>\n"
+        f'<p>Free accounts hold up to {sites}, with no time limit. <a href="{PRICING_PATH}">Need more? See the plans.</a></p>\n'
     )
 
 
@@ -2997,6 +3046,17 @@ PLANS = (("free", "Free", 0, 0), ("pro", "Pro", 9, 84), ("scale", "Scale", 19, 1
 SCALE_SITES, SCALE_FILES, SCALE_SITE_MIB = 30, 250, 25
 
 
+def plan_offer(api: str, name: str, monthly: int, yearly: int) -> dict:
+    """One plan from PLANS as a schema.org Offer: /pricing's Product and the home JSON-LD."""
+    specs = [{"@type": "UnitPriceSpecification", "price": str(monthly), "priceCurrency": "USD",
+              "unitCode": "MON", "billingDuration": "P1M"}]
+    if yearly:
+        specs.append({"@type": "UnitPriceSpecification", "price": str(yearly), "priceCurrency": "USD",
+                      "unitCode": "ANN", "billingDuration": "P1Y"})
+    return {"@type": "Offer", "name": name, "price": str(monthly), "priceCurrency": "USD",
+            "priceSpecification": specs, "url": f"{api}{PRICING_PATH}"}
+
+
 def _dollars(amount: float) -> str:
     """9 → "$9", 7.5 → "$7.50", 15.8333 → "$15.83"."""
     cents = round(amount * 100)
@@ -3230,22 +3290,13 @@ def pricing_page(facts: ProductFacts, updated: str) -> bytes:
             )
         )
 
-    def offer(name: str, monthly: int, yearly: int) -> dict:
-        specs = [{"@type": "UnitPriceSpecification", "price": str(monthly), "priceCurrency": "USD",
-                  "unitCode": "MON", "billingDuration": "P1M"}]
-        if yearly:
-            specs.append({"@type": "UnitPriceSpecification", "price": str(yearly), "priceCurrency": "USD",
-                          "unitCode": "ANN", "billingDuration": "P1Y"})
-        return {"@type": "Offer", "name": name, "price": str(monthly), "priceCurrency": "USD",
-                "priceSpecification": specs, "url": f"{facts.api}{PRICING_PATH}"}
-
     product = {
         "@context": "https://schema.org",
         "@type": "Product",
         "name": "AgenTack",
         "description": PRICING_DESCRIPTION,
         "brand": {"@type": "Brand", "name": "AgenTack"},
-        "offers": [offer(name, m, y) for _key, name, m, y in PLANS],
+        "offers": [plan_offer(facts.api, name, m, y) for _key, name, m, y in PLANS],
     }
     title, description = PRICING_TITLE, PRICING_DESCRIPTION
     return _answer_page(

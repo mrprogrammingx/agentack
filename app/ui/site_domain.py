@@ -27,6 +27,7 @@ from app.ui.pages import (
     APEX_GUIDES,
     APEX_HOME,
     APEX_KEEP_PATH,
+    BUILD_PATH,
     CONNECT_PATH,
     DASHBOARD_PATH,
     DOCS_PATH,
@@ -67,6 +68,7 @@ class SiteDomainContext:
     api: str  # the product, AGENTACK_API_BASE_URL, no trailing slash
     developers: str  # the sites host: the page for developers and agents, no trailing slash
     mcp_url: str = ""
+    build_url: str = ""  # AGENTACK_BUILD_URL: empty, no Build with AI words or links
     trial: TrialInfo | None = None  # None: free guest keys are off
     index_user_sites: bool = False
     legal: Legal = NO_LEGAL
@@ -254,6 +256,14 @@ def _home_hero(c: SiteDomainContext) -> str:
         f"page its own address, like <strong>{escape(c.example('my-portfolio'))}</strong>, live the moment you "
         "publish it. No server to set up, nothing to install."
     )
+    # What AgenTack is beyond hosting: it can make the site too (only with a build URL), and the plans.
+    make = (
+        f"No website yet? AgenTack can make it for you: describe it in {_a(c.api + BUILD_PATH, 'Build with AI')}. "
+        if c.build_url
+        else ""
+    )
+    more = f'<p class="sd-note">{make}{_a(c.api + PRICING_PATH, "See the plans")}, starting free.</p>\n'
+
     return (
         '<section class="sd-hero" aria-labelledby="sd-hero-title">\n'
         '<div class="sd-hero-text">\n'
@@ -262,6 +272,7 @@ def _home_hero(c: SiteDomainContext) -> str:
         f'<p class="sd-lead">{sub}</p>\n'
         + _buttons(c, "hero")
         + (f'<p class="sd-note">{escape(_guest_fact(c.trial))}</p>\n' if free else "")
+        + more
         + "</div>\n"
         + _address_card(c)
         + "</section>\n"
@@ -439,11 +450,21 @@ def _home(c: SiteDomainContext) -> _Page:
         + _closing(c, "Your page is written. Give it an address.")
     )
     free = c.trial is not None
+    if c.build_url:
+        title = "Hosting for AI-Made Websites, or Build One · AgenTack"
+        description = (
+            "Put the website ChatGPT, Claude, Gemini, Grok or Cursor made online at its own address, or let "
+            "AgenTack make it in a chat. "
+        )
+    else:
+        title = "Hosting for Websites Made With AI · AgenTack"
+        description = "Put the website ChatGPT, Claude, Gemini, Grok or Cursor made online at its own address. "
     return _Page(
         APEX_HOME,
-        ("Free Hosting for Websites Made With AI · AgenTack" if free else "Hosting for Websites Made With AI · AgenTack"),
-        "Put the website ChatGPT, Claude, Gemini, Grok or Cursor made online at its own address. "
-        + ("Free to try, live at once, nothing to install." if free else "Live at once, nothing to install."),
+        ("Free " + title) if free else title,
+        description + ("Free to try, nothing to install." if free and c.build_url
+                       else "Free to try, live at once, nothing to install." if free
+                       else "Live at once, nothing to install."),
         "Your AI made the website. Put it online in a minute.",
         "",
         body,

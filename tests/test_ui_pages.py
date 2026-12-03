@@ -9,7 +9,7 @@ import pytest
 from helpers import SECURITY_HEADERS, asgi_get, create_site, offsite_references, parse_page
 
 from app.storage.layout import Layout
-from app.ui import FAVICON_LINKS, FAVICONS, LOGO_SVG, UI_CSS, render_page
+from app.ui import FAVICON_LINKS, FAVICONS, UI_CSS, logo_img, render_page
 from app.ui.pages import SITES_404, SITES_405, SITES_500, api_landing, sites_landing
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -189,7 +189,7 @@ def test_error_pages_are_self_contained(page):
 def test_error_pages_have_decorative_art_and_a_way_home(page):
     text = page.decode()
     svgs = [attrs for tag, attrs in parse_page(text).tags if tag == "svg"]
-    assert len(svgs) >= 2  # the logo and the illustration
+    assert len(svgs) >= 1 and '<img class="brand-logo" src="/agentack-logo.png"' in text  # illustration, logo
     assert all(attrs.get("aria-hidden") == "true" and attrs.get("focusable") == "false" for attrs in svgs)
     assert '<a class="button" href="/">Go to AgenTack home</a>' in text
 
@@ -255,7 +255,10 @@ def test_render_page():
     inline = render_page("<Hi & bye>", "<p>x</p>", "inline")
     assert "<title>&lt;Hi &amp; bye&gt; · AgenTack</title>" in inline
     assert "<style>" in inline and 'href="/ui.css"' not in inline
-    assert LOGO_SVG in inline
+    assert logo_img() in inline and 'src="/agentack-logo.png"' in inline
+    # On a site's own host "/" is that site: the logo comes from the AgenTack home instead.
+    away = render_page("T", "<p>x</p>", "inline", home_href="https://sites.example.test/")
+    assert 'src="https://sites.example.test/agentack-logo.png"' in away
     linked = render_page("T", "<p>x</p>", "link", scripts=("/dashboard.js",))
     assert '<link rel="stylesheet" href="/ui.css">' in linked and "<style" not in linked
     assert '<script src="/dashboard.js" defer></script>' in linked
@@ -267,8 +270,8 @@ def test_render_page():
 
 def test_stylesheet_is_self_contained_and_accessible():
     assert re.search(r"@import|url\(", UI_CSS, flags=re.I) is None
-    assert "color-scheme: light dark" in UI_CSS
-    assert "prefers-color-scheme: dark" in UI_CSS
+    # Light only, like the AgenTack pages: the logo is drawn for light backgrounds.
+    assert "color-scheme: light;" in UI_CSS and "prefers-color-scheme: dark" not in UI_CSS
     assert "prefers-reduced-motion: reduce" in UI_CSS
     assert ":focus-visible" in UI_CSS
     assert "max-width: 42rem" in UI_CSS
@@ -310,23 +313,17 @@ UI_PAIRS = [
 ]
 
 
-@pytest.mark.parametrize("mode", ["light", "dark"])
-def test_colour_tokens_meet_wcag_aa(mode):
-    light_block = UI_CSS.split("@media (prefers-color-scheme: dark)")[0]
-    dark_block = UI_CSS.split("@media (prefers-color-scheme: dark)")[1].split("}")[0]
-    tokens = _tokens(light_block)
-    if mode == "dark":
-        tokens = {**tokens, **_tokens(dark_block)}
-        assert len(_tokens(dark_block)) >= 12
+def test_colour_tokens_meet_wcag_aa():
+    tokens = _tokens(_block(UI_CSS, ":root {"))
     for a, b in TEXT_PAIRS:
-        assert _contrast(tokens[a], tokens[b]) >= 4.5, (mode, a, b)
+        assert _contrast(tokens[a], tokens[b]) >= 4.5, (a, b)
     for a, b in UI_PAIRS:
-        assert _contrast(tokens[a], tokens[b]) >= 3.0, (mode, a, b)
+        assert _contrast(tokens[a], tokens[b]) >= 3.0, (a, b)
 
 
 def test_hero_text_stays_aa_where_the_aurora_is_brightest():
     # Every aurora blob at full strength over the hero's lightest base colour, in order.
-    tokens = _tokens(UI_CSS.split("@media (prefers-color-scheme: dark)")[0])
+    tokens = _tokens(_block(UI_CSS, ":root {"))
     hero = UI_CSS.split("\n.hero {", 1)[1].split("}", 1)[0]
     base = max([tokens["hero-base"], *re.findall(r"#[0-9a-fA-F]{6}", hero)], key=lambda h: sum(_rgb(h)))
     colour = _rgb(base)

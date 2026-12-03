@@ -1962,6 +1962,26 @@ def _legal_page(facts: ProductFacts, title: str, seo: Seo, body: str) -> bytes:
     ).encode("utf-8")
 
 
+def app_not_found_page(facts: ProductFacts) -> bytes:
+    """The product host's 404 for a browser (app.api.errors serves it; API clients still get
+    JSON): the people's header and footer, the lost-page illustration, two ways on. noindex,
+    no script, one static body whatever the path."""
+    build = f' <a class="button ghost" href="{BUILD_PATH}">Build a website</a>' if facts.build_url else ""
+    body = (
+        '<div class="oops">\n'
+        f'<div class="oops-art">{_LOST_PAGE}</div>\n'
+        '<p class="oops-code" aria-hidden="true">404</p>\n'
+        "<h1>Page not found</h1>\n"
+        '<p class="oops-lead">This page isn’t here: the link may be mistyped, or the page has moved.</p>\n'
+        f'<p class="oops-actions"><a class="button" href="/">Go to AgenTack home</a>{build}</p>\n'
+        "</div>"
+    )
+    return render_page(
+        "Page not found", body, "link", noindex=True, footer=site_footer(facts.legal, apex=facts.apex),
+        header_html=ag_header(facts), favicon_links=AGENTACK_FAVICON_LINKS, body_class="ag-home ag-app",
+    ).encode("utf-8")
+
+
 def _seo(facts: ProductFacts, title: str, description: str, path: str) -> Seo:
     return Seo(title, description, f"{facts.api}{path}", f"{facts.api}{OG_IMAGE_PATH}", og_type="article")
 

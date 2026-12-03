@@ -12,7 +12,7 @@ from http import HTTPStatus
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger("agentack.api")
@@ -116,8 +116,35 @@ async def _api_error(request: Request, exc: ApiError) -> JSONResponse:
     return error_response(exc.status_code, exc.code, exc.message, exc.headers, exc.docs)
 
 
-async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+# Paths that are always the API: their misses answer JSON even to a browser.
+_API_PREFIXES = ("/v1/", "/auth/")
+
+
+def _wants_page(request: Request) -> bool:
+    """A person's browser asking for a page that doesn't exist: GET or HEAD, an Accept that
+    names text/html (browsers send it for every page; API clients and curl don't), and not
+    an API path. Everyone else keeps the JSON error."""
+    path = request.url.path
+    return (
+        request.method in ("GET", "HEAD")
+        and "text/html" in request.headers.get("accept", "")
+        and not path.startswith(_API_PREFIXES)
+        and getattr(request.app.state, "not_found_page", None) is not None
+    )
+
+
+def _not_found_page(request: Request) -> Response:
+    from app.api.pages import HTML, PAGE_HEADERS  # here: app.api.pages imports this module's users
+
+    body: bytes = request.app.state.not_found_page
+    headers = {**PAGE_HEADERS, "Content-Length": str(len(body))}
+    return Response(b"" if request.method == "HEAD" else body, status_code=404, media_type=HTML, headers=headers)
+
+
+async def _http_error(request: Request, exc: StarletteHTTPException) -> Response:
     # Routing errors (unknown route, wrong method). The detail is never echoed.
+    if exc.status_code == 404 and _wants_page(request):
+        return _not_found_page(request)
     code = _CODES.get(exc.status_code, "error")
     return error_response(exc.status_code, code, _phrase(exc.status_code), exc.headers)
 

@@ -40,6 +40,7 @@ from app.ui.pages import (
     ProductFacts,
     TrialInfo,
     about_page,
+    app_not_found_page,
     build_page,
     cv_page,
     mcp_page,
@@ -186,6 +187,8 @@ def create_app(
     app.state.home_page = api_home(facts, analytics)
     # About, Privacy and Terms: no script, no analytics; the Privacy numbers come from the code.
     app.state.about_page = about_page(facts)
+    # The 404 a browser gets for a page that does not exist (API clients still get JSON).
+    app.state.not_found_page = app_not_found_page(facts)
     app.state.privacy_page = privacy_page(facts, data_facts(settings, analytics))
     app.state.terms_page = terms_page(facts)
     # Pricing and Security; security.txt (RFC 9116) only with an abuse address, its Expires

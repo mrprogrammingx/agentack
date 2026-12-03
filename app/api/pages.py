@@ -18,6 +18,8 @@ from app.ui import (
     COMPOSE_JS_BYTES,
     DASHBOARD_JS_BYTES,
     DEMO_POSTER_BYTES,
+    DEMO_POSTER_LARGE_BYTES,
+    DEMO_POSTER_LARGE_PATH,
     DEMO_POSTER_PATH,
     DEMO_VERTICAL_BYTES,
     DEMO_VERTICAL_PATH,
@@ -278,6 +280,11 @@ async def demo_video(request: Request) -> Response:
 @router.api_route(DEMO_POSTER_PATH, methods=["GET", "HEAD"], include_in_schema=False)
 async def demo_poster(request: Request) -> Response:
     return static_response(request, DEMO_POSTER_BYTES, "image/jpeg", cache=FAVICON_CACHE)
+
+
+@router.api_route(DEMO_POSTER_LARGE_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def demo_poster_large(request: Request) -> Response:
+    return static_response(request, DEMO_POSTER_LARGE_BYTES, "image/jpeg", cache=FAVICON_CACHE)
 
 
 # The vertical cut for phones and its poster.

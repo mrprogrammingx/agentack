@@ -332,6 +332,18 @@ def test_demo_poster(api):
     assert r.content == DEMO_POSTER_BYTES and DEMO_POSTER_BYTES[:3] == b"\xff\xd8\xff"
 
 
+def test_large_demo_poster_is_served_and_offered_by_srcset(api):
+    from app.ui import DEMO_POSTER_LARGE_BYTES
+
+    r = api.get("/agentack-demo-poster-1920.jpg")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert r.content == DEMO_POSTER_LARGE_BYTES and DEMO_POSTER_LARGE_BYTES[:3] == b"\xff\xd8\xff"
+    assert len(DEMO_POSTER_LARGE_BYTES) < 160_000
+    page = api.get("/").text
+    if 'class="ag-demo"' in page:
+        assert "/agentack-demo-poster-1920.jpg 1920w" in page
+
+
 def test_vertical_demo_video_answers_ranges(api):
     from app.ui import DEMO_VERTICAL_BYTES
 

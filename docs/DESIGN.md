@@ -648,7 +648,7 @@ browser asking for a missing page with `Accept: text/html` gets the branded 404 
 instead, outside `/v1/` and `/auth/`; app.api.errors). Every
 response from these four routes carries exactly:
 
-- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
   `X-Frame-Options: DENY`, `Cache-Control: no-store`
 - `Content-Type` with `charset=utf-8` (`text/html`, `text/css` or `text/javascript`)

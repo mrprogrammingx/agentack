@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AgenTack demo video</title>
+<link rel="stylesheet" href="style.css?v=5">
+</head>
+<body>
+<div id="stage"></div>
+<div id="controls">
+  <button type="button" id="play">Play</button>
+  <input type="range" id="scrub" min="0" max="58.5" step="0.0333" value="0" aria-label="Time">
+  <span id="time">0.00 s</span>
+  <a id="swap" href="?layout=tall">Vertical</a>
+</div>
+<!-- The site's own QR encoder (no CDN). -->
+<script src="../app/ui/qr.js"></script>
+<script src="scene.js?v=5"></script>
+</body>
+</html>

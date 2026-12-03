@@ -29,7 +29,7 @@ ANALYTICS_SCRIPT = "/static/analytics.js"
 class Analytics:
     """What a page tells /static/analytics.js. Empty ga_id: no analytics at all.
     ga_only (the dashboard): GA4 page views only, never Clarity. The footer (with its
-    Privacy link, AGENTACK_PRIVACY_URL or /privacy) is pages.site_footer()."""
+    Privacy link, always /privacy) is pages.site_footer()."""
 
     ga_id: str = ""
     clarity_id: str = ""

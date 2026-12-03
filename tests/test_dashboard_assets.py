@@ -173,7 +173,7 @@ def test_script_mirrors_the_upload_limits(served_js):
 
 def test_without_free_keys_the_key_form_is_open_and_there_is_no_guest_button(page):
     tags = parse_page(page).tags
-    assert ("details", {"id": "key-signin", "data-audience": "developers", "open": None}) in tags
+    assert ("details", {"id": "key-signin", "class": "key-signin", "data-audience": "developers", "open": None}) in tags
     assert 'id="guest"' not in page
 
 
@@ -184,9 +184,9 @@ def test_with_free_keys_the_card_leads_with_try_as_a_guest(trial_api):
     assert ("a", {"class": "button guest-button", "id": "guest", "href": "http://localhost:8001/guest"}) in tags
     assert "Guest sites stay online for 1 hour, up to 3 sites. Add your email to keep them, still free." in page
     assert "free key" not in page
-    assert ("details", {"id": "key-signin", "data-audience": "developers"}) in tags
+    assert ("details", {"id": "key-signin", "class": "key-signin", "data-audience": "developers"}) in tags
     # API-key sign-in is the developers' way in on the people's page: labelled and marked so.
     assert "<summary>For developers: sign in with an API key</summary>" in page
-    assert '<details id="key-signin" data-audience="developers">' in page
+    assert '<details id="key-signin" class="key-signin" data-audience="developers">' in page
     assert page.index('id="guest"') < page.index('id="key-signin"') < page.index('id="signin-form"')
     assert "challenges.cloudflare.com" not in page

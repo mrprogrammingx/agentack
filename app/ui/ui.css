@@ -694,6 +694,37 @@ details ul {
   line-height: 1.75;
 }
 
+/* Phones: the longest line (the Authorization header, ~49 characters) is wider than a
+   320-390 px screen at a readable size, so the code scrolls sideways in its own box, inside
+   the card's rounded corners. Scroll shadows (background-attachment: local over scroll)
+   show at an edge only while there is more to see that way, and a short line under the
+   code says it scrolls. From 64rem the card sits beside the copy and nothing scrolls. */
+.term-scroll-hint {
+  display: none;
+}
+
+@media (max-width: 63.9375rem) {
+  .term pre {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    background:
+      linear-gradient(to right, var(--term-bg) 30%, transparent) left / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, var(--term-bg) 30%, transparent) right / 2.5rem 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgba(125, 211, 252, 0.35), transparent) left / 0.9rem 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgba(125, 211, 252, 0.35), transparent) right / 0.9rem 100% no-repeat scroll;
+  }
+
+  .term pre:focus-visible {
+    outline: 2px solid var(--term-prompt);
+    outline-offset: -2px;
+  }
+
+  .term-scroll-hint {
+    display: block;
+    margin-bottom: 0.35rem;
+  }
+}
+
 .term figcaption {
   padding: 0 1.2rem 1.1rem;
   color: var(--term-muted);
@@ -2262,10 +2293,13 @@ td {
 .ag-menu {
   display: none;
   position: relative;
+  /* Not the page's 0.75rem under every <details>: the header centres each item with its
+     margins, so that margin lifted Menu 6 px above Start free. */
+  margin: 0;
 }
 
 .ag-menu-button {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
@@ -2356,8 +2390,12 @@ td {
     display: none;
   }
 
+  /* flex, not block: a block box would sit the button on a text baseline with room for
+     descenders under it, so the header would centre a taller box and Menu would ride a
+     few pixels above Start free. */
   .ag-menu {
-    display: block;
+    display: flex;
+    align-items: center;
     flex: none;
   }
 
@@ -2456,6 +2494,278 @@ td {
   color: #ffffff;
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+/* The people's sign-in card (pages.signin_card), one component on /login and /build: a
+   soft sky behind it (light blue to white, a cloud-like glow and thin rings, all CSS
+   gradients: no image, nothing from another host, and nothing moves), the card glassy
+   white with a gentle teal tint at the top, the AgenTack tile, one strong navy button (Try as a guest), a
+   dotted "or", then the other ways in as equal buttons. Fields are soft and filled, with
+   a leading icon and a border that keeps 3:1 against the card. */
+.signin-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin: 0 auto 2rem;
+  padding: clamp(1.5rem, 6vw, 4rem) clamp(0.75rem, 4vw, 2rem);
+  border-radius: 32px;
+  background:
+    radial-gradient(60% 45% at 50% 0%, rgba(127, 230, 234, 0.28), transparent 70%),
+    linear-gradient(180deg, #dcefff 0%, #eaf6fb 38%, #f7fbfc 70%, #ffffff 100%);
+}
+
+.signin-stage[hidden],
+.signin-host[hidden] {
+  display: none;
+}
+
+/* Thin concentric rings centred behind the card. */
+.signin-stage::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: 62rem;
+  height: 62rem;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, transparent 0 5.9rem, rgba(27, 47, 78, 0.07) 5.9rem 6rem);
+  transform: translate(-50%, -50%);
+  -webkit-mask-image: radial-gradient(circle, #000 25%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 25%, transparent 70%);
+}
+
+/* The cloud-like glow. */
+.signin-stage::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 8%;
+  left: 50%;
+  width: min(46rem, 120%);
+  height: 18rem;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side at 30% 55%, rgba(255, 255, 255, 0.95), transparent),
+    radial-gradient(closest-side at 62% 45%, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(closest-side at 80% 60%, rgba(220, 244, 255, 0.9), transparent);
+  filter: blur(18px);
+  transform: translateX(-50%);
+}
+
+.ag-app .signin-stage .signin-card,
+.ag-build .signin-stage .signin-card {
+  position: relative;
+  max-width: 27rem;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 5vw, 2.25rem);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 28px;
+  background: linear-gradient(180deg, rgba(223, 246, 248, 0.92) 0%, rgba(255, 255, 255, 0.94) 34%, rgba(255, 255, 255, 0.97) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 6px rgba(27, 47, 78, 0.05),
+    0 30px 70px -30px rgba(27, 47, 78, 0.35);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.signin-mark {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin: 0 auto 1rem;
+  border: 1px solid #e1eaec;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px -14px rgba(27, 47, 78, 0.45);
+}
+
+.signin-mark img {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.signin-stage .signin-card h2 {
+  margin: 0 0 0.4rem;
+  color: var(--ag-navy);
+  font-size: clamp(1.45rem, 1.2rem + 1vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.signin-lead {
+  margin: 0 auto 1.25rem;
+  color: var(--ag-muted);
+  text-align: center;
+}
+
+.signin-stage .guest-terms,
+.signin-stage .guest-note,
+.signin-stage .build-guest-limits,
+.signin-stage #build-signin-note {
+  margin: 0.55rem 0 0;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.signin-stage .signin-card .guest-button {
+  display: flex;
+  min-height: 3rem;
+  margin-top: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ag-navy);
+  color: #ffffff;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  box-shadow: 0 14px 28px -14px rgba(27, 47, 78, 0.8);
+}
+
+.signin-stage .signin-card .guest-button:hover {
+  background: #0f1e35;
+}
+
+.signin-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+  color: var(--ag-muted);
+  font-size: 0.875rem;
+}
+
+.signin-or::before,
+.signin-or::after {
+  content: "";
+  flex: 1;
+  border-top: 2px dotted #b9c8d0;
+}
+
+.signin-options {
+  display: grid;
+  gap: 0.6rem;
+}
+
+/* "Continue with email" and the developers' summary: equal soft buttons. */
+.signin-stage .signin-card .email-button,
+.signin-stage .key-signin > summary,
+.signin-stage .key-signin > .button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 2.875rem;
+  margin: 0;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--ag-navy);
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 1px 2px rgba(27, 47, 78, 0.06);
+}
+
+.signin-stage .signin-card .email-button:not(:disabled):hover,
+.signin-stage .key-signin > summary:hover,
+.signin-stage .key-signin > .button:hover {
+  border-color: var(--ag-navy);
+  background: #f2f8f9;
+}
+
+.signin-stage .signin-card .icon {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.signin-stage .key-signin {
+  margin: 0;
+}
+
+.signin-stage .key-signin > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.signin-stage .key-signin > summary::-webkit-details-marker {
+  display: none;
+}
+
+.signin-stage .key-signin > summary::after {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-left: 0.15rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.signin-stage .key-signin[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+.signin-stage .key-signin[open] > summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+.signin-stage .key-signin > p {
+  margin: 0 0 0.6rem;
+  color: var(--ag-muted);
+  font-size: 0.9375rem;
+}
+
+.signin-stage .email-form,
+.signin-stage .key-signin form {
+  text-align: left;
+}
+
+.signin-stage .email-form button[type="submit"],
+.signin-stage .key-signin button[type="submit"] {
+  width: 100%;
+  border-radius: 14px;
+}
+
+/* Soft filled fields with a leading icon. */
+.soft-field {
+  position: relative;
+  display: block;
+}
+
+.soft-field > .icon {
+  position: absolute;
+  top: 1.5rem;
+  left: 0.9rem;
+  width: 1.2rem;
+  height: 1.2rem;
+  color: var(--ag-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.signin-stage .soft-field input {
+  padding-left: 2.7rem;
+  border-color: var(--border-strong);
+  border-radius: 14px;
+  background: #eef5f8;
+}
+
+.signin-stage .soft-field input:focus {
+  background: #ffffff;
+}
+
+@media (forced-colors: active) {
+  .signin-stage::before,
+  .signin-stage::after {
+    display: none;
+  }
 }
 
 .ag-app .card,
@@ -4162,9 +4472,9 @@ td {
   color: var(--ag-navy);
 }
 
-.ag-build .signin-card {
-  max-width: 34rem;
-  margin: clamp(1rem, 6vh, 4rem) auto;
+.ag-build .signin-stage {
+  max-width: 60rem;
+  margin: clamp(0.5rem, 3vh, 2rem) auto;
 }
 
 .build-studio {

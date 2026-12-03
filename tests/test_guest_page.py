@@ -58,5 +58,7 @@ def test_the_guest_script_hands_the_key_to_the_people_dashboard_and_never_stores
     source = GUEST_JS_BYTES.decode()
     for banned in ("localStorage", "sessionStorage", "document.cookie", "innerHTML", "eval(", "?key="):
         assert banned not in source, banned
-    assert 'location.replace(api + "/dashboard#key=" + encodeURIComponent(outcome.key))' in source
+    assert 'location.replace(api + "/dashboard" + next + "#key=" + encodeURIComponent(outcome.key))' in source
+    # From /build's card only the fixed "?next=build" goes along, never anything from the address.
+    assert 'get("next") === "build" ? "?next=build" : ""' in source
     assert 'credentials: "omit"' in source and 'referrerPolicy: "no-referrer"' in source

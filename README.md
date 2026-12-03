@@ -280,7 +280,6 @@ support can tell them apart.
 | `AGENTACK_CLIENT_IP_HEADER` | API | empty | Header holding the visitor's IP, set by the proxy in front: `CF-Connecting-IP` behind Cloudflare. Empty: the TCP peer address. Set it only when the proxy is the only way in, or visitors can fake it. |
 | `AGENTACK_GA_ID` | both | empty | GA4 measurement id (`G-…`). Empty: no analytics anywhere. See "Analytics". |
 | `AGENTACK_CLARITY_ID` | both | empty | Microsoft Clarity project id. Empty: GA4 only. |
-| `AGENTACK_PRIVACY_URL` | both | empty | Footer "Privacy" link, only for a policy hosted elsewhere. Empty: AgenTack's own `/privacy`. |
 | `AGENTACK_OPERATOR_NAME` | both | empty | Who runs AgenTack (a person or a company), on `/about`, `/privacy`, `/terms` and in the footer. Empty: "run by its operator". See "About, Privacy and Terms". |
 | `AGENTACK_OPERATOR_COUNTRY` | API | empty | The operator's country, also the Terms' governing law. Empty: no country line. |
 | `AGENTACK_OPERATOR_ADDRESS` | API | empty | A postal address for the Privacy Policy. Empty: not shown. |
@@ -618,7 +617,7 @@ an email carries `data-clarity-mask="True"`. Events are fixed names with fixed r
 (`trial_key_click`, `trial_key_created`, `trial_key_error`, `keep_submit`, `keep_success`,
 `keep_error`, `read_api_click`, `open_dashboard_click`, `dashboard_sign_in`); no key, email,
 slug or URL is ever sent. Nothing loads on `localhost`. AgenTack's own `/privacy` page
-discloses it (`AGENTACK_PRIVACY_URL` points the footer elsewhere instead).
+discloses it; every Privacy link goes there.
 
 **About, Privacy and Terms.** `/about`, `/privacy` and `/terms` are light people's pages
 with no script at all, in the sitemap. Who runs AgenTack comes from

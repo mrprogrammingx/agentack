@@ -167,7 +167,7 @@ def test_home_page_masks_every_key_and_email_element(sites_on):
 @pytest.mark.parametrize(
     ("path", "body"),
     [
-        ("/dashboard", '<body class="ag-home ag-app" data-analytics="ga-only">'),
+        ("/dashboard", '<body class="ag-home ag-app ag-dash" data-analytics="ga-only">'),
         ("/agents/dashboard", '<body data-analytics="ga-only">'),
     ],
 )

@@ -338,7 +338,9 @@ def test_no_address_or_link_is_logged(web, mailer, caplog):
 def test_the_people_login_page_has_the_live_email_form(web):
     page = web.get("/login").text
     assert 'data-session-login="on"' in page
-    assert '<button type="button" class="secondary email-button" id="email-start">Continue with email</button>' in page
+    # The button carries the same mail icon as /build's (then its words).
+    start = page.split('<button type="button" class="secondary email-button" id="email-start">', 1)[1].split("</button>", 1)[0]
+    assert start.startswith('<svg class="icon"') and start.endswith("Continue with email")
     assert '<form id="email-form" class="email-form" data-clarity-mask="True" hidden novalidate>' in page
     assert "Coming soon" not in page
     agents = web.get("/agents/login").text

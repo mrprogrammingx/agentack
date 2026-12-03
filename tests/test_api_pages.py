@@ -216,7 +216,7 @@ def test_login_and_dashboard_for_people_are_one_light_page(api):
     assert login == dashboard
     assert 'data-login-path="/login" data-dashboard-path="/dashboard"' in login
     # The light AgenTack look and header, like the home page.
-    assert '<body class="ag-home ag-app"' in login
+    assert '<body class="ag-home ag-app ag-dash"' in login
     assert '<img src="/agentack-logo.png" alt="AgenTack"' in login
     assert '<a class="ag-pill ag-pill-navy" href="/login">Start free</a>' in login
     # The only agent link is the footer's "For developers", marked for developers.
@@ -228,7 +228,7 @@ def test_login_and_dashboard_for_people_are_one_light_page(api):
     assert '<span class="soon-pill">Coming soon</span>' in login
     # The agent page keeps its dark look.
     agents = api.get("/agents/login").text
-    assert "ag-app" not in agents and '<section class="hero hero-compact">' in agents
+    assert "ag-app" not in agents and '<section id="dash-hero" class="hero hero-compact" data-signed-out>' in agents
 
 
 def test_docs_page_content(api):

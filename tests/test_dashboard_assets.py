@@ -186,7 +186,7 @@ def test_with_free_keys_the_card_leads_with_try_as_a_guest(trial_api):
     assert "free key" not in page
     assert ("details", {"id": "key-signin", "class": "key-signin", "data-audience": "developers"}) in tags
     # API-key sign-in is the developers' way in on the people's page: labelled and marked so.
-    assert "<summary>For developers: sign in with an API key</summary>" in page
+    assert "<summary>For developers: API key</summary>" in page
     assert '<details id="key-signin" class="key-signin" data-audience="developers">' in page
     assert page.index('id="guest"') < page.index('id="key-signin"') < page.index('id="signin-form"')
     assert "challenges.cloudflare.com" not in page

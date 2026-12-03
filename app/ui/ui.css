@@ -1144,6 +1144,7 @@ td {
 
 .signin-card h2 {
   margin: 1rem 0 0.35rem;
+  font-size: clamp(1.5rem, 1.25rem + 1vw, 2rem);
 }
 
 .signin-card button,
@@ -5304,4 +5305,51 @@ td {
     width: 2.75rem;
     height: 2.75rem;
   }
+}
+
+/* The people's dashboard page (/login and /dashboard, pages.dashboard_page): the header's
+   Dashboard and Start free would only lead back to this same page, so they step aside;
+   the nav (and the phone Menu) stay. Signed out, the card is the page: it gets the room
+   the Dashboard heading had. */
+.ag-dash .ag-cta {
+  display: none;
+}
+
+/* Signed out, the hero holds only the screen-reader title: it takes no room, and the
+   card gets a little space under the header instead. */
+#dash-hero[data-signed-out] {
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+#dash-hero[data-signed-out]::before,
+#dash-hero[data-signed-out]::after {
+  content: none;
+}
+
+.ag-dash #dash-hero[data-signed-out] ~ #signin {
+  margin-top: clamp(1rem, 4vw, 2.5rem);
+}
+
+/* Headings that a script moves focus to (tabindex="-1", e.g. "Your sites" after signing
+   in) are where screen readers start reading, not controls: no focus box on them. */
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus,
+h3[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* The email form's note under its button, centred like the rest of the card. */
+.signin-stage .email-form .hint {
+  text-align: center;
+}
+
+/* The agent sign-in's Terms line sits under its centred card: centred with it (elsewhere
+   the line stays in its column of text). */
+#signin > .agree-line {
+  text-align: center;
 }

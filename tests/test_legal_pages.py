@@ -333,7 +333,7 @@ def test_the_guest_line_is_right_under_try_as_a_guest(operator_api):
     page = operator_api.get("/login").text
     button = '<a class="button guest-button" id="guest" href="http://localhost:8001/guest">Try as a guest</a>\n'
     line = (
-        '<p class="hint guest-terms">By continuing you agree to the <a href="/terms">Terms</a> and '
+        '<p class="hint guest-terms">Trying as a guest means you agree to the <a href="/terms">Terms</a> and '
         '<a href="/privacy">Privacy Policy</a>.</p>\n'
     )
     assert button + line in page

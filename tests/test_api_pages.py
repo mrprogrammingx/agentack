@@ -10,7 +10,7 @@ from app.ui import UI_CSS_BYTES
 
 # Literal copies on purpose: a changed header value in the app must fail here.
 CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; "
     "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 PAGE_HEADERS = {
@@ -267,3 +267,66 @@ def test_pages_need_no_disk_reads_per_request(api, monkeypatch):
     monkeypatch.setattr(pathlib.Path, "read_bytes", no_disk)
     for path in ROUTES:
         assert api.get(path).status_code == 200
+
+
+# The home page's demo video: whole, in ranges (Safari asks for video in pieces), and its poster.
+def test_demo_video_whole_and_head(api):
+    from app.ui import DEMO_VIDEO_BYTES
+
+    r = api.get("/agentack-demo.mp4")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "video/mp4"
+    assert r.headers["accept-ranges"] == "bytes"
+    assert r.headers["content-length"] == str(len(DEMO_VIDEO_BYTES))
+    assert r.content == DEMO_VIDEO_BYTES
+    assert r.headers["content-security-policy"] == CSP
+    assert r.headers["x-content-type-options"] == "nosniff"
+    head = api.head("/agentack-demo.mp4")
+    assert head.status_code == 200 and head.content == b""
+    assert head.headers["content-length"] == str(len(DEMO_VIDEO_BYTES))
+
+
+@pytest.mark.parametrize(
+    ("header", "first", "last"),
+    [("bytes=0-1", 0, 1), ("bytes=100-", 100, None), ("bytes=-10", None, None), ("bytes=5-999999999", 5, None)],
+)
+def test_demo_video_ranges(api, header, first, last):
+    from app.ui import DEMO_VIDEO_BYTES
+
+    size = len(DEMO_VIDEO_BYTES)
+    if first is None:
+        first = size - 10
+    if last is None:
+        last = size - 1
+    r = api.get("/agentack-demo.mp4", headers={"Range": header})
+    assert r.status_code == 206
+    assert r.headers["content-range"] == f"bytes {first}-{last}/{size}"
+    assert r.headers["content-length"] == str(last - first + 1)
+    assert r.content == DEMO_VIDEO_BYTES[first : last + 1]
+
+
+@pytest.mark.parametrize("header", ["bytes=999999999-", "bytes=10-5", "bytes=-0"])
+def test_demo_video_unsatisfiable_range(api, header):
+    from app.ui import DEMO_VIDEO_BYTES
+
+    r = api.get("/agentack-demo.mp4", headers={"Range": header})
+    assert r.status_code == 416
+    assert r.headers["content-range"] == f"bytes */{len(DEMO_VIDEO_BYTES)}"
+    assert r.content == b""
+
+
+@pytest.mark.parametrize("header", ["items=0-1", "bytes=0-1,5-9", "bytes=a-b"])
+def test_demo_video_unusable_range_sends_whole_file(api, header):
+    from app.ui import DEMO_VIDEO_BYTES
+
+    r = api.get("/agentack-demo.mp4", headers={"Range": header})
+    assert r.status_code == 200 and r.content == DEMO_VIDEO_BYTES
+
+
+def test_demo_poster(api):
+    from app.ui import DEMO_POSTER_BYTES
+
+    r = api.get("/agentack-demo-poster.jpg")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/jpeg"
+    assert r.content == DEMO_POSTER_BYTES and DEMO_POSTER_BYTES[:3] == b"\xff\xd8\xff"

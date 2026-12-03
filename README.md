@@ -18,6 +18,15 @@ the server.
                                              never the DB; CSP sandbox on every response
 ```
 
+## Build with AI in 58 seconds
+
+<a href="docs/images/agentack-demo.mp4"><img src="docs/images/agentack-demo-poster.jpg" width="720" alt="Still from the demo video: the Build with AI chat beside the finished Golden Crust Bakery site, a floating QR code, the address golden-crust-bakery.agentack.site marked Live, and a phone showing the same site"></a>
+
+Someone asks Build with AI for "A website for my bakery"; the builder asks three questions, plans,
+writes, checks and reviews the site, publishes it with its address and a QR code, and turns it blue
+on request ([MP4, no sound](docs/images/agentack-demo.mp4)). The home page plays it with music.
+The bakery is invented. The video is made in code: see [demo-video/](demo-video/README.md).
+
 ## How it works in 12 seconds
 
 <img src="docs/images/how-it-works.webp" width="720" alt="Animated clip: the AgenTack title over screenshot cards in 3D, then close-ups of the sites home with its curl example, the dashboard sign-in key field, Publish a folder above two sites, the sample site's address strip, and the sandbox lab's All 5 promises hold line, before pulling back to the title">

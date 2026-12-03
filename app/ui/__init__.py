@@ -145,6 +145,16 @@ FAVICON_LINKS = (
 # Served by the API host at OG_IMAGE_PATH; pages point at it with an absolute URL.
 OG_IMAGE_PATH = "/og-image.png"
 OG_IMAGE_BYTES: bytes = (_ICONS / "og-image.png").read_bytes()
+# The home page's demo video (demo-video/ in the repository makes it): the 58-second walk
+# through /build with music and a closing voice, web-sized (H.264 Main, AAC), and the frame
+# shown before it plays. Served by the API host with Range support, since Safari asks for
+# video in pieces.
+_MEDIA = _HERE / "media"
+DEMO_VIDEO_PATH = "/agentack-demo.mp4"
+DEMO_VIDEO_BYTES: bytes = (_MEDIA / "agentack-demo.mp4").read_bytes()
+DEMO_POSTER_PATH = "/agentack-demo-poster.jpg"
+DEMO_POSTER_BYTES: bytes = (_MEDIA / "agentack-demo-poster.jpg").read_bytes()
+DEMO_SECONDS = 58
 OG_IMAGE_SIZE = (1200, 630)
 SITE_NAME = "AgenTack"
 

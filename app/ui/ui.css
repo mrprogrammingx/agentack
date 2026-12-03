@@ -2764,6 +2764,43 @@ td {
 /* Home page with a build URL: the prompt box is the first screen, centred over the glow;
    "Or use your own agent" (the chat demo and the connect buttons) is the section under it,
    in the same two columns as the hero it replaces. */
+/* The demo video under the prompt box (pages._demo_video). */
+.ag-demo {
+  max-width: 64rem;
+  margin: 0 auto clamp(3rem, 7vw, 5rem);
+  text-align: center;
+}
+
+.ag-demo .eyebrow {
+  margin-bottom: 0.4rem;
+  color: var(--ag-teal-ink);
+}
+
+.ag-demo h2 {
+  margin: 0 0 clamp(1.25rem, 3vw, 1.75rem);
+  font-size: clamp(1.6rem, 1.1rem + 2vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.ag-demo-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(27, 47, 78, 0.06), 0 40px 90px -40px rgba(27, 47, 78, 0.55);
+}
+
+.ag-demo-text {
+  max-width: 44rem;
+  margin: 1rem auto 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
 .ag-hero.ag-hero-build {
   display: flex;
   flex-direction: column;

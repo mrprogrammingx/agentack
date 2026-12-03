@@ -16,7 +16,17 @@ from app.founder import PHOTO_SIZE, Founder, site_label
 from app.siteurl import SLUG_PLACEHOLDER, site_url, sites_apex_url, sites_frame_source
 from app.legal import ABOUT_PATH, LEGAL_VERSION, NO_LEGAL, PRIVACY_PATH, TERMS_PATH, Legal
 from app.trial_rules import TrialLimits
-from app.ui import CLIENT_LOGOS, NO_ANALYTICS, OG_IMAGE_PATH, Analytics, Seo, render_page
+from app.ui import (
+    CLIENT_LOGOS,
+    DEMO_POSTER_PATH,
+    DEMO_SECONDS,
+    DEMO_VIDEO_PATH,
+    NO_ANALYTICS,
+    OG_IMAGE_PATH,
+    Analytics,
+    Seo,
+    render_page,
+)
 
 
 # Small original line icons (24 x 24). Stroke and size come from .icon in ui.css.
@@ -1717,6 +1727,28 @@ def _build_hero(facts: ProductFacts) -> str:
     )
 
 
+def _demo_video() -> str:
+    """Under the prompt box: the demo video, a walk through Build with AI (a bakery site asked
+    for, built, put live and changed). It never plays by itself, so it never surprises anyone
+    with sound: the browser's own controls start it, with music and a voice. preload="none"
+    keeps the 10 MB off the page load. No script, so the page's CSP stays as it is (media-src
+    'self')."""
+    return (
+        '<section class="ag-demo" aria-labelledby="ag-demo-title">\n'
+        f'<p class="eyebrow">See it in {DEMO_SECONDS} seconds</p>\n'
+        '<h2 id="ag-demo-title">From a sentence to a live site</h2>\n'
+        f'<video class="ag-demo-video" controls preload="none" playsinline width="1920" height="1080" '
+        f'poster="{DEMO_POSTER_PATH}" aria-describedby="ag-demo-text">\n'
+        f'<source src="{DEMO_VIDEO_PATH}" type="video/mp4">\n'
+        f'<a href="{DEMO_VIDEO_PATH}">Watch the demo video</a>\n'
+        "</video>\n"
+        '<p id="ag-demo-text" class="ag-demo-text">Someone asks for a website for their bakery. The builder asks '
+        "three questions, plans, writes and checks the site, and publishes it with its own address and a QR "
+        "code. Then one more message turns it blue. With music.</p>\n"
+        "</section>\n"
+    )
+
+
 def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     """The product home page on the API host: the one canonical home for search. No inline
     script or styles (the API pages' CSP). With a build URL the first screen is the prompt
@@ -1730,7 +1762,7 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         f'<a class="button ghost" href="{AGENTS_DASHBOARD_PATH}" data-track="open_dashboard_click">Agent dashboard</a>'
     )
     exts = ", ".join(f"<code>{escape(e)}</code>" for e in facts.extensions)
-    hero = _build_hero(facts) + _ag_hero(facts, below=True) if facts.build_url else _ag_hero(facts)
+    hero = _build_hero(facts) + _demo_video() + _ag_hero(facts, below=True) if facts.build_url else _ag_hero(facts)
     body = (
         hero
         + _steps(people=True)

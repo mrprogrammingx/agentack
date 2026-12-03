@@ -269,3 +269,23 @@ def test_the_home_page_prompt_box_hands_over_to_build(on):
         assert f'"{name}"' in js.text and f'"{name}"' in build_js, name
     # The sign-in card can say a request waits for sign-in.
     assert 'id="build-signin-note" class="hint" hidden' in on.get("/build").text
+
+
+def test_the_home_page_shows_the_demo_video_under_the_prompt_box(on, off):
+    home = on.get("/").text
+    parts = parse_page(home)
+    videos = [attrs for tag, attrs in parts.tags if tag == "video"]
+    assert len(videos) == 1
+    video = videos[0]
+    # Never plays by itself (it has sound), loads nothing until asked, and has the browser's controls.
+    assert "controls" in video and "autoplay" not in video and "muted" not in video
+    assert video.get("preload") == "none" and video.get("poster") == "/agentack-demo-poster.jpg"
+    sources = [attrs.get("src") for tag, attrs in parts.tags if tag == "source"]
+    assert sources == ["/agentack-demo.mp4"]
+    # Right under the prompt box, before using your own agent.
+    assert home.index('id="home-form"') < home.index('class="ag-demo"') < home.index("Or use your own agent")
+    # Its files come from this host, which the page's CSP allows for media.
+    assert "media-src 'self'" in on.get("/").headers["content-security-policy"]
+    assert on.get("/agentack-demo.mp4", headers={"Range": "bytes=0-1"}).status_code == 206
+    # Without a builder there is no prompt box, so no demo of it either.
+    assert 'class="ag-demo"' not in off.get("/").text

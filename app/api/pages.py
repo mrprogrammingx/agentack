@@ -17,6 +17,10 @@ from app.ui import (
     BUILD_JS_BYTES,
     COMPOSE_JS_BYTES,
     DASHBOARD_JS_BYTES,
+    DEMO_POSTER_BYTES,
+    DEMO_POSTER_PATH,
+    DEMO_VIDEO_BYTES,
+    DEMO_VIDEO_PATH,
     FAVICON_CACHE,
     FAVICONS,
     OG_IMAGE_BYTES,
@@ -50,7 +54,7 @@ from app.ui.pages import (
 )
 
 PAGE_CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; "
     "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 PAGE_HEADERS = {
@@ -79,7 +83,7 @@ def page_csp(analytics: Analytics, ga_only: bool = False) -> str:
     extra = analytics_sources(analytics, ga_only)
     return (
         f"default-src 'none'; script-src 'self'{extra['script-src']}; style-src 'self'; "
-        f"img-src 'self' data:{extra['img-src']}; connect-src 'self'{extra['connect-src']}; "
+        f"img-src 'self' data:{extra['img-src']}; media-src 'self'; connect-src 'self'{extra['connect-src']}; "
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
 
@@ -218,6 +222,58 @@ async def security_txt(request: Request) -> Response:
 @router.api_route(OG_IMAGE_PATH, methods=["GET", "HEAD"], include_in_schema=False)
 async def og_image(request: Request) -> Response:
     return static_response(request, OG_IMAGE_BYTES, "image/png", cache=FAVICON_CACHE)
+
+
+def _byte_range(header: str | None, size: int) -> tuple[int, int] | None | bool:
+    """One "bytes=" range from a Range header, as (first, last) inclusive. None when there is
+    no usable header (send the whole file); False when it cannot be satisfied (416). Only a
+    single range: browsers ask for one at a time for video."""
+    if not header or not header.startswith("bytes=") or "," in header:
+        return None
+    first_s, _, last_s = header[len("bytes="):].strip().partition("-")
+    try:
+        if first_s == "":  # the last N bytes
+            n = int(last_s)
+            if n <= 0:
+                return False
+            return max(0, size - n), size - 1
+        first = int(first_s)
+        last = int(last_s) if last_s else size - 1
+    except ValueError:
+        return None
+    if first < 0 or first >= size or last < first:
+        return False
+    return first, min(last, size - 1)
+
+
+def media_response(request: Request, body: bytes, media_type: str) -> Response:
+    """A video from memory with Range support (206 Partial Content): Safari and iOS will only
+    play a video whose server answers ranges, and every browser uses them to seek."""
+    size = len(body)
+    headers = {**PAGE_HEADERS, "Accept-Ranges": "bytes", "Cache-Control": FAVICON_CACHE}
+    span = _byte_range(request.headers.get("range"), size)
+    if span is False:
+        headers["Content-Range"] = f"bytes */{size}"
+        return Response(b"", status_code=416, headers=headers)
+    if span is None:
+        headers["Content-Length"] = str(size)
+        return Response(b"" if request.method == "HEAD" else body, media_type=media_type, headers=headers)
+    first, last = span
+    headers["Content-Range"] = f"bytes {first}-{last}/{size}"
+    headers["Content-Length"] = str(last - first + 1)
+    part = b"" if request.method == "HEAD" else body[first : last + 1]
+    return Response(part, status_code=206, media_type=media_type, headers=headers)
+
+
+# The home page's demo video and its poster frame (app/ui/media/).
+@router.api_route(DEMO_VIDEO_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def demo_video(request: Request) -> Response:
+    return media_response(request, DEMO_VIDEO_BYTES, "video/mp4")
+
+
+@router.api_route(DEMO_POSTER_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def demo_poster(request: Request) -> Response:
+    return static_response(request, DEMO_POSTER_BYTES, "image/jpeg", cache=FAVICON_CACHE)
 
 
 @router.api_route("/ui.css", methods=["GET", "HEAD"], include_in_schema=False)

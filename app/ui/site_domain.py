@@ -45,6 +45,7 @@ from app.ui.pages import (
     _prompt,
     _section,
     _ul,
+    header_html,
     mcp_add_command,
     site_footer,
 )
@@ -850,19 +851,9 @@ def _json_ld(c: SiteDomainContext, page: _Page) -> tuple[dict, ...]:
 
 
 def _header(c: SiteDomainContext) -> str:
-    return (
-        '<header class="ag-header">\n'
-        f'<a class="ag-logo" href="{escape(c.apex)}/"><img src="/agentack-logo.png" alt="AgenTack" width="126" height="36"></a>\n'
-        '<nav class="ag-nav" aria-label="Main">\n'
-        f'<a href="{escape(c.apex)}/#how-it-works">How it works</a>\n'
-        f'<a href="{escape(c.apex)}/#guides">Guides</a>\n'
-        "</nav>\n"
-        '<div class="ag-cta">\n'
-        f'<a class="ag-pill ag-pill-outline" href="{escape(c.api)}{DASHBOARD_PATH}" data-track="open_dashboard_click">Dashboard</a>\n'
-        f'<a class="ag-pill ag-pill-navy" href="{escape(c.api)}{LOGIN_PATH}">Start free</a>\n'
-        "</div>\n"
-        "</header>\n"
-    )
+    apex = escape(c.apex)
+    links = f'<a href="{apex}/#how-it-works">How it works</a>\n<a href="{apex}/#guides">Guides</a>\n'
+    return header_html(f"{apex}/", links, f"{escape(c.api)}{DASHBOARD_PATH}", f"{escape(c.api)}{LOGIN_PATH}")
 
 
 def _guide_hero(c: SiteDomainContext, page: _Page) -> str:

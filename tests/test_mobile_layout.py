@@ -1,0 +1,225 @@
+"""Every page fits a 360 px phone: no sideways scrolling.
+
+A real browser lays the pages out: headless Chrome, driven over its DevTools pipe (no port,
+no extra package). Chrome's own requests never reach the network: the Fetch domain pauses
+each one and this test answers it from the API and sites apps' TestClients, so the pages
+load exactly as served, with their CSP. Skipped where there is no Chrome (CHROME_PATH, or
+a usual install place).
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import select
+import shutil
+import subprocess
+from collections.abc import Iterator
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+from helpers import create_site, run_cli
+from starlette.testclient import TestClient
+
+from app import config
+from app.api.main import create_app as create_api
+from app.sites.main import create_app as create_sites
+from app.storage.layout import Layout
+
+WIDTH = 360
+API = "http://app.example.test"
+APEX = "http://example.test"
+SITES = "http://sites.example.test"
+
+API_PAGES = (
+    "/", "/build", "/login", "/dashboard", "/connect", "/pricing", "/security", "/about", "/terms",
+    "/privacy", "/personal-website", "/cv-portfolio", "/publish-ai-website", "/agents/docs",
+    "/agents/login", "/agents/dashboard", "/agents/mcp", "/no-such-page",
+)
+APEX_PAGES = ("/", "/from-chatgpt", "/from-claude", "/from-gemini", "/from-grok", "/from-cursor", "/site-names")
+
+_CHROMES = (
+    "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+)
+
+
+def _chrome() -> str | None:
+    for name in (os.environ.get("CHROME_PATH", ""), *_CHROMES):
+        if name and (found := shutil.which(name) or (name if Path(name).is_file() else None)):
+            return found
+    return None
+
+
+class Browser:
+    """Just enough of the DevTools protocol: commands, events, and answering paused requests."""
+
+    def __init__(self, chrome: str, profile: Path, answer) -> None:
+        to_chrome_r, self._to_chrome = os.pipe()
+        self._from_chrome, from_chrome_w = os.pipe()
+
+        def fds() -> None:  # Chrome reads commands on fd 3 and writes replies on fd 4.
+            os.dup2(to_chrome_r, 3)
+            os.dup2(from_chrome_w, 4)
+
+        self.proc = subprocess.Popen(
+            [chrome, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={profile}", "--no-first-run",
+             "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars", "--disable-extensions",
+             "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable", "about:blank"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            preexec_fn=fds, close_fds=False,  # noqa: PLW1509 (no threads here)
+        )
+        os.close(to_chrome_r)
+        os.close(from_chrome_w)
+        self._answer = answer
+        self._buf = b""
+        self._id = 0
+        self._events: list[dict] = []
+        self.session = ""
+        self.urls: list[str] = []
+
+    def close(self) -> None:
+        self.proc.kill()
+        self.proc.wait()
+        os.close(self._to_chrome)
+        os.close(self._from_chrome)
+
+    def _read(self, timeout: float) -> dict:
+        while b"\0" not in self._buf:
+            ready, _, _ = select.select([self._from_chrome], [], [], timeout)
+            if not ready:
+                raise TimeoutError("Chrome stopped answering")
+            chunk = os.read(self._from_chrome, 1 << 20)
+            if not chunk:
+                raise TimeoutError("Chrome closed the pipe")
+            self._buf += chunk
+        raw, self._buf = self._buf.split(b"\0", 1)
+        return json.loads(raw)
+
+    def _pump(self, timeout: float) -> dict:
+        """The next message that is not a paused request (those are answered here)."""
+        while True:
+            msg = self._read(timeout)
+            if msg.get("method") == "Fetch.requestPaused":
+                self._fulfil(msg["params"])
+                continue
+            return msg
+
+    def send(self, method: str, params: dict | None = None, timeout: float = 20) -> dict:
+        self._id += 1
+        mine = self._id  # answering paused requests while waiting takes more ids
+        msg = {"id": mine, "method": method, "params": params or {}}
+        if self.session and not method.startswith("Target."):
+            msg["sessionId"] = self.session
+        os.write(self._to_chrome, json.dumps(msg).encode() + b"\0")
+        while True:
+            reply = self._pump(timeout)
+            if reply.get("id") == mine:
+                if "error" in reply:
+                    raise RuntimeError(f"{method}: {reply['error']}")
+                return reply.get("result", {})
+            if "method" in reply:
+                self._events.append(reply)
+
+    def wait_for(self, event: str, timeout: float = 20) -> None:
+        for i, msg in enumerate(self._events):
+            if msg["method"] == event:
+                del self._events[: i + 1]
+                return
+        while (msg := self._pump(timeout)).get("method") != event:
+            pass
+
+    def _fulfil(self, params: dict) -> None:
+        request = params["request"]
+        status, headers, body = self._answer(request["method"], request["url"], request.get("headers", {}))
+        self._id += 1
+        msg = {
+            "id": self._id, "sessionId": self.session, "method": "Fetch.fulfillRequest",
+            "params": {"requestId": params["requestId"], "responseCode": status,
+                       "responseHeaders": [{"name": k, "value": v} for k, v in headers],
+                       "body": base64.b64encode(body).decode()},
+        }
+        os.write(self._to_chrome, json.dumps(msg).encode() + b"\0")
+        # Its reply comes back like any other; send() and wait_for() skip it.
+
+
+@pytest.fixture
+def phone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
+    chrome = _chrome()
+    if chrome is None:
+        pytest.skip("no Chrome or Chromium (set CHROME_PATH)")
+    env = {
+        "AGENTACK_DATA_DIR": str(tmp_path / "data"), "AGENTACK_API_BASE_URL": API, "AGENTACK_SITES_BASE_URL": SITES,
+        "AGENTACK_SITES_DOMAIN": "example.test", "AGENTACK_BUILD_URL": "http://build.example.test",
+        "AGENTACK_MCP_URL": "https://mcp.example.test/mcp", "AGENTACK_GITHUB_URL": "https://github.com/example/agentack",
+        "TURNSTILE_SITE_KEY": "1x00000000000000000000AA", "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA",
+        "IP_HASH_SALT": "mobile-layout-test-salt-0123456789",
+    }
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    config.get_settings.cache_clear()
+    settings = config.get_settings()
+    with (
+        TestClient(create_api(settings), base_url=API, raise_server_exceptions=False) as api,
+        TestClient(create_sites(settings), base_url=SITES, raise_server_exceptions=False) as sites,
+    ):
+        # A trial site (so it wears the "Demo site" bar) and an expired one.
+        code, out, err = run_cli("create-key", "--name", "phone")
+        assert code == 0, err
+        # A user's page that is itself phone-ready, so what is measured is AgenTack's bar on it.
+        page = (
+            '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            "<title>Hello</title></head><body><h1>Hello</h1></body></html>"
+        )
+        site = create_site(api, out.strip().splitlines()[-1], **{"index.html": page})
+        slug = urlsplit(site["url"]).hostname.split(".")[0]
+        layout = Layout(settings.data_dir)
+        layout.write_trial(slug, "2099-01-01T00:00:00Z")
+        layout.mark_expired("gone-site")
+
+        def answer(method: str, url: str, headers: dict[str, str]) -> tuple[int, list[tuple[str, str]], bytes]:
+            client = api if urlsplit(url).hostname == urlsplit(API).hostname else sites
+            keep = {k: v for k, v in headers.items() if k.lower() in ("cookie", "range", "accept")}
+            r = client.request(method, url, headers=keep, follow_redirects=False)
+            return r.status_code, [(k, v) for k, v in r.headers.multi_items() if k.lower() not in ("content-length", "content-encoding")], r.content
+
+        browser = Browser(chrome, tmp_path / "chrome", answer)
+        try:
+            try:
+                target = browser.send("Target.createTarget", {"url": "about:blank"}, timeout=30)
+            except (TimeoutError, OSError) as exc:
+                pytest.skip(f"Chrome did not start: {exc}")
+            attached = browser.send("Target.attachToTarget", {"targetId": target["targetId"], "flatten": True})
+            browser.session = attached["sessionId"]
+            browser.send("Emulation.setDeviceMetricsOverride",
+                         {"width": WIDTH, "height": 740, "deviceScaleFactor": 1, "mobile": True})
+            browser.send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
+            browser.send("Page.enable")
+            browser.urls = [API + p for p in API_PAGES] + [APEX + p for p in APEX_PAGES] + [
+                SITES + "/", f"http://{slug}.example.test/", "http://gone-site.example.test/",
+            ]
+            yield browser
+        finally:
+            browser.close()
+    config.get_settings.cache_clear()
+
+
+def test_no_page_scrolls_sideways_on_a_360px_phone(phone):
+    wide = {}
+    for url in phone.urls:
+        phone.send("Page.navigate", {"url": url})
+        phone.wait_for("Page.loadEventFired")
+        result = phone.send("Runtime.evaluate", {
+            "expression": "document.fonts.ready.then(() => [document.documentElement.scrollWidth,"
+                          " document.documentElement.clientWidth, document.title])",
+            "awaitPromise": True, "returnByValue": True,
+        })
+        scroll, client, title = result["result"]["value"]
+        assert client == WIDTH and title, (url, client, title)
+        if scroll > client:
+            wide[url] = scroll
+    assert wide == {}, f"wider than {WIDTH} px: {wide}"

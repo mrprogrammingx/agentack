@@ -154,6 +154,12 @@ DEMO_VIDEO_PATH = "/agentack-demo.mp4"
 DEMO_VIDEO_BYTES: bytes = (_MEDIA / "agentack-demo.mp4").read_bytes()
 DEMO_POSTER_PATH = "/agentack-demo-poster.jpg"
 DEMO_POSTER_BYTES: bytes = (_MEDIA / "agentack-demo-poster.jpg").read_bytes()
+# The same walk cut for phones (1080 x 1920, also with sound): narrow screens get it (a
+# <source media> in pages._demo_video), and its poster, also without captions.
+DEMO_VERTICAL_PATH = "/agentack-demo-vertical.mp4"
+DEMO_VERTICAL_BYTES: bytes = (_MEDIA / "agentack-demo-vertical.mp4").read_bytes()
+DEMO_VERTICAL_POSTER_PATH = "/agentack-demo-vertical-poster.jpg"
+DEMO_VERTICAL_POSTER_BYTES: bytes = (_MEDIA / "agentack-demo-vertical-poster.jpg").read_bytes()
 DEMO_SECONDS = 58
 OG_IMAGE_SIZE = (1200, 630)
 SITE_NAME = "AgenTack"

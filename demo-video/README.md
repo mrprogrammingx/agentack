@@ -69,6 +69,17 @@ ffmpeg -y -i app/ui/media/agentack-demo.mp4 -an -c:v copy -movflags +faststart -
 ffmpeg -y -i demo-video/out/poster.png -vf scale=1152:-2 -q:v 8 -map_metadata -1 app/ui/media/agentack-demo-poster.jpg && cp app/ui/media/agentack-demo-poster.jpg docs/images/
 ```
 
+Phones (up to 40rem wide) get the vertical cut instead, `app/ui/media/agentack-demo-vertical.mp4`
+with `app/ui/media/agentack-demo-vertical-poster.jpg` (keep the poster under 80 KB):
+
+```bash
+ffmpeg -y -i demo-video/out/agentack-demo-vertical-sound.mp4 -c:v libx264 -preset slow -profile:v main -level 4.0 -pix_fmt yuv420p -crf 24 -maxrate 4M -bufsize 8M -g 60 -c:a aac -b:a 128k -ar 48000 -movflags +faststart -map_metadata -1 app/ui/media/agentack-demo-vertical.mp4
+```
+
+```bash
+ffmpeg -y -i demo-video/out/poster-vertical.png -vf scale=720:-2 -q:v 8 -map_metadata -1 app/ui/media/agentack-demo-vertical-poster.jpg
+```
+
 ## Changing it
 
 - Timing: every scene's times are in `scene.js` (search for the seconds, e.g. `35.0` for

@@ -330,3 +330,24 @@ def test_demo_poster(api):
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/jpeg"
     assert r.content == DEMO_POSTER_BYTES and DEMO_POSTER_BYTES[:3] == b"\xff\xd8\xff"
+
+
+def test_vertical_demo_video_answers_ranges(api):
+    from app.ui import DEMO_VERTICAL_BYTES
+
+    size = len(DEMO_VERTICAL_BYTES)
+    r = api.get("/agentack-demo-vertical.mp4", headers={"Range": "bytes=10-19"})
+    assert r.status_code == 206 and r.content == DEMO_VERTICAL_BYTES[10:20]
+    assert r.headers["content-range"] == f"bytes 10-19/{size}" and r.headers["accept-ranges"] == "bytes"
+    whole = api.head("/agentack-demo-vertical.mp4")
+    assert whole.status_code == 200 and whole.headers["content-length"] == str(size)
+    assert whole.headers["content-type"] == "video/mp4"
+
+
+def test_vertical_demo_poster_is_small(api):
+    from app.ui import DEMO_VERTICAL_POSTER_BYTES
+
+    r = api.get("/agentack-demo-vertical-poster.jpg")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert r.content == DEMO_VERTICAL_POSTER_BYTES and DEMO_VERTICAL_POSTER_BYTES[:3] == b"\xff\xd8\xff"
+    assert len(DEMO_VERTICAL_POSTER_BYTES) < 80_000

@@ -194,6 +194,20 @@ main {
   padding: 0.2rem 0;
 }
 
+/* Phones and tablets: each link is a full 44 px row to tap. */
+@media (max-width: 47.9375rem) {
+  .footer-links {
+    gap: 0;
+  }
+
+  .footer-links a {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0;
+  }
+}
+
 .footer-copy {
   margin: 1.75rem 0 0;
   padding-top: 1rem;
@@ -2223,38 +2237,144 @@ td {
   color: var(--ag-muted);
 }
 
-/* Phones: one row, the logo on the left and the links on the right. Under 25rem Connect
-   (and GitHub) step aside; Dashboard and Start free stay. */
-@media (max-width: 30rem) {
+/* The Menu disclosure (pages.header_html): only under 48rem, where the full row would not
+   fit. Then the row is the logo, Start free and Menu; the links and Dashboard move into the
+   menu's panel, which opens under the button over the page. 44 px targets throughout. */
+.ag-menu {
+  display: none;
+  position: relative;
+}
+
+.ag-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.95rem 0 0.8rem;
+  border: 1px solid var(--ag-navy);
+  border-radius: 999px;
+  color: var(--ag-navy);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ag-menu-button::-webkit-details-marker {
+  display: none;
+}
+
+.ag-menu-button .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  stroke-width: 2;
+}
+
+.ag-menu-button:hover,
+.ag-menu[open] > .ag-menu-button {
+  background: #ffffff;
+}
+
+.ag-menu-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 13rem;
+  max-width: calc(100vw - 2 * var(--gutter));
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(27, 47, 78, 0.08), 0 24px 50px -20px rgba(27, 47, 78, 0.35);
+}
+
+.ag-menu-panel a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.9rem;
+  border-radius: 12px;
+  color: var(--ag-navy);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ag-menu-panel a:hover {
+  background: #eef5f6;
+}
+
+.ag-menu-panel a:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (max-width: 47.9375rem) {
   .ag-header {
     flex-wrap: nowrap;
     gap: 0.5rem;
   }
 
-  .ag-logo img {
-    height: 1.9rem;
+  .ag-logo {
+    flex: 0 1 auto;
+    align-items: center;
+    min-width: 0;
+    min-height: 2.75rem;
   }
 
-  .ag-nav {
-    gap: 0.75rem;
+  .ag-logo img {
+    max-width: 100%;
+    height: 2rem;
+  }
+
+  .ag-header .ag-nav,
+  .ag-cta .ag-pill-outline {
+    display: none;
+  }
+
+  .ag-menu {
+    display: block;
+    flex: none;
   }
 
   .ag-cta {
     flex: none;
-    gap: 0.35rem;
   }
 
-  .ag-pill {
-    min-height: 2.25rem;
-    padding: 0.3rem 0.75rem;
-    font-size: 0.8125rem;
+  .ag-cta .ag-pill {
+    min-height: 2.75rem;
     white-space: nowrap;
   }
 }
 
-@media (max-width: 25rem) {
-  .ag-nav {
-    display: none;
+/* The smallest phones: Menu becomes its icon alone (the word stays for screen readers). */
+@media (max-width: 22.5rem) {
+  .ag-menu-button {
+    padding: 0;
+  }
+
+  .ag-menu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .ag-cta .ag-pill {
+    padding: 0.3rem 0.95rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .ag-menu-panel {
+    border-color: CanvasText;
   }
 }
 
@@ -2783,15 +2903,47 @@ td {
   letter-spacing: -0.03em;
 }
 
-.ag-demo-video {
-  display: block;
-  width: 100%;
-  height: auto;
+/* The frame holds the poster (a <picture>, so each screen loads only its own) under the
+   video, which draws nothing until it plays; then its frames cover the poster. */
+.ag-demo-frame {
+  display: grid;
   aspect-ratio: 16 / 9;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: #ffffff;
   box-shadow: 0 2px 6px rgba(27, 47, 78, 0.06), 0 40px 90px -40px rgba(27, 47, 78, 0.55);
+}
+
+.ag-demo-poster,
+.ag-demo-video {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ag-demo-poster img,
+.ag-demo-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ag-demo-video {
+  position: relative;
+  background: transparent;
+}
+
+/* Phones get the vertical cut (pages.DEMO_NARROW: keep the two widths in step), as tall as
+   it can be while it stays within 80% of the screen's height. */
+@media (max-width: 40rem) {
+  .ag-demo-frame {
+    width: min(100%, 80vh * 9 / 16);
+    width: min(100%, 80svh * 9 / 16);
+    margin: 0 auto;
+    aspect-ratio: 9 / 16;
+  }
 }
 
 .ag-demo-text {
@@ -2972,6 +3124,15 @@ td {
   outline: 2px solid var(--ag-teal-ink);
   outline-offset: 2px;
   box-shadow: none;
+}
+
+/* Touch screens get 44 px buttons. */
+@media (max-width: 47.9375rem) {
+  .composer .composer-icon,
+  .composer .composer-send {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
 }
 
 .composer .composer-icon:disabled,
@@ -3830,13 +3991,6 @@ td {
 
 .sd-guide .sd-faq > h2 {
   font-size: 1.6rem;
-}
-
-/* Header: the two page links step aside on phones; Dashboard and Start free stay. */
-@media (max-width: 40rem) {
-  .ag-sites .ag-nav {
-    display: none;
-  }
 }
 
 @media (max-width: 30rem) {
@@ -4755,5 +4909,43 @@ td {
 
   .build-qr-pop {
     top: 5.6rem;
+  }
+}
+
+/* Phones and tablets: every control is at least 44 px to tap. Wide screens keep their
+   tighter sizes. */
+@media (max-width: 47.9375rem) {
+  .brand,
+  .ag-pill,
+  .actions .button,
+  .actions button,
+  input[type="file"]::file-selector-button {
+    min-height: 2.75rem;
+  }
+
+  .start-choice .start-close {
+    width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  summary {
+    padding: 0.6rem 0;
+  }
+
+  /* /build: New chat, the Chat / Preview switch and the preview bar's buttons. */
+  .ag-build .build-ghost,
+  .ag-build .build-views button {
+    min-height: 2.75rem;
+  }
+
+  .ag-build .build-open {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .ag-build .build-icon-btn {
+    width: 2.75rem;
+    height: 2.75rem;
   }
 }

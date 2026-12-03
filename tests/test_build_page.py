@@ -108,7 +108,8 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     assert buttons["build-send"] == {"type": "submit", "id": "build-send", "class": "composer-send", "aria-label": "Send"}
     assert '<form id="build-form" class="composer" method="post" novalidate>' in r.text
     assert r.text.index('id="build-log"') < r.text.index('class="build-dock"') < r.text.index('id="build-form"')
-    assert "Choose Files" not in r.text and "<details" not in r.text
+    # (The header's Menu is the page's only <details>.)
+    assert "Choose Files" not in r.text and "<details" not in r.text.split("</header>", 1)[1]
     # One heading, the limits as a pill, the Privacy Policy link kept.
     assert r.text.count("<h1") == 1 and '<h1 id="build-title" class="build-title">Build with AI</h1>' in r.text
     assert '<p id="build-limits" data-clarity-mask="True" class="build-pill" hidden></p>' in r.text
@@ -279,13 +280,29 @@ def test_the_home_page_shows_the_demo_video_under_the_prompt_box(on, off):
     video = videos[0]
     # Never plays by itself (it has sound), loads nothing until asked, and has the browser's controls.
     assert "controls" in video and "autoplay" not in video and "muted" not in video
-    assert video.get("preload") == "none" and video.get("poster") == "/agentack-demo-poster.jpg"
-    sources = [attrs.get("src") for tag, attrs in parts.tags if tag == "source"]
-    assert sources == ["/agentack-demo.mp4"]
+    from app.ui.pages import CLEAR_POSTER
+
+    # Its poster is a clear pixel: the real one is the <picture> under it (below).
+    assert video.get("preload") == "none" and video.get("poster") == CLEAR_POSTER
+    assert CLEAR_POSTER.startswith("data:image/gif;base64,")
+    assert "img-src 'self' data:" in on.get("/").headers["content-security-policy"]
+    # Phones get the vertical cut first; every other screen (and a browser without
+    # <source media>) the wide one.
+    sources = [(a.get("src"), a.get("media")) for tag, a in parts.tags if tag == "source" and "src" in a]
+    assert sources == [("/agentack-demo-vertical.mp4", "(max-width: 40rem)"), ("/agentack-demo.mp4", None)]
+    # A video has one poster attribute, so the poster is a <picture> under it: one image per
+    # screen, the vertical one under the same breakpoint as the vertical video.
+    pictures = [(a.get("srcset"), a.get("media")) for tag, a in parts.tags if tag == "source" and "srcset" in a]
+    assert pictures == [("/agentack-demo-vertical-poster.jpg", "(max-width: 40rem)")]
+    imgs = [a for tag, a in parts.tags if tag == "img" and a.get("src") == "/agentack-demo-poster.jpg"]
+    assert len(imgs) == 1 and imgs[0]["alt"] == "" and imgs[0]["loading"] == "lazy"
     # Right under the prompt box, before using your own agent.
     assert home.index('id="home-form"') < home.index('class="ag-demo"') < home.index("Or use your own agent")
     # Its files come from this host, which the page's CSP allows for media.
     assert "media-src 'self'" in on.get("/").headers["content-security-policy"]
-    assert on.get("/agentack-demo.mp4", headers={"Range": "bytes=0-1"}).status_code == 206
+    for path in ("/agentack-demo.mp4", "/agentack-demo-vertical.mp4"):
+        assert on.get(path, headers={"Range": "bytes=0-1"}).status_code == 206, path
+    for path in ("/agentack-demo-poster.jpg", "/agentack-demo-vertical-poster.jpg"):
+        assert on.get(path).headers["content-type"] == "image/jpeg", path
     # Without a builder there is no prompt box, so no demo of it either.
     assert 'class="ag-demo"' not in off.get("/").text

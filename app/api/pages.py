@@ -19,6 +19,10 @@ from app.ui import (
     DASHBOARD_JS_BYTES,
     DEMO_POSTER_BYTES,
     DEMO_POSTER_PATH,
+    DEMO_VERTICAL_BYTES,
+    DEMO_VERTICAL_PATH,
+    DEMO_VERTICAL_POSTER_BYTES,
+    DEMO_VERTICAL_POSTER_PATH,
     DEMO_VIDEO_BYTES,
     DEMO_VIDEO_PATH,
     FAVICON_CACHE,
@@ -274,6 +278,17 @@ async def demo_video(request: Request) -> Response:
 @router.api_route(DEMO_POSTER_PATH, methods=["GET", "HEAD"], include_in_schema=False)
 async def demo_poster(request: Request) -> Response:
     return static_response(request, DEMO_POSTER_BYTES, "image/jpeg", cache=FAVICON_CACHE)
+
+
+# The vertical cut for phones and its poster.
+@router.api_route(DEMO_VERTICAL_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def demo_video_vertical(request: Request) -> Response:
+    return media_response(request, DEMO_VERTICAL_BYTES, "video/mp4")
+
+
+@router.api_route(DEMO_VERTICAL_POSTER_PATH, methods=["GET", "HEAD"], include_in_schema=False)
+async def demo_poster_vertical(request: Request) -> Response:
+    return static_response(request, DEMO_VERTICAL_POSTER_BYTES, "image/jpeg", cache=FAVICON_CACHE)
 
 
 @router.api_route("/ui.css", methods=["GET", "HEAD"], include_in_schema=False)

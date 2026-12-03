@@ -20,6 +20,8 @@ from app.ui import (
     CLIENT_LOGOS,
     DEMO_POSTER_PATH,
     DEMO_SECONDS,
+    DEMO_VERTICAL_PATH,
+    DEMO_VERTICAL_POSTER_PATH,
     DEMO_VIDEO_PATH,
     NO_ANALYTICS,
     OG_IMAGE_PATH,
@@ -1494,27 +1496,46 @@ AGENTACK_FAVICON_LINKS = (
 )
 
 
+_ICON_MENU = _icon('<path d="M4 7h16M4 12h16M4 17h16"/>')
+
+
+def header_html(home: str, links: str, dashboard: str, login: str) -> str:
+    """The AgenTack header (people's pages on both hosts). links is the nav's <a> lines.
+    Wide screens: logo, the links, Dashboard and Start free in one row. Under 48rem (ui.css)
+    the row would not fit, so the logo stays on the left with Start free and a Menu
+    disclosure on the right; the menu holds the links and Dashboard. A <details>, so it
+    opens with no script. Only one of the two navs shows at a time (display: none), so a
+    screen reader never meets the links twice."""
+    dash = f'href="{dashboard}" data-track="open_dashboard_click">Dashboard</a>\n'
+    nav = f'<nav class="ag-nav" aria-label="Main">\n{links}</nav>\n' if links else ""
+    return (
+        '<header class="ag-header">\n'
+        f'<a class="ag-logo" href="{home}"><img src="/agentack-logo.png" alt="AgenTack" width="126" height="36"></a>\n'
+        + nav
+        + '<div class="ag-cta">\n'
+        f'<a class="ag-pill ag-pill-outline" {dash}'
+        f'<a class="ag-pill ag-pill-navy" href="{login}">Start free</a>\n'
+        "</div>\n"
+        '<details class="ag-menu">\n'
+        f'<summary class="ag-menu-button">{_ICON_MENU}<span class="ag-menu-label">Menu</span></summary>\n'
+        '<nav class="ag-menu-panel" aria-label="Menu">\n'
+        f"{links}<a {dash}"
+        "</nav>\n"
+        "</details>\n"
+        "</header>\n"
+    )
+
+
 def ag_header(facts: ProductFacts) -> str:
     """The header on the people's pages. Only people's pages here: Connect (when there is an
     MCP URL, so /connect exists), Build with AI (when there is a build URL, so /build
     exists), Dashboard and Start free; the agent pages are reached
     from the sections marked "For developers"."""
-    connect = f'<a href="{CONNECT_PATH}">Connect</a>\n' if facts.mcp_url else ""
-    connect += f'<a href="{BUILD_PATH}">Build with AI</a>\n' if facts.build_url else ""
-    github = (
-        f'<a href="{escape(facts.github_url)}" rel="noopener">GitHub</a>\n' if facts.github_url else ""
-    )
-    nav = f'<nav class="ag-nav" aria-label="Main">\n{connect}{github}</nav>\n' if connect or github else ""
-    return (
-        '<header class="ag-header">\n'
-        '<a class="ag-logo" href="/"><img src="/agentack-logo.png" alt="AgenTack" width="126" height="36"></a>\n'
-        + nav
-        + '<div class="ag-cta">\n'
-        f'<a class="ag-pill ag-pill-outline" href="{DASHBOARD_PATH}" data-track="open_dashboard_click">Dashboard</a>\n'
-        f'<a class="ag-pill ag-pill-navy" href="{LOGIN_PATH}">Start free</a>\n'
-        "</div>\n"
-        "</header>\n"
-    )
+    links = f'<a href="{CONNECT_PATH}">Connect</a>\n' if facts.mcp_url else ""
+    links += f'<a href="{BUILD_PATH}">Build with AI</a>\n' if facts.build_url else ""
+    if facts.github_url:
+        links += f'<a href="{escape(facts.github_url)}" rel="noopener">GitHub</a>\n'
+    return header_html("/", links, DASHBOARD_PATH, LOGIN_PATH)
 
 
 CONNECT_PATH = "/connect"
@@ -1727,21 +1748,41 @@ def _build_hero(facts: ProductFacts) -> str:
     )
 
 
+# The screens that get the vertical demo video; ui.css uses the same width for its poster.
+DEMO_NARROW = "(max-width: 40rem)"
+# A transparent 1 x 1 GIF (img-src allows data:): the demo video's poster, so the <picture>
+# under it shows.
+CLEAR_POSTER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+
 def _demo_video() -> str:
     """Under the prompt box: the demo video, a walk through Build with AI (a bakery site asked
     for, built, put live and changed). It never plays by itself, so it never surprises anyone
     with sound: the browser's own controls start it, with music and a voice. preload="none"
     keeps the 10 MB off the page load. No script, so the page's CSP stays as it is (media-src
-    'self')."""
+    'self').
+
+    Phones (up to 40rem) get the vertical cut, where the builder's text is big enough to
+    read; the wide source is the fallback. A video has only one poster attribute, so the
+    poster is a <picture> under the video instead: each screen downloads only its own. The
+    video's own poster is a clear pixel (CLEAR_POSTER), since without one browsers paint
+    the video black until it plays, over the picture."""
     return (
         '<section class="ag-demo" aria-labelledby="ag-demo-title">\n'
         f'<p class="eyebrow">See it in {DEMO_SECONDS} seconds</p>\n'
         '<h2 id="ag-demo-title">From a sentence to a live site</h2>\n'
-        f'<video class="ag-demo-video" controls preload="none" playsinline width="1920" height="1080" '
-        f'poster="{DEMO_POSTER_PATH}" aria-describedby="ag-demo-text">\n'
+        '<div class="ag-demo-frame">\n'
+        '<picture class="ag-demo-poster">'
+        f'<source srcset="{DEMO_VERTICAL_POSTER_PATH}" media="{DEMO_NARROW}" width="720" height="1280">'
+        f'<img src="{DEMO_POSTER_PATH}" alt="" width="1152" height="648" loading="lazy" decoding="async">'
+        "</picture>\n"
+        '<video class="ag-demo-video" controls preload="none" playsinline width="1920" height="1080" '
+        f'poster="{CLEAR_POSTER}" aria-describedby="ag-demo-text">\n'
+        f'<source src="{DEMO_VERTICAL_PATH}" type="video/mp4" media="{DEMO_NARROW}">\n'
         f'<source src="{DEMO_VIDEO_PATH}" type="video/mp4">\n'
         f'<a href="{DEMO_VIDEO_PATH}">Watch the demo video</a>\n'
         "</video>\n"
+        "</div>\n"
         '<p id="ag-demo-text" class="ag-demo-text">Someone asks for a website for their bakery. The builder asks '
         "three questions, plans, writes and checks the site, and publishes it with its own address and a QR "
         "code. Then one more message turns it blue. With music.</p>\n"

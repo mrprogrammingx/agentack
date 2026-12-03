@@ -54,7 +54,7 @@ def og_image() -> None:
     ImageDraw.Draw(glow).ellipse((w * 0.2, h * 0.05, w * 0.8, h * 0.75), fill=255)
     glow = glow.filter(ImageFilter.GaussianBlur(120)).point(lambda v: int(v * 0.16))
     card = Image.composite(Image.new("RGB", (w, h), TEAL), card, glow)
-    logo = trim(Image.open(ORIGINALS / "agentack-logo-light.webp"), 0.02)
+    logo = trim(Image.open(ORIGINALS / "agentack-logo-original.jpg"), 0.02)
     lw = 860
     logo = logo.resize((lw, round(lw * logo.height / logo.width)), Image.LANCZOS)
     top = 120
@@ -82,8 +82,48 @@ def touch_icon() -> None:
         icon.save(OUT / name, optimize=True)
 
 
+NOISE = 0.12  # opacity below this is the original's background noise, not the logo
+
+
+def header_logo(height: int = 144) -> None:
+    """brand/agentack-logo.png: the full logo with a transparent background, for the page
+    header (shown 36 px tall, so 144 px is sharp on 4x screens). Each pixel is "un-blended"
+    from the original's light background: the smallest opacity that explains its colour
+    over that background, so edges and the soft glows stay smooth on any light page."""
+    logo = trim(Image.open(ORIGINALS / "agentack-logo-original.jpg"), 0.01)
+    logo = logo.resize((round(height * logo.width / logo.height), height), Image.LANCZOS)
+    # The background drifts slightly left to right: take it from the top row of each column.
+    bg_row = [logo.getpixel((x, 0)) for x in range(logo.width)]
+    out = Image.new("RGBA", logo.size)
+    pixels = []
+    raw = logo.tobytes()
+    for i in range(logo.width * logo.height):
+        p = raw[i * 3 : i * 3 + 3]
+        bg = bg_row[i % logo.width]
+        a = 0.0
+        for c in range(3):
+            if p[c] < bg[c]:
+                a = max(a, (bg[c] - p[c]) / bg[c])
+            elif p[c] > bg[c] and bg[c] < 255:
+                a = max(a, (p[c] - bg[c]) / (255 - bg[c]))
+        # The original's background carries faint gradient, haze and compression noise: drop
+        # it, and ramp what is left back up to full strength. The logo is navy, teal and
+        # cyan, so a pale pixel with almost no colour is haze even when a little darker.
+        neutral = max(p) - min(p) < 24
+        if a < NOISE or (neutral and a < 3 * NOISE):
+            pixels.append((0, 0, 0, 0))
+            continue
+        a = min(a, 1.0)
+        rgb = tuple(max(0, min(255, round((p[c] - (1 - a) * bg[c]) / a))) for c in range(3))
+        pixels.append((*rgb, round(min((a - NOISE) / (1 - NOISE), 1.0) * 255)))
+    out.putdata(pixels)
+    out.save(ROOT / "app" / "ui" / "brand" / "agentack-logo.png", optimize=True)
+    print(f"agentack-logo.png: {out.width}x{out.height}")
+
+
 if __name__ == "__main__":
     og_image()
     touch_icon()
+    header_logo()
     for name in ("og-image.png", "apple-touch-icon.png", "agentack-apple-touch-icon.png"):
         print(f"{name}: {(OUT / name).stat().st_size} bytes")

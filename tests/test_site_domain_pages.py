@@ -87,7 +87,7 @@ def test_every_peoples_page_is_served_indexable_with_its_own_canonical(sites_app
     assert f'<body class="{BODY_CLASS}">' in page and page.count("<h1") == 1
     # The strict CSP: no inline script or style attribute, no image from anywhere else.
     assert "<script>" not in page and " style=" not in page and "<img" not in page.replace(
-        '<img src="/agentack-logo.svg"', ""
+        '<img src="/agentack-logo.png"', ""
     )
     for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, flags=re.S):
         json.loads(block)
@@ -136,7 +136,7 @@ def test_nothing_else_lives_at_the_bare_domain(web, sites_app, make_key):
     for path in (f"/s/{site['slug']}/", "/guest", "/home.js", "/x", "/index.html"):
         assert asgi_get(sites_app, f"{APEX}{path}").status == 404, path
     assert asgi_get(sites_app, f"{APEX}/", method="POST").status == 405
-    assert asgi_get(sites_app, f"{APEX}/agentack-logo.svg").status == 200
+    assert asgi_get(sites_app, f"{APEX}/agentack-logo.png").status == 200
     # The site itself is still at its own address.
     assert asgi_get(sites_app, f"https://{site['slug']}.{DOMAIN}/").status == 200
 

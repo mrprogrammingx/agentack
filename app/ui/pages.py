@@ -1497,7 +1497,7 @@ def ag_header(facts: ProductFacts) -> str:
     nav = f'<nav class="ag-nav" aria-label="Main">\n{connect}{github}</nav>\n' if connect or github else ""
     return (
         '<header class="ag-header">\n'
-        '<a class="ag-logo" href="/"><img src="/agentack-logo.svg" alt="AgenTack" width="124" height="36"></a>\n'
+        '<a class="ag-logo" href="/"><img src="/agentack-logo.png" alt="AgenTack" width="126" height="36"></a>\n'
         + nav
         + '<div class="ag-cta">\n'
         f'<a class="ag-pill ag-pill-outline" href="{DASHBOARD_PATH}" data-track="open_dashboard_click">Dashboard</a>\n'

@@ -101,7 +101,10 @@ FAVICONS: dict[str, tuple[bytes, str]] = {
     "/favicon.png": ((_ICONS / "favicon.png").read_bytes(), "image/png"),
     "/favicon.ico": ((_ICONS / "favicon.ico").read_bytes(), "image/x-icon"),
     "/apple-touch-icon.png": ((_ICONS / "apple-touch-icon.png").read_bytes(), "image/png"),
-    # The AgenTack brand marks, used by the API host home page.
+    # The AgenTack brand marks. The header shows agentack-logo.png: the real logo with a
+    # transparent background, drawn from brand/originals/ by scripts/make_og_image.py. The
+    # SVG is an older hand-drawn approximation, kept until a traced vector master replaces it.
+    "/agentack-logo.png": ((_HERE / "brand" / "agentack-logo.png").read_bytes(), "image/png"),
     "/agentack-logo.svg": ((_HERE / "brand" / "agentack-logo-light.svg").read_bytes(), "image/svg+xml"),
     "/agentack-favicon.svg": ((_HERE / "brand" / "agentack-favicon.svg").read_bytes(), "image/svg+xml"),
     # PNG copies of the brand mark: Google shows a favicon whose size is a multiple of 48px

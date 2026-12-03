@@ -214,7 +214,7 @@ def test_home_pages_share_the_hero_terminal_and_steps(sites, api):
 def test_api_home_has_the_agentack_header_and_the_works_today_hero(api):
     text = api.get("/").text
     assert '<body class="ag-home"' in text
-    assert '<img src="/agentack-logo.svg" alt="AgenTack"' in text
+    assert '<img src="/agentack-logo.png" alt="AgenTack"' in text
     assert '<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">' in text
     assert "Docs</a>" not in text.split("</header>")[0]  # no agent page in the header
     assert '<a href="/connect">' not in text  # no MCP URL in tests: no /connect, so no Connect
@@ -229,6 +229,11 @@ def test_api_home_has_the_agentack_header_and_the_works_today_hero(api):
     for path in ("/agentack-logo.svg", "/agentack-favicon.svg"):
         r = api.get(path)
         assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+    # The header's logo: the real one, a transparent PNG sharp at 4x its 36 px height.
+    r = api.get("/agentack-logo.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert r.content[:8] == b"\x89PNG\r\n\x1a\n" and int.from_bytes(r.content[20:24], "big") == 144
+    assert r.content[25] == 6  # colour type 6: RGBA, so the page shows through
 
 
 def test_brand_pages_link_png_icons_search_engines_and_phones_can_use(api, sites):

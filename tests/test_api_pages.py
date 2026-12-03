@@ -186,7 +186,7 @@ def test_login_and_dashboard_for_people_are_one_light_page(api):
     assert 'data-login-path="/login" data-dashboard-path="/dashboard"' in login
     # The light AgenTack look and header, like the home page.
     assert '<body class="ag-home ag-app"' in login
-    assert '<img src="/agentack-logo.svg" alt="AgenTack"' in login
+    assert '<img src="/agentack-logo.png" alt="AgenTack"' in login
     assert '<a class="ag-pill ag-pill-navy" href="/login">Start free</a>' in login
     # The only agent link is the footer's "For developers", marked for developers.
     assert 'data-words="people"' in login

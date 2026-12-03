@@ -184,7 +184,7 @@ def test_home_h1_and_lead_use_the_primary_keywords(api):
     assert "static site hosting API for AI agents" in lead
     h2s = " ".join(re.findall(r"<h2[^>]*>(.*?)</h2>", text))
     for phrase in ("Let AI agents publish websites via API", "Publish a website via API", "Deploy HTML from Claude, coding agents", "MCP website publishing",
-                   "Static site hosting API"):
+                   "A static site hosting API for agents"):
         assert phrase in h2s
 
 

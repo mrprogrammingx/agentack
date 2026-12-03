@@ -309,10 +309,16 @@ def test_the_home_page_says_agentack_can_make_the_site_only_with_a_build_url(spl
     assert f'<a href="{PRODUCT}/pricing">See the plans</a>, starting free.' in plain
     # The inlined ui.css names "/build" and "Build with AI" in comments: look for the link and the hero words.
     assert f'href="{PRODUCT}/build"' not in plain and "AgenTack can make it for you" not in plain and "or Build One" not in plain
+    assert f'href="{PRODUCT}/ai-website-builder"' not in plain
     built = asgi_get(create_sites(replace(split, build_url="https://build.example.com"), clock=clock), f"{APEX}/").body.decode()
     title = re.search(r"<title>(.*?)</title>", built).group(1)
     description = re.search(r'<meta name="description" content="([^"]*)"', built).group(1)
     assert title == "Free Hosting for AI-Made Websites, or Build One · AgenTack" and len(title) <= 60
     assert "let AgenTack make it in a chat" in description and 140 <= len(description) <= 160
-    assert f'AgenTack can make it for you: describe it in <a href="{PRODUCT}/build">Build with AI</a>.' in built
+    assert (
+        f'AgenTack can make it for you: describe it in <a href="{PRODUCT}/build">Build with AI</a> '
+        f'(<a href="{PRODUCT}/ai-website-builder">how the AI website builder works</a>).'
+    ) in built
+    # The footer's guides name the page too, with a build URL only.
+    assert f'<li><a href="{PRODUCT}/ai-website-builder">AI website builder</a></li>' in built
     assert f'<a href="{PRODUCT}/pricing">See the plans</a>' in built

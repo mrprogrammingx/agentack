@@ -125,9 +125,9 @@ def test_full_key_contact_line(trial_settings, clock, fake_turnstile, contact, a
     for page in pages(replace(trial_settings, contact_email=contact, abuse_email=abuse), clock, fake_turnstile):
         rules = rules_of(page)
         if expected:
-            assert f'Need JavaScript or forms? <a href="mailto:{expected}">Ask for a full key</a>.' in rules
+            assert f'Need JavaScript or forms? <a href="mailto:{expected}">Ask about a Pro account</a>.' in rules
         else:
-            assert "Ask for a full key" not in rules
+            assert "Ask about a Pro account" not in rules
 
 
 # Trial upload errors link to the rules

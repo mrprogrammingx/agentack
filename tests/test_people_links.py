@@ -80,20 +80,25 @@ def agent_target(href: str) -> bool:
 LEGAL = ("/about", "/privacy", "/terms")
 # The people's guides: people's pages in every way, words included.
 GUIDES = ("/personal-website", "/cv-portfolio", "/publish-ai-website")
+# The AI website builder page: a people's page too, but only with a build URL.
+BUILDER = "/ai-website-builder"
+BUILD = "https://build.example.com"
 
 COMBOS = [
     pytest.param((True, True), id="mcp+free-keys"),
     pytest.param((True, False), id="mcp-only"),
     pytest.param((False, True), id="free-keys-only"),
     pytest.param((False, False), id="neither"),
+    pytest.param((True, True, True), id="mcp+free-keys+build"),
 ]
 
 
 @pytest.fixture
 def people_pages(settings: config.Settings, request) -> Iterator[dict[str, str]]:
-    mcp, free = request.param
+    mcp, free, build = (*request.param, False)[:3]
     s = replace(
         settings,
+        build_url=BUILD if build else "",
         mcp_url=MCP if mcp else "",
         turnstile_secret_key="test-secret" if free else "",
         turnstile_site_key="test-site-key" if free else "",
@@ -107,6 +112,10 @@ def people_pages(settings: config.Settings, request) -> Iterator[dict[str, str]]
             "/dashboard (session)": api.get("/dashboard", headers={"Cookie": "__Host-agentack_session=x"}).text,
             **{path: api.get(path).text for path in LEGAL + GUIDES},
         }
+        r = api.get(BUILDER)
+        assert r.status_code == (200 if build else 404)
+        if build:
+            pages[BUILDER] = r.text
         r = api.get("/connect")
         assert r.status_code == (200 if mcp else 404)
         if mcp:
@@ -204,7 +213,8 @@ def test_faq_answers_use_no_api_words(people_pages):
     faq = home.split('<section id="faq"', 1)[1].split("</section>", 1)[0]
     answers = [unescape(a) for a in re.findall(r"</h3>\n<p>(.*?)</p>", faq, re.S)]
     # 11 questions, plus "How do I publish a website from Claude?" with an MCP URL.
-    assert len(answers) == (12 if "/connect" in people_pages else 11)
+    # With a build URL, also "Can AgenTack make the website for me?".
+    assert len(answers) == 11 + ("/connect" in people_pages) + (BUILDER in people_pages)
     for answer in answers:
         lowered = answer.lower()
         assert not [w for w in API_WORDS if w in lowered], answer

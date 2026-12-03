@@ -76,15 +76,15 @@ def analytics_sources(analytics: Analytics, ga_only: bool = False) -> dict[str, 
         "img-src": "".join(" " + h for h in GA_IMG_SRC + clarity),
     }
 
-# The logo mark: a rounded square with a chevron. Colours come from the page's CSS
-# variables (.logo-bg / .logo-fg), so it follows light and dark mode; the stylesheet
-# draws the chevron once on load unless reduced motion is asked for.
-LOGO_SVG = (
-    '<svg class="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">'
-    '<rect class="logo-bg" width="32" height="32" rx="8"/>'
-    '<path class="logo-fg" d="M12.5 9l7 7-7 7"/>'
-    "</svg>"
-)
+# The header logo every page without its own header shows: the real AgenTack logo
+# (brand/agentack-logo.png, served at the root of both hosts). On a site's own host "/" is
+# that site, so there the image comes from the AgenTack home the header links to.
+LOGO_PATH = "/agentack-logo.png"
+
+
+def logo_img(home_href: str = "/") -> str:
+    base = home_href.rstrip("/") if home_href.startswith(("http://", "https://")) else ""
+    return f'<img class="brand-logo" src="{html.escape(base + LOGO_PATH)}" alt="AgenTack" width="126" height="36">'
 
 # The favicon: AgenTack's simplified mark (no circuit traces, so it stays sharp at 16 px),
 # its own small document with fixed colours. It is served at real root URLs (/favicon.svg,
@@ -246,7 +246,7 @@ def render_page(
             header_html
             if header_html is not None
             else '<header class="site-header">'
-            f'<a class="brand" href="{html.escape(home_href)}">{LOGO_SVG}<span>AgenTack</span></a>'
+            f'<a class="brand" href="{html.escape(home_href)}">{logo_img(home_href)}</a>'
             "</header>\n"
         )
         + f"<main>\n{body_html}\n</main>\n"

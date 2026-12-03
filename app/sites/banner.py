@@ -47,13 +47,13 @@ _SPACER_STYLE = (
 _SHADOW_CSS = (
     ":host{all:initial}"
     ".bar{box-sizing:border-box;height:%dpx;display:flex;align-items:center;justify-content:center;"
-    "gap:.75em;padding:0 12px;background:#1d1930;color:#fbf6ec;border-bottom:2px solid #c2410c;"
+    "gap:.75em;padding:0 12px;background:#1b2f4e;color:#f4f8f8;border-bottom:2px solid #1fa2a6;"
     "font:500 13px/1.2 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;white-space:nowrap;overflow:hidden}"
     ".msg{overflow:hidden;text-overflow:ellipsis}"
-    "a{color:#fdba74;font-weight:700;text-decoration:none;flex:none}"
+    "a{color:#7fe6ea;font-weight:700;text-decoration:none;flex:none}"
     "a:hover,a:focus-visible{text-decoration:underline}"
-    "a:focus-visible{outline:2px solid #fdba74;outline-offset:2px}"
-    "a.report{color:#cbc3d9;font-weight:500}"
+    "a:focus-visible{outline:2px solid #7fe6ea;outline-offset:2px}"
+    "a.report{color:#b8c7d6;font-weight:500}"
     "@media (max-width:480px){.long,.make{display:none}}"
 ) % BANNER_HEIGHT_PX
 # Counts down from data-expires, and puts the bar (and its spacer) back if the site's own

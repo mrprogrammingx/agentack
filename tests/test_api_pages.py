@@ -86,6 +86,37 @@ def test_everything_else_is_still_the_json_404(api, path):
     }
 
 
+BROWSER = {"accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+
+
+@pytest.mark.parametrize("path", ["/ffdf", "/agents/", "/index.html", "/some/deep/page", "/favicon.gif"])
+def test_a_browser_gets_the_404_page(api, path):
+    r = api.get(path, headers=BROWSER)
+    assert r.status_code == 404 and r.headers["content-type"] == "text/html; charset=utf-8"
+    page = r.text
+    assert "<h1>Page not found</h1>" in page and 'name="robots" content="noindex' in page
+    assert 'src="/agentack-logo.png"' in page and 'href="/"' in page
+    # The pages' strict headers, never cached, and the path is never echoed.
+    assert r.headers["content-security-policy"].startswith("default-src 'none'")
+    assert r.headers["cache-control"] == "no-store" and r.headers["x-frame-options"] == "DENY"
+    assert "zq-lost" not in api.get("/zq-lost/page", headers=BROWSER).text
+    assert api.head(path, headers=BROWSER).content == b""
+
+
+@pytest.mark.parametrize(("method", "path", "headers"), [
+    ("GET", "/v1/nope", BROWSER),  # the API's own paths: JSON even in a browser
+    ("GET", "/auth/nope", BROWSER),
+    ("GET", "/ffdf", {"accept": "application/json"}),  # API clients
+    ("GET", "/ffdf", {}),  # curl and friends
+    ("POST", "/ffdf", BROWSER),
+])
+def test_the_api_and_non_browsers_keep_the_json_404(api, method, path, headers):
+    r = api.request(method, path, headers=headers)
+    assert r.headers["content-type"] == "application/json"
+    if r.status_code == 404:
+        assert r.content == NOT_FOUND
+
+
 @pytest.mark.parametrize(("method", "path", "status"), [
     ("GET", "/clients/not-there-yet.svg", 404),  # a file asked for while a deploy is rolling out
     ("GET", "/v1/sites", 401),

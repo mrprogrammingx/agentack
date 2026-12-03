@@ -611,8 +611,9 @@ With the setting empty the server ignores `Host` and everything below applies as
 
 ## Web pages
 
-All pages share one stylesheet (`app/ui/ui.css`: light and dark via
-`prefers-color-scheme`, system fonts, WCAG AA contrast) and the same logo, rendered by
+All pages share one stylesheet (`app/ui/ui.css`: AgenTack's light navy-and-teal look,
+light only because the logo is drawn for light backgrounds, system fonts, WCAG AA
+contrast) and the same logo (`/agentack-logo.png`), rendered by
 `app/ui`, which uses only the standard library. Pages and assets are built once, when the
 app starts; nothing is read from disk per request. Nothing loads from another origin: no
 CDN, no web fonts, and the favicon is a `data:` URI. The one exception is Cloudflare
@@ -642,7 +643,9 @@ dashboard reads once and removes with `history.replaceState`.
 
 The four API routes are fixed routes served from in-memory bytes: there is no static-files
 mount and no filesystem lookup by request path. Any other method on them gets the JSON
-405, and `/dashboard/`, `/docs/`, `/openapi.json` and `/favicon.ico` stay JSON 404s. Every
+405, and `/dashboard/`, `/docs/`, `/openapi.json` and `/favicon.ico` stay JSON 404s (a
+browser asking for a missing page with `Accept: text/html` gets the branded 404 page
+instead, outside `/v1/` and `/auth/`; app.api.errors). Every
 response from these four routes carries exactly:
 
 - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`

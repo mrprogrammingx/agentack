@@ -2,31 +2,32 @@
    /ui.css on the API server. No external fonts, images or imports: depth comes from
    gradients here and from inline SVG in the markup. */
 
-/* Design tokens: light, warm ivory paper. Text pairs meet WCAG AA (4.5:1); borders and
-   focus rings 3:1. The hero and terminal tokens are dark in both modes. */
+/* Design tokens: AgenTack's light look (navy, teal, a cool near-white page), the same as
+   the .ag-home pages. Light only: the logo is drawn for light backgrounds. Text pairs meet
+   WCAG AA (4.5:1); borders and focus rings 3:1. The hero and terminal tokens are dark. */
 :root {
-  color-scheme: light dark;
-  --bg: #fbf6ec;
-  --surface: #fffdf9;
-  --text: #1d1930;
-  --muted: #5c5568;
-  --border: #e8dfcf;
-  --border-strong: #8a7f6d;
-  --link: #0b6a70;
-  --accent: #c2410c;
-  --accent-hover: #a3360a;
+  color-scheme: light;
+  --bg: #f4f8f8;
+  --surface: #ffffff;
+  --text: #1b2f4e;
+  --muted: #4a5a70;
+  --border: #dce6e8;
+  --border-strong: #7b8a9c;
+  --link: #0d6e72;
+  --accent: #1b2f4e;
+  --accent-hover: #0f1e35;
   --on-accent: #ffffff;
   --danger: #b42318;
   --on-danger: #ffffff;
   --success: #18703c;
-  --code-bg: #f4ede0;
-  --focus: #5b3fd0;
-  --badge-bg: #efe9ff;
-  --badge-text: #4a2fb5;
+  --code-bg: #eaf1f2;
+  --focus: #0d6e72;
+  --badge-bg: #dff4f4;
+  --badge-text: #0d6e72;
   --get-bg: #e0f3ef;
   --get-text: #0a5d5a;
-  --post-bg: #fde7da;
-  --post-text: #9a3412;
+  --post-bg: #e3ecf7;
+  --post-text: #1b4f8a;
   --put-bg: #ece8fd;
   --put-text: #4b33b8;
   --delete-bg: #fde4e2;
@@ -35,70 +36,29 @@
   --info-border: #b9dcd6;
   --danger-bg: #fdeceb;
   --danger-border: #f2b8b2;
-  --hero-base: #0d0b1e;
-  --hero-ink: #fbf6ec;
-  --hero-muted: #ebe5f4;
-  --term-bg: #0b0a16;
-  --term-text: #ece7f6;
-  --term-muted: #a59fbd;
+  --hero-base: #0b1a2e;
+  --hero-ink: #f4f8f8;
+  --hero-muted: #e6eef3;
+  --term-bg: #0a1626;
+  --term-text: #e6eef3;
+  --term-muted: #93a6b8;
   --term-ok: #6fe3b4;
-  --term-prompt: #ff9a6b;
-  --term-caret: #ffb38a;
-  --art-glow: #fde7da;
-  --wash-a: rgba(194, 65, 12, 0.07);
-  --wash-b: rgba(11, 106, 112, 0.07);
-  --shadow-sm: 0 1px 2px rgba(41, 28, 10, 0.06), 0 6px 16px -8px rgba(41, 28, 10, 0.12);
-  --shadow-md: 0 2px 6px rgba(41, 28, 10, 0.06), 0 22px 44px -20px rgba(41, 28, 10, 0.3);
-  --shadow-lg: 0 12px 30px -18px rgba(29, 25, 48, 0.35), 0 40px 90px -40px rgba(29, 25, 48, 0.6);
-  --glow: 0 0 0 6px rgba(91, 63, 208, 0.07), 0 24px 60px -28px rgba(194, 65, 12, 0.4), 0 30px 70px -30px rgba(11, 106, 112, 0.45);
+  --term-prompt: #7fe6ea;
+  --term-caret: #2cc3c7;
+  --art-glow: #dff4f4;
+  --wash-a: rgba(31, 162, 166, 0.07);
+  --wash-b: rgba(27, 47, 78, 0.05);
+  --shadow-sm: 0 1px 2px rgba(27, 47, 78, 0.06), 0 6px 16px -8px rgba(27, 47, 78, 0.12);
+  --shadow-md: 0 2px 6px rgba(27, 47, 78, 0.06), 0 22px 44px -20px rgba(27, 47, 78, 0.25);
+  --shadow-lg: 0 12px 30px -18px rgba(27, 47, 78, 0.3), 0 40px 90px -40px rgba(27, 47, 78, 0.5);
+  --glow: 0 0 0 6px rgba(31, 162, 166, 0.07), 0 24px 60px -28px rgba(31, 162, 166, 0.4), 0 30px 70px -30px rgba(27, 47, 78, 0.35);
   --radius: 14px;
   --radius-lg: 26px;
   --gutter: clamp(1rem, 4vw, 2rem);
-  --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  /* Headings use the same sans as the AgenTack pages (the name is kept for older rules). */
+  --serif: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-}
-
-/* Design tokens: dark, midnight ink. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f0e1c;
-    --surface: #181629;
-    --text: #f4efe6;
-    --muted: #b5aec6;
-    --border: #2c2942;
-    --border-strong: #7d7794;
-    --link: #6fd8d2;
-    --accent: #ff8b5c;
-    --accent-hover: #ffa47f;
-    --on-accent: #1c0f0a;
-    --danger: #ff8a7a;
-    --on-danger: #1d0b0b;
-    --success: #62d39b;
-    --code-bg: #1d1b30;
-    --focus: #a996ff;
-    --badge-bg: #2a2350;
-    --badge-text: #cfc4ff;
-    --get-bg: #0f3533;
-    --get-text: #8ce6dc;
-    --post-bg: #3d1d10;
-    --post-text: #ffb38f;
-    --put-bg: #28214d;
-    --put-text: #c9bcff;
-    --delete-bg: #3d1517;
-    --delete-text: #ff9e94;
-    --info-bg: #142a2b;
-    --info-border: #24504f;
-    --danger-bg: #33151a;
-    --danger-border: #6b2a2f;
-    --art-glow: #221d42;
-    --wash-a: rgba(124, 92, 255, 0.14);
-    --wash-b: rgba(20, 184, 166, 0.1);
-    --shadow-sm: 0 8px 20px -10px rgba(0, 0, 0, 0.6);
-    --shadow-md: 0 24px 48px -20px rgba(0, 0, 0, 0.8);
-    --shadow-lg: 0 40px 90px -40px rgba(0, 0, 0, 0.9);
-    --glow: 0 0 0 6px rgba(169, 150, 255, 0.08), 0 24px 60px -24px rgba(124, 92, 255, 0.55), 0 30px 80px -30px rgba(20, 184, 166, 0.4);
-  }
 }
 
 *,
@@ -205,20 +165,10 @@ main {
   text-decoration: none;
 }
 
-.logo {
-  flex: none;
-}
-
-.logo-bg {
-  fill: var(--accent);
-}
-
-.logo-fg {
-  fill: none;
-  stroke: var(--on-accent);
-  stroke-width: 3.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.brand-logo {
+  display: block;
+  width: auto;
+  height: 2.25rem;
 }
 
 h1,
@@ -509,7 +459,7 @@ details ul {
   margin: 0 0 clamp(2.5rem, 6vw, 4rem);
   padding: clamp(1.5rem, 5vw, 3.75rem);
   border-radius: var(--radius-lg);
-  background: linear-gradient(155deg, #1a1540, var(--hero-base) 55%, #08070f);
+  background: linear-gradient(155deg, #16304f, var(--hero-base) 55%, #06101d);
   color: var(--hero-ink);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), var(--shadow-lg);
 }
@@ -525,14 +475,14 @@ details ul {
 
 .hero::before {
   background:
-    radial-gradient(36% 40% at 30% 38%, rgba(20, 184, 166, 0.36), transparent 70%),
-    radial-gradient(34% 38% at 70% 62%, rgba(124, 92, 255, 0.32), transparent 70%);
+    radial-gradient(36% 40% at 30% 38%, rgba(20, 184, 166, 0.22), transparent 70%),
+    radial-gradient(34% 38% at 70% 62%, rgba(44, 195, 199, 0.12), transparent 70%);
 }
 
 .hero::after {
   background:
-    radial-gradient(30% 34% at 62% 30%, rgba(255, 122, 69, 0.26), transparent 70%),
-    radial-gradient(28% 30% at 34% 70%, rgba(236, 72, 153, 0.18), transparent 70%);
+    radial-gradient(30% 34% at 62% 30%, rgba(127, 230, 234, 0.1), transparent 70%),
+    radial-gradient(28% 30% at 34% 70%, rgba(31, 162, 166, 0.12), transparent 70%);
 }
 
 .hero-copy {
@@ -1032,7 +982,7 @@ td {
 }
 
 .art-warm {
-  fill: var(--accent);
+  fill: var(--focus);
 }
 
 .art-cool {
@@ -1052,7 +1002,7 @@ td {
   border-radius: var(--radius-lg);
   background:
     linear-gradient(var(--surface), var(--surface)) padding-box,
-    linear-gradient(135deg, #14b8a6, #7c5cff 50%, #ff7a45) border-box;
+    linear-gradient(135deg, #1fa2a6, #1b2f4e 55%, #7fe6ea) border-box;
   box-shadow: var(--glow);
 }
 
@@ -1380,12 +1330,6 @@ td {
   }
 }
 
-@keyframes draw {
-  from {
-    stroke-dashoffset: 21;
-  }
-}
-
 @keyframes type {
   from {
     transform: translateX(0);
@@ -1468,11 +1412,6 @@ td {
   .hero-copy > :nth-child(4),
   .term {
     animation-delay: 0.24s;
-  }
-
-  .logo-fg {
-    stroke-dasharray: 20 40;
-    animation: draw 1.1s cubic-bezier(0.65, 0, 0.35, 1) 0.15s backwards;
   }
 
   .t-line::after {
@@ -2126,9 +2065,7 @@ td {
   padding: 1.5rem;
   border: 1px solid var(--border);
   border-radius: 20px;
-  /* The light shadow written out: the home page is light-only, and --shadow-sm turns dark
-     under prefers-color-scheme: dark. */
-  box-shadow: 0 1px 2px rgba(27, 47, 78, 0.06), 0 6px 16px -8px rgba(27, 47, 78, 0.12);
+  box-shadow: var(--shadow-sm);
 }
 
 .ag-home .faq-item h3 {

@@ -66,7 +66,7 @@ ffmpeg -y -i app/ui/media/agentack-demo.mp4 -an -c:v copy -movflags +faststart -
 ```
 
 ```bash
-ffmpeg -y -i demo-video/out/poster.png -vf scale=1600:-2 -q:v 3 -map_metadata -1 app/ui/media/agentack-demo-poster.jpg && cp app/ui/media/agentack-demo-poster.jpg docs/images/
+ffmpeg -y -i demo-video/out/poster.png -vf scale=1152:-2 -q:v 8 -map_metadata -1 app/ui/media/agentack-demo-poster.jpg && cp app/ui/media/agentack-demo-poster.jpg docs/images/
 ```
 
 ## Changing it

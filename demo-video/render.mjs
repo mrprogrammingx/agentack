@@ -234,6 +234,16 @@ async function renderVideo(layout, file) {
   }
 }
 
+// The poster has no caption: a video player's controls sit over the bottom of the picture,
+// right where the captions are.
+async function posterAt(cdp, s) {
+  const toggle = (v) => cdp.send("Runtime.evaluate", { expression: `document.getElementById("capwrap").style.display = "${v}"` }, s);
+  await toggle("none");
+  const png = await frameAt(cdp, s, POSTER_T);
+  await toggle("");
+  return png;
+}
+
 async function renderStills() {
   for (const layout of ["wide", "tall"]) {
     const [width, height] = layout === "tall" ? [1080, 1920] : [1920, 1080];
@@ -241,11 +251,11 @@ async function renderStills() {
     try {
       const s = await openPage(cdp, layout, width, height);
       if (layout === "wide") {
-        writeFileSync(join(OUT, "poster.png"), await frameAt(cdp, s, POSTER_T));
+        writeFileSync(join(OUT, "poster.png"), await posterAt(cdp, s));
         mkdirSync(join(OUT, "stills"), { recursive: true });
         for (const [name, t] of STILLS) writeFileSync(join(OUT, "stills", `${name}.png`), await frameAt(cdp, s, t));
       } else {
-        writeFileSync(join(OUT, "poster-vertical.png"), await frameAt(cdp, s, POSTER_T));
+        writeFileSync(join(OUT, "poster-vertical.png"), await posterAt(cdp, s));
       }
     } finally {
       close();

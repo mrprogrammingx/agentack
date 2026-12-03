@@ -852,7 +852,7 @@ def _json_ld(c: SiteDomainContext, page: _Page) -> tuple[dict, ...]:
 def _header(c: SiteDomainContext) -> str:
     return (
         '<header class="ag-header">\n'
-        f'<a class="ag-logo" href="{escape(c.apex)}/"><img src="/agentack-logo.svg" alt="AgenTack" width="124" height="36"></a>\n'
+        f'<a class="ag-logo" href="{escape(c.apex)}/"><img src="/agentack-logo.png" alt="AgenTack" width="126" height="36"></a>\n'
         '<nav class="ag-nav" aria-label="Main">\n'
         f'<a href="{escape(c.apex)}/#how-it-works">How it works</a>\n'
         f'<a href="{escape(c.apex)}/#guides">Guides</a>\n'

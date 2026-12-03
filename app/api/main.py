@@ -241,8 +241,16 @@ def create_app(
     )
     # Build with AI (README "Build with AI"): /build and /build.js only with a build URL. Its
     # CSP may connect to the build service and frame its drafts and the sites; no other page's may.
-    app.state.build_page = build_page(facts, ag_header(facts)) if settings.build_url else None
-    app.state.build_page_session = build_page(facts, ag_header(facts), signed_in=True) if settings.build_url else None
+    # /build's sign-in card is /login's: guest first (with free keys on), then email, then the key.
+    build_signin = {
+        "guest_url": settings.sites_base_url.rstrip("/") + "/guest" if free_keys else "",
+        "email_login": app.state.email_login is not None,
+        "keep_enabled": keep_on,
+    }
+    app.state.build_page = build_page(facts, ag_header(facts), **build_signin) if settings.build_url else None
+    app.state.build_page_session = (
+        build_page(facts, ag_header(facts), signed_in=True, **build_signin) if settings.build_url else None
+    )
     app.state.build_csp = (
         pages.build_csp(origin_of(settings.build_url), sites_frame_source(settings.sites_base_url, settings.sites_domain))
         if settings.build_url

@@ -244,8 +244,7 @@ def test_the_footer_links_and_names_the_operator():
     assert '<p class="footer-copy">© 2031 AgenTack · Example Operator</p>' in footer
     bare = site_footer(Legal(), year=2031)
     assert "Contact" not in bare and "mailto:" not in bare and '<p class="footer-copy">© 2031 AgenTack</p>' in bare
-    # AGENTACK_PRIVACY_URL still wins as the Privacy link.
-    assert '<a href="https://example.test/p">Privacy</a>' in site_footer(Legal(privacy_url="https://example.test/p"))
+    assert '<a href="/privacy">Privacy</a>' in bare
     # Absolute links for the sites home page.
     absolute = site_footer(Legal(), base=API + "/")
     assert f'<a href="{API}/about">About</a>' in absolute and f'<a href="{API}/privacy">Privacy</a>' in absolute

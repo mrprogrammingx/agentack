@@ -84,8 +84,41 @@
   const GUEST_ENDED = "Your guest time has ended, and its sites are gone. Try again as a guest, or sign in with your email.";
   const KEEP_HELP_GUEST = "To keep your guest sites, choose Keep my sites below before your guest time ends.";
 
+  // Sent here from /build's sign-in card (/login?next=build, or a guest key handed back as
+  // /dashboard?next=build#key=...): remembered for this tab, so the sign-in that follows, by
+  // guest key, API key or email (whose link may open in another tab while this one waits),
+  // goes back to /build, where the request typed there still waits in this tab. Only the
+  // fixed value "build" is understood; nothing from the address becomes a URL.
+  const NEXT_NAME = "agentack.next";
+  const BUILD_PATH = "/build";
+  try {
+    if (PEOPLE && new URLSearchParams(location.search).get("next") === "build") {
+      sessionStorage.setItem(NEXT_NAME, "build");
+    }
+  } catch (err) {
+    // No storage: the sign-in just ends on the dashboard, as before.
+  }
+
+  function goBackToBuild() {
+    let next = null;
+    try {
+      next = sessionStorage.getItem(NEXT_NAME);
+      sessionStorage.removeItem(NEXT_NAME);
+    } catch (err) {
+      next = null;
+    }
+    if (next !== "build") {
+      return false;
+    }
+    location.replace(BUILD_PATH);
+    return true;
+  }
+
   function showPath(path) {
     if (!path) {
+      return;
+    }
+    if (PEOPLE && path === DASHBOARD_PATH && goBackToBuild()) {
       return;
     }
     try {
@@ -1611,6 +1644,37 @@
   if (els.emailStart && els.emailForm && els.emailInput && els.emailSubmit) {
     els.emailStart.addEventListener("click", showEmailForm);
     els.emailForm.addEventListener("submit", sendEmailLink);
+  }
+  // /build's card links here as /login?next=build#email or #key-signin: open that choice.
+  let opened = "";
+  try {
+    opened = PEOPLE ? String(location.hash || "") : "";
+  } catch (err) {
+    opened = "";
+  }
+  if (opened === "#email" && els.emailStart && els.emailForm && els.emailInput && els.emailSubmit) {
+    showEmailForm();
+  } else if (opened === "#key-signin") {
+    const details = document.getElementById("key-signin");
+    if (details) {
+      details.open = true;
+      els.input.focus();
+    }
+  }
+  // Waiting for an email link opened in another tab: when this tab is looked at again,
+  // check once for the session, which then goes back to /build.
+  if (SESSION_LOGIN && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", function () {
+      let waiting = false;
+      try {
+        waiting = sessionStorage.getItem(NEXT_NAME) === "build";
+      } catch (err) {
+        waiting = false;
+      }
+      if (document.visibilityState === "visible" && waiting && !els.signin.hidden && !signedIn()) {
+        useSession();
+      }
+    });
   }
   restore();
 })();

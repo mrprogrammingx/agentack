@@ -212,7 +212,6 @@ def test_prod_env_example_has_placeholders_only():
         "ADMIN_PASSWORD",
         "AGENTACK_GA_ID",
         "AGENTACK_CLARITY_ID",
-        "AGENTACK_PRIVACY_URL",
         "AGENTACK_OPERATOR_NAME",
         "AGENTACK_OPERATOR_COUNTRY",
         "AGENTACK_OPERATOR_ADDRESS",
@@ -229,7 +228,7 @@ def test_prod_env_example_has_placeholders_only():
     assert env["TURNSTILE_SITE_KEY"] == env["TURNSTILE_SECRET_KEY"] == env["IP_HASH_SALT"] == env["ADMIN_PASSWORD"] == ""
     assert (env["TRIAL_KEY_TTL_MINUTES"], env["TRIAL_KEYS_PER_IP_PER_DAY"], env["PURGE_INTERVAL_SECONDS"]) == ("60", "3", "300")
     assert env["AGENTACK_CLIENT_IP_HEADER"] == "CF-Connecting-IP"
-    assert env["AGENTACK_GA_ID"] == env["AGENTACK_CLARITY_ID"] == env["AGENTACK_PRIVACY_URL"] == ""
+    assert env["AGENTACK_GA_ID"] == env["AGENTACK_CLARITY_ID"] == ""
     assert env["AGENTACK_MCP_URL"] == ""  # optional; the real hostname is set only on the server
     assert env["AGENTACK_BUILD_URL"] == env["AGENTACK_BUILD_PROVIDERS"] == ""  # likewise
     # A secret, generated on the server; never filled in here.

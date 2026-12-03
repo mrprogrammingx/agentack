@@ -185,9 +185,10 @@ def _terminal(api: str, address: str) -> str:
     return (
         '<figure class="term">\n'
         '<div class="term-bar" aria-hidden="true"></div>\n'
-        "<pre><code>" + "\n".join(lines) + "</code></pre>\n"
-        "<figcaption>The reply is JSON with the new site’s address; &lt;slug&gt; is its short "
-        "random name.</figcaption>\n"
+        # tabindex: on phones the code scrolls sideways, so keyboards can reach and scroll it.
+        '<pre tabindex="0" aria-label="The publish command"><code>' + "\n".join(lines) + "</code></pre>\n"
+        '<figcaption><span class="term-scroll-hint">Swipe the code sideways to see every line.</span>'
+        "The reply is JSON with the new site’s address; &lt;slug&gt; is its short random name.</figcaption>\n"
         "</figure>"
     )
 
@@ -658,7 +659,8 @@ _SEEDLING = (
 
 
 def _guest_start(
-    guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool, legal: Legal = NO_LEGAL
+    guest_url: str, trial_minutes: int, trial_max_sites: int, keep_enabled: bool, legal: Legal = NO_LEGAL,
+    build: bool = False,
 ) -> str:
     """The "Try as a guest" part of the sign-in card. The bot check runs on the sites
     server's light /guest page (only that origin loads Turnstile); it makes the free key and
@@ -667,11 +669,11 @@ def _guest_start(
     that continuing means agreeing."""
     keep = " Add your email to keep them, still free." if keep_enabled else ""
     return (
-        "<p>Publish your first site in a minute. No sign-up.</p>\n"
-        f'<a class="button guest-button" id="guest" href="{escape(guest_url)}">Try as a guest</a>\n'
+        f'<a class="button guest-button" id="{"build-guest" if build else "guest"}" href="{escape(guest_url)}">'
+        "Try as a guest</a>\n"
         f'<p class="hint guest-terms">By continuing you agree to the <a href="{TERMS_PATH}">Terms</a> and '
         f'<a href="{escape(legal.privacy_href)}">Privacy Policy</a>.</p>\n'
-        f'<p class="hint">Guest sites stay online for {duration_words(trial_minutes)[0]}, up to '
+        f'<p class="hint guest-note">Guest sites stay online for {duration_words(trial_minutes)[0]}, up to '
         f"{_plural(trial_max_sites, 'site')}.{keep}</p>\n"
     )
 
@@ -689,8 +691,9 @@ _KEEP_HELP = (
 
 _KEY_FORM_FIELDS = (
     '<label for="api-key">API key</label>\n'
+    f'<span class="soft-field">{ICON_KEY}'
     '<input id="api-key" data-clarity-mask="True" type="password" autocomplete="off" autocapitalize="off" '
-    'spellcheck="false" aria-describedby="key-note">\n'
+    'spellcheck="false" aria-describedby="key-note"></span>\n'
     '<div class="check-row">\n'
     '<input id="remember" type="checkbox" checked aria-describedby="key-note">\n'
     '<label for="remember">Keep this key in this tab until I close it</label>\n'
@@ -836,8 +839,9 @@ def _email_signin(legal: Legal = NO_LEGAL) -> str:
         '<button type="button" class="secondary email-button" id="email-start">Continue with email</button>\n'
         '<form id="email-form" class="email-form" data-clarity-mask="True" hidden novalidate>\n'
         '<label for="email">Your email</label>\n'
+        f'<span class="soft-field">{ICON_MAIL}'
         '<input id="email" data-clarity-mask="True" type="email" autocomplete="email" maxlength="254" required '
-        'aria-describedby="email-note">\n'
+        'aria-describedby="email-note" placeholder="you@example.com"></span>\n'
         + terms_checkbox("email", legal)
         + '<button type="submit" id="email-submit">Email me a sign-in link</button>\n'
         '<p class="hint" id="email-note">No password: we email you a link that works once, for 15 minutes, '
@@ -848,6 +852,104 @@ _EMAIL_SOON = (
     '<button type="button" class="secondary email-button" disabled aria-disabled="true">'
     'Continue with email <span class="soon-pill">Coming soon</span></button>\n'
 )
+
+
+# The sign-in card's icons and its brand tile (the app icon, served by both hosts).
+ICON_MAIL = _icon('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7.5 8 5.5 8-5.5"/>')
+_SIGNIN_MARK = (
+    '<span class="signin-mark" aria-hidden="true">'
+    '<img src="/agentack-icon-192.png" alt="" width="44" height="44"></span>\n'
+)
+SIGNIN_LEAD = "Publish your first site in a minute. No sign-up."
+
+
+def signin_card(
+    title_id: str,
+    guest_url: str,
+    trial_minutes: int,
+    trial_max_sites: int,
+    keep_enabled: bool,
+    *,
+    email: str,
+    key: str,
+    lead: str = SIGNIN_LEAD,
+    extra: str = "",
+    legal: Legal = NO_LEGAL,
+    build: bool = False,
+) -> str:
+    """The people's sign-in card, one component on /login and /build (ui.css .signin-stage):
+    the AgenTack tile, "Welcome to AgenTack" and one line, "Try as a guest" as the one strong
+    button (with its terms and time line), a dotted "or", then the other ways in as equal
+    buttons: "Continue with email" and the developers' API key disclosure. email and key
+    are their markup (the live forms on /login, links back through /login on /build)."""
+    guest = _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled, legal, build) if guest_url else ""
+    return (
+        '<div class="signin-stage">\n'
+        '<div class="card signin-card">\n'
+        + _SIGNIN_MARK
+        + f'<h2 id="{title_id}">Welcome to AgenTack</h2>\n'
+        f'<p class="signin-lead">{lead}</p>\n'
+        + guest
+        + ('<p class="signin-or"><span>or</span></p>\n' if guest else "")
+        + '<div class="signin-options">\n'
+        + email
+        + key
+        + "</div>\n"
+        + extra
+        + "</div>\n"
+        "</div>\n"
+    )
+
+
+def _build_signin(facts: "ProductFacts", guest_url: str, email_login: bool, keep_enabled: bool, hidden: str) -> str:
+    """/build's sign-in: the same card as /login. Guest goes through the sites' /guest page
+    and email or an API key through /login, each with ?next=build so the sign-in comes back
+    here, where the request typed on the home page still waits in this tab (build.js)."""
+    trial = facts.trial
+    minutes = trial.ttl_minutes if trial else 60
+    max_sites = trial.limits.max_sites if trial else 3
+    back = f"{LOGIN_PATH}?next=build"
+    email = (
+        f'<a class="button secondary email-button" href="{back}#email">{ICON_MAIL}Continue with email</a>\n'
+        if email_login
+        else _EMAIL_SOON
+    )
+    key = (
+        f'<details class="key-signin" {DEVELOPERS}>\n'
+        "<summary>For developers: sign in with an API key</summary>\n"
+        "<p>Paste your key on the sign-in page; you come straight back here.</p>\n"
+        f'<a class="button secondary" href="{back}#key-signin">{ICON_KEY}Sign in with an API key</a>\n'
+        "</details>\n"
+    )
+    guest_build = (
+        '<p class="hint build-guest-limits">As a guest you can try the builder: each build publishes a site, '
+        "and guest sites follow the guest limits above. When guest building is paused, the page says so; "
+        "sign in with your email to build more and keep your sites.</p>\n"
+        if guest_url
+        else ""
+    )
+    if not guest_url and not email_login:
+        email = f'<a class="button guest-button" href="{back}">Sign in</a>\n'
+    return (
+        f'<div id="build-signin" class="signin-host"{hidden}>\n'
+        + signin_card(
+            "build-signin-title",
+            f"{guest_url}?next=build" if guest_url else "",
+            minutes,
+            max_sites,
+            keep_enabled,
+            email=email,
+            key=key,
+            lead="Sign in to build your site with AI. Each build publishes to your account.",
+            extra=guest_build
+            # Shown by build.js when the home page handed over a request that waits for sign-in.
+            + '<p id="build-signin-note" class="hint" hidden>Your request is kept in this tab: sign in, '
+            "and you come back here and it starts.</p>\n",
+            legal=facts.legal,
+            build=True,
+        )
+        + "</div>\n"
+    )
 
 
 def _human_signin(
@@ -863,7 +965,16 @@ def _human_signin(
     "Continue with email" (live with email_login, else shown as coming soon), and the API
     key form folded away. Without free keys the key form is open. data-session-login tells
     dashboard.js to look for an email sign-in session on load."""
-    guest = _guest_start(guest_url, trial_minutes, trial_max_sites, keep_enabled, legal) if guest_url else ""
+    key_form = (
+        (f'<details id="key-signin" class="key-signin" {DEVELOPERS}>\n' if guest_url
+         else f'<details id="key-signin" class="key-signin" {DEVELOPERS} open>\n')
+        + "<summary>For developers: sign in with an API key</summary>\n"
+        '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
+        "<p>Paste your API key. It starts with <code>ap_</code>.</p>\n"
+        + _KEY_FORM_FIELDS
+        + "</form>\n"
+        "</details>\n"
+    )
     return (
         f'<section id="signin" aria-labelledby="signin-title" data-login-path="{LOGIN_PATH}" '
         f'data-dashboard-path="{DASHBOARD_PATH}" data-words="people"'
@@ -871,21 +982,19 @@ def _human_signin(
         # Whom the plan line's "Need more sites? Contact us" names (dashboard.js).
         + (f' data-contact="{escape(contact_email, quote=True)}"' if contact_email else "")
         + ">\n"
-        '<div class="card signin-card">\n'
-        '<h2 id="signin-title">Welcome to AgenTack</h2>\n'
-        + guest
-        + (_email_signin(legal) if email_login else _EMAIL_SOON)
-        + (_KEEP_HELP if guest_url and keep_enabled else "")
-        # API-key sign-in is for developers (and agents' trial keys): marked and labelled so.
-        + (f'<details id="key-signin" {DEVELOPERS}>\n' if guest_url else f'<details id="key-signin" {DEVELOPERS} open>\n')
-        + "<summary>For developers: sign in with an API key</summary>\n"
-        '<form id="signin-form" data-clarity-mask="True" novalidate>\n'
-        "<p>Paste your API key. It starts with <code>ap_</code>.</p>\n"
-        + _KEY_FORM_FIELDS
-        + "</form>\n"
-        "</details>\n"
-        "</div>\n"
-        "</section>\n"
+        + signin_card(
+            "signin-title",
+            guest_url,
+            trial_minutes,
+            trial_max_sites,
+            keep_enabled,
+            email=_email_signin(legal) if email_login else _EMAIL_SOON,
+            # API-key sign-in is for developers (and agents' trial keys): marked and labelled so.
+            key=key_form,
+            extra=_KEEP_HELP if guest_url and keep_enabled else "",
+            legal=legal,
+        )
+        + "</section>\n"
     )
 
 
@@ -1032,7 +1141,15 @@ def dashboard_page(
     ).encode("utf-8")
 
 
-def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False) -> bytes:
+def build_page(
+    facts: "ProductFacts",
+    header_html: str,
+    signed_in: bool = False,
+    *,
+    guest_url: str = "",
+    email_login: bool = False,
+    keep_enabled: bool = False,
+) -> bytes:
     """/build: the chat on the left (its messages, the live progress feed, question cards,
     the summary, the text box and photos) and the preview on the right; stacked on phones,
     the preview below and collapsible. All behaviour is in /build.js (nothing inline); it
@@ -1057,15 +1174,8 @@ def build_page(facts: "ProductFacts", header_html: str, signed_in: bool = False)
         '<p id="build-limits" data-clarity-mask="True" class="build-pill" hidden></p>\n'
         '<button type="button" id="build-new" class="build-ghost" hidden>New chat</button>\n'
         "</div>\n"
-        f'<div id="build-signin" class="card signin-card"{signin_hidden}>\n'
-        "<h2>Sign in to build</h2>\n"
-        "<p>Describe the website you want, and AgenTack’s builder plans it, writes it, checks it and publishes "
-        "it. It publishes to your AgenTack account, so sign in first, then come back to this page.</p>\n"
-        # Shown by build.js when the home page handed over a request that waits for sign-in.
-        '<p id="build-signin-note" class="hint" hidden>Your request is kept in this tab: sign in, then come back '
-        "here and it starts.</p>\n"
-        f'<p><a class="button" href="{LOGIN_PATH}">Sign in</a></p>\n'
-        "</div>\n"
+        + _build_signin(facts, guest_url, email_login, keep_enabled, signin_hidden)
+        + 
         f'<div id="build-chat" class="build-studio"{chat_hidden}>\n'
         # The left column: the chat and, docked at its foot, the prompt box.
         '<div class="build-main">\n'
@@ -1972,8 +2082,7 @@ def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None
     tool" (the guides at the bare sites domain, only with an apex, so each domain's pages link
     to the other's); "AgenTack" (Pricing, Security, About, Terms, Privacy, Contact with
     an email, For developers); then the copyright line. base makes the links absolute (the sites home page
-    links to the API host). Privacy goes to AGENTACK_PRIVACY_URL when it is set, else to
-    /privacy."""
+    links to the API host). Privacy always goes to AgenTack's own /privacy."""
     b = escape(base.rstrip("/"))
     a = escape(apex.rstrip("/"))
     groups = [("guides", "Guides", [f'<a href="{b}{path}">{escape(label)}</a>' for path, label in FOOTER_GUIDES])]
@@ -1986,7 +2095,7 @@ def site_footer(legal: Legal = NO_LEGAL, base: str = "", year: int | None = None
         f'<a href="{b}{SECURITY_PATH}">Security</a>',
         f'<a href="{b}{ABOUT_PATH}">About</a>',
         f'<a href="{b}{TERMS_PATH}">Terms</a>',
-        f'<a href="{escape(legal.privacy_url) if legal.privacy_url else b + PRIVACY_PATH}">Privacy</a>',
+        f'<a href="{b + PRIVACY_PATH}">Privacy</a>',
     ]
     if legal.contact_email:
         items.append(f'<a href="mailto:{escape(legal.contact_email)}">Contact</a>')

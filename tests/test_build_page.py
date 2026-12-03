@@ -75,7 +75,7 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     assert 'class="ag-home ag-app ag-build"' in r.text
     assert f'data-build-url="{BUILD}"' in r.text
     # Signed out: the sign-in card first, the chat hidden.
-    assert '<div id="build-signin" class="card signin-card">' in r.text
+    assert '<div id="build-signin" class="signin-host">' in r.text and '<div class="card signin-card">' in r.text
     assert '<div id="build-chat" class="build-studio" hidden>' in r.text
     for words in ("5 to 10 minutes", "you can leave and come back", "Never type personal or secret information"):
         assert words in r.text
@@ -108,8 +108,10 @@ def test_the_page_is_light_noindex_and_runs_only_its_own_script(on):
     assert buttons["build-send"] == {"type": "submit", "id": "build-send", "class": "composer-send", "aria-label": "Send"}
     assert '<form id="build-form" class="composer" method="post" novalidate>' in r.text
     assert r.text.index('id="build-log"') < r.text.index('class="build-dock"') < r.text.index('id="build-form"')
-    # (The header's Menu is the page's only <details>.)
-    assert "Choose Files" not in r.text and "<details" not in r.text.split("</header>", 1)[1]
+    # (The header's Menu and the sign-in card's developers' disclosure are the page's only <details>.)
+    after_header = r.text.split("</header>", 1)[1]
+    assert "Choose Files" not in r.text and after_header.count("<details") == 1
+    assert '<details class="key-signin" data-audience="developers">' in after_header
     # One heading, the limits as a pill, the Privacy Policy link kept.
     assert r.text.count("<h1") == 1 and '<h1 id="build-title" class="build-title">Build with AI</h1>' in r.text
     assert '<p id="build-limits" data-clarity-mask="True" class="build-pill" hidden></p>' in r.text
@@ -169,7 +171,7 @@ def test_a_signed_in_browser_starts_on_the_chat(build_settings, clock, mailer):
         sign_in(web, mailer)
         r = web.get("/build")
         assert r.headers["vary"] == "Cookie"
-        assert '<div id="build-signin" class="card signin-card" hidden>' in r.text
+        assert '<div id="build-signin" class="signin-host" hidden>' in r.text
         assert '<div id="build-chat" class="build-studio">' in r.text and "Loading…" in r.text
         assert web.post("/v1/build-tokens", headers=SAME).status_code == 201
 

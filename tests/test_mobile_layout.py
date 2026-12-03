@@ -277,3 +277,39 @@ def test_running_text_keeps_a_readable_measure_on_wide_screens(phone):
         if widest > 38 * 16 + 1:
             too_wide[url] = widest
     assert too_wide == {}, f"text wider than 38rem: {too_wide}"
+
+
+def test_start_free_and_menu_share_one_middle_on_phones(phone):
+    """Under 48rem the header shows Start free and Menu side by side: their vertical
+    middles match within 1 px (Menu used to ride a few pixels high on a text baseline)."""
+    off = {}
+    for width in (360, 390):
+        phone.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 740, "deviceScaleFactor": 1, "mobile": True})
+        for url in (API + "/", API + "/login", APEX + "/"):
+            start, menu = _measure(phone, url, (
+                # Start free is the navy pill; the outline one (Dashboard) is hidden on phones.
+                "[document.querySelector('.ag-cta .ag-pill-navy'), document.querySelector('.ag-menu-button')]"
+                ".map(e => { const b = e.getBoundingClientRect(); return (b.top + b.bottom) / 2; })"
+            ))
+            if abs(start - menu) > 1:
+                off[(width, url)] = (start, menu)
+    assert off == {}, f"Start free and Menu not centred together: {off}"
+
+
+def test_no_terminal_card_is_clipped_on_phones(phone):
+    """At 320, 360 and 390 px every .term pre either fits or scrolls sideways in its own box."""
+    clipped = {}
+    for width in (320, 360, 390):
+        phone.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 740, "deviceScaleFactor": 1, "mobile": True})
+        for url in (API + "/", API + "/agents/docs", SITES + "/"):
+            found = _measure(phone, url, (
+                "[...document.querySelectorAll('.term pre')].map(pre => {"
+                " const scrolls = ['auto', 'scroll'].includes(getComputedStyle(pre).overflowX);"
+                " const fits = pre.scrollWidth <= pre.clientWidth + 1;"
+                " const card = pre.closest('.term').getBoundingClientRect();"
+                " return [fits || scrolls, card.right <= document.documentElement.clientWidth + 1]; })"
+            ))
+            for i, (ok, inside) in enumerate(found):
+                if not (ok and inside):
+                    clipped[(width, url, i)] = (ok, inside)
+    assert clipped == {}, f"terminal cards cut off: {clipped}"

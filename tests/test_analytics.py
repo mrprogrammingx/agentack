@@ -27,7 +27,6 @@ from app.ui.pages import SITES_404, SITES_EXPIRED
 
 GA = "G-TEST000000"
 CLARITY = "testclarity"
-PRIVACY = "https://example.test/privacy/"
 OTHER_PRODUCT_IDS = ("G-T0G4NJLZD9", "xxak9he4pz")
 ANALYTICS_MARKERS = ("googletagmanager", "clarity", "analytics.js", "gtag")
 GA_HOSTS = ("https://www.googletagmanager.com", "https://*.google-analytics.com")
@@ -49,7 +48,7 @@ REASONS = {"rate_limited", "bot_check_failed", "invalid", "other"}
 
 @pytest.fixture
 def on(trial_settings):  # noqa: F811
-    return replace(trial_settings, ga_id=GA, clarity_id=CLARITY, privacy_url=PRIVACY)
+    return replace(trial_settings, ga_id=GA, clarity_id=CLARITY)
 
 
 @pytest.fixture
@@ -84,8 +83,8 @@ def mask_ids(page: str) -> set[str]:
 def test_both_home_pages_load_analytics_and_link_privacy(api_on, sites_on):
     for page in (api_on.get("/").text, asgi_get(sites_on, "/").body.decode()):
         assert f'<script src="/static/analytics.js" data-ga-id="{GA}" data-clarity-id="{CLARITY}" defer></script>' in page
-        # AGENTACK_PRIVACY_URL still wins as the footer's Privacy link (one footer, no second one).
-        assert f'<a href="{PRIVACY}">Privacy</a>' in page and page.count("<footer") == 1
+        # The footer's Privacy link is always AgenTack's own page (one footer, no second one).
+        assert re.search(r'<a href="(?:http://localhost:8000)?/privacy">Privacy</a>', page) and page.count("<footer") == 1
         assert page.index("/static/analytics.js") > page.index("</main>")  # end of <body>
         body = re.search(r"<body[^>]*>", page).group(0)
         assert "ga-only" not in body  # Clarity allowed
@@ -104,7 +103,7 @@ def test_nothing_when_unset(api, sites):
         # data-clarity-mask attributes stay (harmless); nothing loads anything.
         assert not any(m in page for m in ("googletagmanager", "clarity.ms", "data-clarity-id", "analytics.js", "gtag"))
         assert "data-analytics" not in page
-        # Without AGENTACK_PRIVACY_URL the footer's Privacy link is AgenTack's own page.
+        # The footer's Privacy link is AgenTack's own page.
         assert page.count("<footer") == 1 and re.search(r'<a href="(?:http://localhost:8000)?/privacy">Privacy</a>', page)
     assert api.get("/static/analytics.js").status_code == 404
     assert sites.get("/static/analytics.js").status_code == 404
@@ -139,7 +138,6 @@ def test_settings_reject_malformed_ids(monkeypatch, settings):
     for name, bad in (
         ("AGENTACK_GA_ID", 'G-1"><script>'),
         ("AGENTACK_CLARITY_ID", "ABC DEF"),
-        ("AGENTACK_PRIVACY_URL", "javascript:alert(1)"),
     ):
         monkeypatch.setenv(name, bad)
         with pytest.raises(ValueError, match=name):

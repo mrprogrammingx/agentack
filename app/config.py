@@ -72,7 +72,6 @@ class Settings:
     clarity_id: str = ""
     # The footer's "Privacy" link. Empty (default): AgenTack's own /privacy page. Set it
     # only to point at a policy hosted elsewhere.
-    privacy_url: str = ""
     # Let search engines index sites published with standard (full) keys. Off (default):
     # every user site is sent with X-Robots-Tag: noindex, so people's sites never rank
     # under the AgenTack name. Trial and kept sites are always noindex, nofollow.
@@ -254,7 +253,6 @@ def load_settings() -> Settings:
         admin_timezone=_env_timezone("AGENTACK_ADMIN_TIMEZONE"),
         ga_id=_env_match("AGENTACK_GA_ID", _GA_ID_RE, "a GA4 measurement id like G-ABC123"),
         clarity_id=_env_match("AGENTACK_CLARITY_ID", _CLARITY_ID_RE, "a Clarity project id (lowercase letters and digits)"),
-        privacy_url=_env_url("AGENTACK_PRIVACY_URL"),
         index_user_sites=_env_bool("AGENTACK_INDEX_USER_SITES", False),
         mcp_url=_env_url("AGENTACK_MCP_URL"),
         github_url=_env_url("AGENTACK_GITHUB_URL"),

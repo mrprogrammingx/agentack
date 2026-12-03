@@ -73,7 +73,6 @@ def test_sites_service_environment_is_only_the_data_dir_base_urls_and_public_tri
         "AGENTACK_OPERATOR_NAME",
         "AGENTACK_GA_ID",
         "AGENTACK_CLARITY_ID",
-        "AGENTACK_PRIVACY_URL",
         "AGENTACK_INDEX_USER_SITES",
         "AGENTACK_MCP_URL",
     }
@@ -163,7 +162,7 @@ def test_purger_is_one_service_with_no_ports_no_secrets_and_the_data_volume():
 def test_analytics_settings_reach_api_and_sites_empty_by_default():
     for service in ("api", "sites"):
         env = _environment(service)
-        for name in ("AGENTACK_GA_ID", "AGENTACK_CLARITY_ID", "AGENTACK_PRIVACY_URL"):
+        for name in ("AGENTACK_GA_ID", "AGENTACK_CLARITY_ID"):
             assert env[name] == interp(name, "")
         assert env["AGENTACK_INDEX_USER_SITES"] == interp("AGENTACK_INDEX_USER_SITES", "false")
 

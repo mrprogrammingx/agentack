@@ -31,8 +31,6 @@ class Legal:
     contact_email: str = ""
     # ABUSE_EMAIL, else CONTACT_EMAIL: where abuse reports go.
     abuse_email: str = ""
-    # AGENTACK_PRIVACY_URL: when set, the footer's Privacy link goes there (as it always did).
-    privacy_url: str = ""
 
     @classmethod
     def from_settings(cls, settings) -> Legal:
@@ -42,12 +40,13 @@ class Legal:
             operator_address=settings.operator_address,
             contact_email=settings.contact_email or settings.abuse_email,
             abuse_email=settings.abuse_email or settings.contact_email,
-            privacy_url=settings.privacy_url,
         )
 
     @property
     def privacy_href(self) -> str:
-        return self.privacy_url or PRIVACY_PATH
+        # Always AgenTack's own page: a setting that pointed elsewhere was removed so a
+        # stale value can never send people to another site again.
+        return PRIVACY_PATH
 
 
 NO_LEGAL = Legal()

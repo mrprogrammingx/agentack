@@ -175,7 +175,15 @@
             setTimeout(resolve, wait);
           });
         }
-        location.replace(api + "/dashboard#key=" + encodeURIComponent(outcome.key));
+        // From /build's card (/guest?next=build): back through the dashboard, which keeps
+        // the key for the tab and then returns to /build. Only that fixed value is understood.
+        let next = "";
+        try {
+          next = new URLSearchParams(location.search).get("next") === "build" ? "?next=build" : "";
+        } catch (err) {
+          next = "";
+        }
+        location.replace(api + "/dashboard" + next + "#key=" + encodeURIComponent(outcome.key));
       }
     } catch (err) {
       setState(false, "", "The bot check could not finish. Try again; an ad blocker can also stop it.");

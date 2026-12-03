@@ -74,7 +74,6 @@ services:
       # secrets. Empty AGENTACK_GA_ID: no analytics. Users' sites never get it.
       AGENTACK_GA_ID: ${AGENTACK_GA_ID:-}
       AGENTACK_CLARITY_ID: ${AGENTACK_CLARITY_ID:-}
-      AGENTACK_PRIVACY_URL: ${AGENTACK_PRIVACY_URL:-}
       # Search engines may index sites made with standard keys (true); default: noindex.
       AGENTACK_INDEX_USER_SITES: ${AGENTACK_INDEX_USER_SITES:-false}
       # The hosted agentack-mcp endpoint shown on the home page, /docs and llms.txt (public, not a secret). Empty: not shown.
@@ -133,7 +132,6 @@ services:
       # secrets. Empty AGENTACK_GA_ID: no analytics. Users' sites never get it.
       AGENTACK_GA_ID: ${AGENTACK_GA_ID:-}
       AGENTACK_CLARITY_ID: ${AGENTACK_CLARITY_ID:-}
-      AGENTACK_PRIVACY_URL: ${AGENTACK_PRIVACY_URL:-}
       # Search engines may index sites made with standard keys (true); default: noindex.
       AGENTACK_INDEX_USER_SITES: ${AGENTACK_INDEX_USER_SITES:-false}
       # The hosted MCP server's public URL (not a secret): the people's pages at the bare

@@ -660,8 +660,9 @@ TechArticle on `/agents/docs`); every URL in them is built from `AGENTACK_API_BA
 name: trial and kept sites send `X-Robots-Tag: noindex, nofollow`, and standard sites send
 `X-Robots-Tag: noindex` unless `AGENTACK_INDEX_USER_SITES=true`. It is a header only, so
 uploaded HTML is never changed. An expired trial site answers 410 Gone; any other miss is
-the usual 404. After changing the logo, redraw the social card with
-`uv run python scripts/make_og_image.py`.
+the usual 404. After changing the logo, redraw the favicons with
+`uv run python scripts/make_favicons.py` (needs `rsvg-convert`) and the social card and
+home-screen icons with `uv run --with pillow python scripts/make_og_image.py`.
 
 **Admin page.** Set `ADMIN_PASSWORD` (at least 16 characters; try
 `openssl rand -base64 24`) to get `/admin`: the operator's view of the server, and the

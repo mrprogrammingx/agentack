@@ -1,71 +1,89 @@
-"""Draw the 1200 x 630 social preview card (og:image) from the brand mark, standard library only.
+"""Draw the large brand images from the logo originals in app/ui/brand/originals/:
 
-A warm paper background with the AgenTack mark (the favicon's rounded square and chevron)
-in the middle, anti-aliased the same way as scripts/make_favicons.py. Run after changing
-the mark:
+- icons/og-image.png (1200 x 630): the social preview card. The full logo, the line
+  "Build a website by describing it" and agentack.app on the page background with a soft
+  teal glow.
+- icons/apple-touch-icon.png and icons/agentack-apple-touch-icon.png (180 x 180): the full
+  mark (circuit traces and all) on navy, for phone home screens. The small favicons use
+  the simplified SVG instead (scripts/make_favicons.py).
 
-    uv run python scripts/make_og_image.py
+Needs Pillow, which the app itself does not; run it with:
+
+    uv run --with pillow python scripts/make_og_image.py
+
+The text font is Helvetica Neue from macOS; elsewhere set OG_FONT to a .ttf/.ttc path.
 """
 
 from __future__ import annotations
 
+import os
 import pathlib
-import struct
-import sys
-import zlib
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-from make_favicons import BG, FG, SAMPLES, _in_rounded_square, _on_chevron  # noqa: E402
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ORIGINALS = ROOT / "app" / "ui" / "brand" / "originals"
+OUT = ROOT / "app" / "ui" / "icons"
 
-OUT = pathlib.Path(__file__).resolve().parent.parent / "app" / "ui" / "icons" / "og-image.png"
-WIDTH, HEIGHT = 1200, 630
-PAPER = (0xFB, 0xF6, 0xEC)
-MARK = 300  # the mark's side in pixels
-LEFT, TOP = (WIDTH - MARK) // 2, (HEIGHT - MARK) // 2
-
-
-def _mark_pixel(px: int, py: int) -> bytes:
-    """One RGB pixel inside the mark's box, blended over the paper."""
-    bg = fg = 0
-    n = SAMPLES * SAMPLES
-    for sy in range(SAMPLES):
-        for sx in range(SAMPLES):
-            x = (px + (sx + 0.5) / SAMPLES) * 32 / MARK
-            y = (py + (sy + 0.5) / SAMPLES) * 32 / MARK
-            if _in_rounded_square(x, y):
-                if _on_chevron(x, y):
-                    fg += 1
-                else:
-                    bg += 1
-    paper = n - bg - fg
-    return bytes(round((BG[c] * bg + FG[c] * fg + PAPER[c] * paper) / n) for c in range(3))
+NAVY = (27, 47, 78)
+TEAL = (31, 162, 166)
+MUTED = (74, 90, 112)
+PAGE = (244, 248, 248)
+DARK = (11, 26, 46)
+FONT = os.environ.get("OG_FONT", "/System/Library/Fonts/HelveticaNeue.ttc")
 
 
-def render() -> bytes:
-    """RGB rows, each prefixed with PNG filter byte 0."""
-    blank = bytes(PAPER) * WIDTH
-    rows = bytearray()
-    for y in range(HEIGHT):
-        rows.append(0)
-        if not TOP <= y < TOP + MARK:
-            rows += blank
-            continue
-        row = bytearray(blank)
-        for x in range(MARK):
-            row[(LEFT + x) * 3 : (LEFT + x) * 3 + 3] = _mark_pixel(x, y - TOP)
-        rows += row
-    return bytes(rows)
+def mask(im: Image.Image, thresh: int = 18) -> Image.Image:
+    """A soft mask of everything that differs from the image's corner (background) colour."""
+    rgb = im.convert("RGB")
+    diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, rgb.getpixel((5, 5)))).convert("L")
+    return diff.point(lambda v: 0 if v <= thresh else min(255, (v - thresh) * 8)).filter(ImageFilter.GaussianBlur(0.6))
 
 
-def png() -> bytes:
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+def trim(im: Image.Image, pad: float) -> Image.Image:
+    rgb = im.convert("RGB")
+    x0, y0, x1, y1 = mask(rgb, 40).getbbox()
+    p = int((x1 - x0) * pad)
+    return rgb.crop((max(x0 - p, 0), max(y0 - p, 0), min(x1 + p, rgb.width), min(y1 + p, rgb.height)))
 
-    ihdr = struct.pack(">IIBBBBB", WIDTH, HEIGHT, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(render(), 9)) + chunk(b"IEND", b"")
+
+def og_image() -> None:
+    w, h = 1200, 630
+    card = Image.new("RGB", (w, h), PAGE)
+    glow = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(glow).ellipse((w * 0.2, h * 0.05, w * 0.8, h * 0.75), fill=255)
+    glow = glow.filter(ImageFilter.GaussianBlur(120)).point(lambda v: int(v * 0.16))
+    card = Image.composite(Image.new("RGB", (w, h), TEAL), card, glow)
+    logo = trim(Image.open(ORIGINALS / "agentack-logo-light.webp"), 0.02)
+    lw = 860
+    logo = logo.resize((lw, round(lw * logo.height / logo.width)), Image.LANCZOS)
+    top = 120
+    card.paste(logo, ((w - lw) // 2, top), mask(logo, 14))
+    draw = ImageDraw.Draw(card)
+    bold, regular = ImageFont.truetype(FONT, 52, index=1), ImageFont.truetype(FONT, 30, index=0)
+    line, address = "Build a website by describing it", "agentack.app"
+    y = top + logo.height + 40
+    draw.text(((w - draw.textlength(line, font=bold)) / 2, y), line, font=bold, fill=NAVY)
+    draw.text(((w - draw.textlength(address, font=regular)) / 2, y + 74), address, font=regular, fill=MUTED)
+    card.save(OUT / "og-image.png", optimize=True)
+
+
+def touch_icon() -> None:
+    mark = Image.open(ORIGINALS / "agentack-mark-dark.jpg").convert("RGB")
+    x0, y0, x1, y1 = mask(mark, 40).getbbox()
+    side = int(max(x1 - x0, y1 - y0) / 0.78)
+    cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+    square = Image.new("RGB", (side, side), DARK)
+    flat = Image.new("RGB", mark.size, DARK)
+    flat.paste(mark, (0, 0), mask(mark))
+    square.paste(flat, (side // 2 - cx, side // 2 - cy))
+    icon = square.resize((180, 180), Image.LANCZOS)
+    for name in ("apple-touch-icon.png", "agentack-apple-touch-icon.png"):
+        icon.save(OUT / name, optimize=True)
 
 
 if __name__ == "__main__":
-    OUT.write_bytes(png())
-    print(f"wrote {OUT.name} ({WIDTH} x {HEIGHT})")
+    og_image()
+    touch_icon()
+    for name in ("og-image.png", "apple-touch-icon.png", "agentack-apple-touch-icon.png"):
+        print(f"{name}: {(OUT / name).stat().st_size} bytes")

@@ -86,17 +86,14 @@ LOGO_SVG = (
     "</svg>"
 )
 
-# The favicon is its own small document, so it carries fixed colours. It is served at
-# real root URLs (/favicon.svg, /favicon.png, /favicon.ico, /apple-touch-icon.png) on both
-# hosts, because search engines ignore data: URI favicons. The PNG and ICO files in
-# icons/ are drawn from this mark by scripts/make_favicons.py.
-_FAVICON_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
-    '<rect width="32" height="32" rx="8" fill="#c2410c"/>'
-    '<path d="M12.5 9l7 7-7 7" fill="none" stroke="#fbf6ec" stroke-width="3.2" '
-    'stroke-linecap="round" stroke-linejoin="round"/>'
-    "</svg>"
-)
+# The favicon: AgenTack's simplified mark (no circuit traces, so it stays sharp at 16 px),
+# its own small document with fixed colours. It is served at real root URLs (/favicon.svg,
+# /favicon.png, /favicon.ico, /apple-touch-icon.png) on both hosts, because search engines
+# ignore data: URI favicons, and /favicon.ico is also what a site without its own icon gets.
+# The small PNG and ICO files in icons/ are drawn from it by scripts/make_favicons.py; the
+# apple-touch icons and the social card come from the logo originals (brand/originals/)
+# by scripts/make_og_image.py.
+_FAVICON_SVG = (_HERE / "brand" / "agentack-favicon.svg").read_text()
 _ICONS = _HERE / "icons"
 # Root path -> (body, content type). Served with a long public cache on both hosts.
 FAVICONS: dict[str, tuple[bytes, str]] = {
@@ -108,10 +105,9 @@ FAVICONS: dict[str, tuple[bytes, str]] = {
     "/agentack-logo.svg": ((_HERE / "brand" / "agentack-logo-light.svg").read_bytes(), "image/svg+xml"),
     "/agentack-favicon.svg": ((_HERE / "brand" / "agentack-favicon.svg").read_bytes(), "image/svg+xml"),
     # PNG copies of the brand mark: Google shows a favicon whose size is a multiple of 48px
-    # more reliably as PNG than as SVG, and phones use the apple-touch-icon on the home
-    # screen. Made from brand/agentack-favicon.svg after changing it:
-    #   rsvg-convert -w 192 -h 192 app/ui/brand/agentack-favicon.svg -o app/ui/icons/agentack-icon-192.png
-    #   rsvg-convert -w 180 -h 180 app/ui/brand/agentack-favicon.svg -o app/ui/icons/agentack-apple-touch-icon.png
+    # more reliably as PNG than as SVG (icon-192, from the SVG by scripts/make_favicons.py),
+    # and phones use the apple-touch-icon on the home screen (the full mark, by
+    # scripts/make_og_image.py).
     "/agentack-icon-192.png": ((_ICONS / "agentack-icon-192.png").read_bytes(), "image/png"),
     "/agentack-apple-touch-icon.png": ((_ICONS / "agentack-apple-touch-icon.png").read_bytes(), "image/png"),
 }
@@ -130,7 +126,8 @@ FAVICON_LINKS = (
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
 )
 
-# The social preview card (1200 x 630), drawn from the mark by scripts/make_og_image.py.
+# The social preview card (1200 x 630): the logo and the home page's line, drawn from the
+# logo originals by scripts/make_og_image.py.
 # Served by the API host at OG_IMAGE_PATH; pages point at it with an absolute URL.
 OG_IMAGE_PATH = "/og-image.png"
 OG_IMAGE_BYTES: bytes = (_ICONS / "og-image.png").read_bytes()
@@ -170,7 +167,7 @@ class Seo:
             f'<meta property="og:image" content="{e(self.image)}">',
             f'<meta property="og:image:width" content="{width}">',
             f'<meta property="og:image:height" content="{height}">',
-            '<meta property="og:image:alt" content="The AgenTack logo: a chevron on an orange square">',
+            '<meta property="og:image:alt" content="The AgenTack logo with the line Build a website by describing it">',
             '<meta name="twitter:card" content="summary_large_image">',
             f'<meta name="twitter:title" content="{e(self.title)}">',
             f'<meta name="twitter:description" content="{e(self.description)}">',

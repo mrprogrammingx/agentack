@@ -2980,16 +2980,27 @@ def mcp_page(facts: ProductFacts) -> bytes:
 
 # --- Pricing and Security: what it costs, and how sites are kept apart -------------------
 
-PRICING_TITLE = "AgenTack Pricing: What's Free and What a Full Account Adds"
-PRICING_TITLE_NO_GUEST = "AgenTack Pricing: Accounts, Limits and How to Get One"
+PRICING_TITLE = "AgenTack Pricing: Free, Pro and Scale Plans Compared"
+PRICING_TITLE_NO_GUEST = PRICING_TITLE
 PRICING_DESCRIPTION = (
-    "What AgenTack costs: guest sites and free accounts with their limits, what a full account adds, and how "
-    "to get one today. No checkout, no card, no hidden plans."
+    "AgenTack plans: Free at $0, Pro at $9 a month and Scale at $19 a month, saving 20% or more when paid "
+    "yearly. Sites, sizes and file types for each."
 )
-PRICING_DESCRIPTION_NO_GUEST = (
-    "What an AgenTack account includes, its limits for sites, files and sizes, and how accounts are set up "
-    "today. There is no checkout and no card to enter."
-)
+PRICING_DESCRIPTION_NO_GUEST = PRICING_DESCRIPTION
+
+# The plans on /pricing: (key, name, monthly price, yearly price). The yearly price is ten
+# whole dollars a month for twelve months ("Save 20%": $84 for $108, $180 for $228, so a saving of
+# just over 20%); the card shows it per month. Prices only:
+# there is no checkout, and the operator moves an account to a plan by hand.
+PLANS = (("free", "Free", 0, 0), ("pro", "Pro", 9, 84), ("scale", "Scale", 19, 180))
+# Scale isn't a key kind on the server yet: its limits are the published plan's.
+SCALE_SITES, SCALE_FILES, SCALE_SITE_MIB = 30, 250, 25
+
+
+def _dollars(amount: float) -> str:
+    """9 → "$9", 7.5 → "$7.50", 15.8333 → "$15.83"."""
+    cents = round(amount * 100)
+    return f"${cents // 100}" if cents % 100 == 0 else f"${cents // 100}.{cents % 100:02d}"
 SECURITY_TITLE = "AgenTack Security: How Sites Are Kept Apart and Reported"
 SECURITY_DESCRIPTION = (
     "How AgenTack keeps every published site in a sandbox, protects your account and API keys, blocks "
@@ -3007,12 +3018,16 @@ def _answer_page(
     inner: str,
     faq: tuple[tuple[str, str], ...],
     updated: str,
+    lead: str = "",
+    extra_ld: tuple[dict, ...] = (),
 ) -> bytes:
     """A people's page that answers one question: the guides' layout, plus its questions shown
-    and in FAQPage JSON-LD (the same text), and a WebPage with its date."""
+    and in FAQPage JSON-LD (the same text), and a WebPage with its date. lead: a wide block
+    between the hero and the text (the pricing cards)."""
     faq_html = "".join(f"<h3>{escape(q)}</h3>\n<p>{escape(a)}</p>\n" for q, a in faq)
     body = (
         _hero_block(h1, sub)
+        + lead
         + '<article class="legal guide">\n'
         + inner
         + _section("questions", "Questions", faq_html)
@@ -3036,6 +3051,7 @@ def _answer_page(
                 {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq
             ],
         },
+        *extra_ld,
     )
     seo = Seo(title, description, f"{facts.api}{path}", f"{facts.api}{OG_IMAGE_PATH}", json_ld=json_ld, og_type="article")
     return _legal_page(facts, h1, seo, body)
@@ -3046,76 +3062,127 @@ def _not_allowed_words() -> str:
     return ", ".join(words[:-1]) + " or " + words[-1]
 
 
+def _plan_card(
+    key: str, name: str, monthly: int, yearly: int, best_for: str, button: str, href: str,
+    included: str, features: tuple[str, ...], tag: str = "",
+) -> str:
+    """One plan card. Paid plans carry both prices and both button links: .pr-m (monthly)
+    shows by default, .pr-a (annual) only when the Annual radio is checked (ui.css, :has()).
+    Without :has() or CSS, the monthly ones are what is read and followed."""
+    title = f"plan-{key}-title"
+    head = f'<p class="pr-tag">{escape(tag)}</p>\n' if tag else ""
+    if monthly == 0:
+        price = '<p class="pr-price"><span class="pr-amount">$0</span> <span class="pr-per">forever</span></p>\n'
+        cta = f'<a class="pr-btn" href="{escape(href)}">{escape(button)}</a>\n'
+    else:
+        price = (
+            f'<p class="pr-price pr-m"><span class="pr-amount">{_dollars(monthly)}</span> '
+            '<span class="pr-per">/ mo</span></p>\n'
+            f'<p class="pr-price pr-a"><span class="pr-amount">{_dollars(yearly / 12)}</span> '
+            '<span class="pr-per">/ mo, billed yearly</span></p>\n'
+        )
+        cta = (
+            f'<a class="pr-btn pr-m" href="{escape(href)}">{escape(button)}</a>\n'
+            f'<a class="pr-btn pr-a" href="{escape(href)}&amp;billing=annual">{escape(button)}</a>\n'
+        )
+    items = "".join(f"<li>{f}</li>\n" for f in features)
+    return (
+        f'<li class="pr-card pr-{key}" aria-labelledby="{title}">\n{head}'
+        f'<h3 class="pr-name" id="{title}">{escape(name)}</h3>\n'
+        f'<p class="pr-for">{best_for}</p>\n'
+        f"{price}{cta}"
+        f'<p class="pr-inc">{escape(included)}</p>\n'
+        f'<ul class="pr-feats">\n{items}</ul>\n'
+        "</li>\n"
+    )
+
+
 def pricing_page(facts: ProductFacts, updated: str) -> bytes:
-    """/pricing: what is free, what a full account adds, and how to get one today. Every number
-    comes from TrialInfo and the API's limits; there are no prices or plan names because there
-    are none. The email step only with a contact address."""
+    """/pricing: three plans (Free, Pro, Scale) with a Monthly / Annual switch made of two
+    radios and CSS (no script: the page's only script is /header.js). Free's and Pro's
+    numbers come from the limits the API enforces (kept keys: the trial limits; standard
+    keys: the API's); Scale isn't a key kind yet, so its numbers are the published plan's.
+    There is no checkout: a plan button signs the visitor in with the choice (/login?plan=),
+    and the dashboard asks them to send the request; the operator switches the account."""
     t = facts.trial
     contact = facts.legal.contact_email
-    full = _ul(
+    lim = t.limits if t is not None else trial_rules.TrialLimits()
+    free_size = trial_rules.size_words(lim.max_site_bytes)
+    free = _plan_card(
+        "free", "Free", 0, 0, "Trying the platform &amp; permanent static sites", "Start free", LOGIN_PATH,
+        "What's included:",
         (
-            f"Up to {facts.max_sites_per_key} sites of up to {facts.max_files} files; one upload up to "
-            f"{_mib(facts.max_body_bytes)}, one file up to {_mib(facts.max_file_bytes)}.",
-            f'Every file type in the <a href="{DOCS_PATH}#reference">API reference</a>, JavaScript and forms '
-            "included. Pages still run in a sandbox.",
-            "Can show up in search engines." if facts.index_user_sites else "Kept out of search engines, like every site here: share the link yourself.",
-            "No time limit and no demo bar.",
-        )
+            "Sign up with email",
+            f"Up to {_plural(lim.max_sites, 'site')} ({free_size} each, {lim.max_files} files/site)",
+            "Static HTML &amp; CSS",
+            "Permanent hosting &amp; no demo bar",
+            "Rename &amp; replace sites keeping URL",
+        ),
     )
-    cards = ""
+    pro = _plan_card(
+        "pro", "Pro", 9, 84, "Interactive sites, forms &amp; full API access", "Choose Pro", f"{LOGIN_PATH}?plan=pro",
+        "Everything in Free, plus:",
+        (
+            f"Up to {facts.max_sites_per_key} sites ({_mib(facts.max_body_bytes)} each, {facts.max_files} files/site)",
+            "JavaScript, forms, SVGs &amp; iframes",
+            "Full API file type support",
+        ),
+        tag="Most popular",
+    )
+    scale = _plan_card(
+        "scale", "Scale", 19, 180, "Multi-site projects &amp; heavy workflows", "Choose Scale",
+        f"{LOGIN_PATH}?plan=scale", "Everything in Pro, plus:",
+        (
+            f"Up to {SCALE_SITES} sites ({SCALE_SITE_MIB} MiB each, {SCALE_FILES} files/site)",
+            # Not on the server yet: published at the operator's request (see the hand-over).
+            "Custom domains &amp; higher rate limits",
+            "Priority support",
+        ),
+    )
+    notes = ""
     if t is not None:
-        lim = t.limits
         lasting = duration_words(t.ttl_minutes)[0]
-        sizes = (
-            f"Up to {_plural(lim.max_sites, 'site')}, {_plural(lim.max_files, 'file')} and "
-            f"{trial_rules.size_words(lim.max_site_bytes)} per site ({trial_rules.size_words(lim.max_file_bytes)} per file)."
-        )
-        guest = _ul(
-            (
-                "No sign-up.",
-                sizes,
-                f"Plain HTML and CSS: no {escape(_not_allowed_words())}.",
-                f"A small “Demo site” bar on top. The sites are removed after {lasting} unless you keep them.",
-                f"Up to {_plural(t.keys_per_day, 'guest key')} a day.",
+        keep = ""
+        if t.keep_enabled:
+            keep = (
+                f' <a href="{escape(facts.apex)}{APEX_KEEP_PATH}">Keep them by adding your email</a>.'
+                if facts.apex
+                else " Keep them by adding your email."
             )
+        notes += (
+            f'<p class="pr-note"><strong>Just trying it?</strong> Publish as a guest with no sign-up: guest sites '
+            f"stay online for {escape(lasting)}.{keep}</p>\n"
         )
-        keep = (
-            f' (<a href="{escape(facts.apex)}{APEX_KEEP_PATH}">how to keep a guest site</a>)'
-            if facts.apex and t.keep_enabled
-            else ""
-        )
-        free = _ul(
-            (
-                "Made by signing in with your email"
-                + (f", or by keeping your guest sites{keep}." if t.keep_enabled else "."),
-                "The same limits as a guest, with no time limit and no demo bar.",
-                "Sites can be renamed and replaced, keeping their address.",
-                "Kept out of search engines: share the link yourself.",
-            )
-        )
-        cards += (
-            f'<li class="sd-card">\n<h3>As a guest</h3>\n<p class="sd-price">Free</p>\n{guest}</li>\n'
-            f'<li class="sd-card">\n<h3>With a free account</h3>\n<p class="sd-price">Free</p>\n{free}</li>\n'
-        )
-    cards += f'<li class="sd-card">\n<h3>With a full account</h3>\n<p class="sd-price">On request</p>\n{full}</li>\n'
-    lifted = (
-        "When an account is upgraded, the free limits come off it and off every site already in it, at the same "
-        "addresses, with the same key."
+    custom = f"Contact us at {_mailto(contact)}." if contact else "Contact us."
+    notes += f'<p class="pr-note"><strong>Need more than Scale?</strong> {custom}</p>\n'
+    lead = (
+        '<section class="pr-plans" aria-labelledby="plans-title">\n'
+        '<h2 id="plans-title" class="visually-hidden">Plans</h2>\n'
+        f'<div class="pr-notes">\n{notes}</div>\n'
+        '<fieldset class="pr-switch">\n<legend class="visually-hidden">Billing period</legend>\n'
+        '<input type="radio" name="billing" id="billing-monthly" value="monthly" checked>\n'
+        '<label for="billing-monthly">Monthly</label>\n'
+        '<input type="radio" name="billing" id="billing-annual" value="annual">\n'
+        '<label for="billing-annual">Annual <span class="pr-save">Save 20%</span></label>\n'
+        "</fieldset>\n"
+        f'<ul class="pr-cards">\n{free}{pro}{scale}</ul>\n'
+        '<p class="pr-fine">Prices in US dollars. There is no online checkout yet: choose a plan, sign in, and we '
+        "switch your account and email you.</p>\n"
+        "</section>\n"
     )
-    if contact:
-        how = (
-            f"<p>There is no checkout yet. Email {_mailto(contact)} with the address your account uses and what you "
-            "need, for example JavaScript or more sites. AgenTack's operator upgrades the account by hand.</p>\n"
-            f"<p>{lifted}</p>\n"
-        )
-    else:
-        how = (
-            "<p>There is no checkout yet: full accounts are set up by AgenTack's operator by hand.</p>\n"
-            f"<p>{lifted}</p>\n"
-        )
+    how = (
+        "<ol>\n"
+        "<li>Choose Pro or Scale above, monthly or annual.</li>\n"
+        "<li>Sign in, or make a free account with your email.</li>\n"
+        "<li>Send the request the dashboard shows you"
+        + (f" (it goes to {_mailto(contact)})" if contact else "")
+        + ". We switch your account and email you when it's done.</li>\n"
+        "</ol>\n"
+        "<p>Your sites keep their addresses and your key stays the same. AgenTack never asks for card or "
+        "payment details on this site.</p>\n"
+    )
     inner = (
-        _section("compare", "What each account includes", f'<ul class="sd-cards sd-cards-pricing">\n{cards}</ul>\n')
-        + _section("full", "Getting a full account", how)
+        _section("upgrade", "How upgrading works", how)
         + _section(
             "more",
             "More details",
@@ -3128,39 +3195,31 @@ def pricing_page(facts: ProductFacts, updated: str) -> bytes:
             ),
         )
     )
+    sub = "Start free, then pick the plan that fits. Save 20% when you pay yearly."
+    is_free = f"Yes. The Free plan is $0 forever: up to {_plural(lim.max_sites, 'site')} of static HTML and CSS, with no time limit."
     if t is not None:
-        lasting = duration_words(t.ttl_minutes)[0]
-        sub = (
-            f"Publishing is free to start: guest sites need no sign-up and stay online for {escape(lasting)}, and a "
-            "free account keeps them with no time limit. There are no prices and no checkout: full accounts are set "
-            "up on request."
-            if contact
-            else f"Publishing is free to start: guest sites need no sign-up and stay online for {escape(lasting)}, and "
-            "a free account keeps them with no time limit. There are no prices and no checkout: full accounts are set "
-            "up by AgenTack's operator."
-        )
-        is_free = (
-            f"Yes, to start. Guest sites need no sign-up and stay online for {lasting}; a free account keeps up to "
-            f"{_plural(t.limits.max_sites, 'site')} with no time limit. There is no checkout and no published price "
-            "for full accounts."
-        )
-        title, description = PRICING_TITLE, PRICING_DESCRIPTION
-    else:
-        sub = "There are no prices and no checkout: accounts are set up by AgenTack's operator."
-        is_free = "There is no sign-up or checkout yet: accounts are set up by AgenTack's operator."
-        title, description = PRICING_TITLE_NO_GUEST, PRICING_DESCRIPTION_NO_GUEST
+        is_free += f" Guests can also try it with no sign-up; guest sites stay online for {duration_words(t.ttl_minutes)[0]}."
     faq = [
         ("Is AgenTack free?", is_free),
-        ("Do I need a credit card?", "No. AgenTack takes no payment details: there is no checkout."),
         (
-            "What does a full account add?",
-            f"Up to {facts.max_sites_per_key} sites of up to {facts.max_files} files, larger uploads, and JavaScript "
-            "and forms, with no time limit.",
+            "How much do Pro and Scale cost?",
+            "Pro is $9 a month, or $84 a year ($7 a month). Scale is $19 a month, or $180 a year ($15 a "
+            "month). Paying yearly saves you 20%.",
+        ),
+        (
+            "How do I upgrade?",
+            "Choose a plan on this page and sign in. The dashboard then shows a request to send us; we switch your "
+            "account to the plan and email you when it's done.",
+        ),
+        (
+            "Do I need a credit card?",
+            "No. There is no online checkout yet, and AgenTack takes no payment details on the site.",
         ),
         (
             "Do my sites keep their addresses when my account is upgraded?",
             "Yes. The upgrade changes the account's limits, not its sites or their addresses.",
         ),
+        ("What if I need more than Scale?", "Contact us" + (f" at {contact}" if contact else "") + " and tell us what you need."),
     ]
     if t is not None:
         faq.append(
@@ -3170,8 +3229,28 @@ def pricing_page(facts: ProductFacts, updated: str) -> bytes:
                 + (", unless you keep them with your email first." if t.keep_enabled else "."),
             )
         )
+
+    def offer(name: str, monthly: int, yearly: int) -> dict:
+        specs = [{"@type": "UnitPriceSpecification", "price": str(monthly), "priceCurrency": "USD",
+                  "unitCode": "MON", "billingDuration": "P1M"}]
+        if yearly:
+            specs.append({"@type": "UnitPriceSpecification", "price": str(yearly), "priceCurrency": "USD",
+                          "unitCode": "ANN", "billingDuration": "P1Y"})
+        return {"@type": "Offer", "name": name, "price": str(monthly), "priceCurrency": "USD",
+                "priceSpecification": specs, "url": f"{facts.api}{PRICING_PATH}"}
+
+    product = {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": "AgenTack",
+        "description": PRICING_DESCRIPTION,
+        "brand": {"@type": "Brand", "name": "AgenTack"},
+        "offers": [offer(name, m, y) for _key, name, m, y in PLANS],
+    }
+    title, description = PRICING_TITLE, PRICING_DESCRIPTION
     return _answer_page(
-        facts, PRICING_PATH, title, description, "Pricing", sub, inner, tuple(faq), updated
+        facts, PRICING_PATH, title, description, "Plans and pricing", sub, inner, tuple(faq), updated,
+        lead=lead, extra_ld=(product,),
     )
 
 

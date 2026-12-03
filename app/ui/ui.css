@@ -1503,6 +1503,12 @@ td {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* /pricing: the plan buttons and the Monthly / Annual switch fade between states. */
+  .pr-btn,
+  .pr-switch label {
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
   html {
     scroll-behavior: smooth;
   }
@@ -5364,4 +5370,345 @@ h3[tabindex="-1"]:focus {
    the line stays in its column of text). */
 #signin > .agree-line {
   text-align: center;
+}
+
+/* /pricing: three plan cards and a Monthly / Annual switch with no script. The switch is
+   two radios; the cards carry both prices and both button links, .pr-m (monthly, shown by
+   default) and .pr-a (annual), and :has() on the section shows the annual ones when Annual
+   is checked. Without :has() the monthly ones stay, which read right on their own.
+   Contrast (WCAG AA): white on the Pro gradient's lightest end (#1d4ed8) is 6.7:1, on the
+   Scale gradient's (#0d6e72) 5.9:1; their muted text is white at 88%, still above 4.5:1. */
+.pr-plans {
+  max-width: 68rem;
+  margin: 0 auto 1rem;
+}
+
+.pr-notes {
+  max-width: 40rem;
+  margin: -0.75rem auto 1.75rem;
+  text-align: center;
+}
+
+.pr-note {
+  margin: 0 0 0.4rem;
+  color: var(--ag-muted);
+  font-size: 0.9375rem;
+}
+
+.pr-note strong {
+  color: var(--ag-navy);
+}
+
+.pr-switch {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto 2rem;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.pr-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.pr-switch label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.5rem;
+  padding: 0.35rem 1.1rem;
+  border-radius: 999px;
+  color: var(--ag-navy);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pr-switch input:checked + label {
+  background: var(--ag-navy);
+  color: #ffffff;
+}
+
+.pr-switch input:focus-visible + label {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.pr-save {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #dff4f4;
+  color: var(--ag-teal-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.pr-cards {
+  display: grid;
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: #ffffff;
+  color: var(--ag-navy);
+  box-shadow: var(--shadow-sm);
+}
+
+.pr-pro {
+  border-color: transparent;
+  background: linear-gradient(160deg, #0f1e35 0%, #1b2f4e 45%, #1d4ed8 100%);
+  color: #ffffff;
+  box-shadow: var(--shadow-lg);
+}
+
+.pr-scale {
+  border-color: transparent;
+  background: linear-gradient(160deg, #0b1a2e 0%, #0b3b45 50%, #0d6e72 100%);
+  color: #ffffff;
+  box-shadow: var(--shadow-md);
+}
+
+.pr-tag {
+  position: absolute;
+  top: 1.25rem;
+  right: 1.25rem;
+  margin: 0;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  background: var(--ag-cyan);
+  color: var(--ag-navy);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.pr-name {
+  margin: 0 0 0.35rem;
+  font-size: 0.875rem;
+  font-variant-caps: all-small-caps;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.pr-for {
+  margin: 0 0 1.25rem;
+  color: var(--ag-muted);
+  font-size: 0.9375rem;
+}
+
+.pr-pro .pr-for,
+.pr-scale .pr-for,
+.pr-pro .pr-per,
+.pr-scale .pr-per,
+.pr-pro .pr-inc,
+.pr-scale .pr-inc {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.pr-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.5rem;
+  margin: 0 0 1.25rem;
+}
+
+.pr-amount {
+  font-size: clamp(2.5rem, 2rem + 2vw, 3.25rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.pr-per {
+  color: var(--ag-muted);
+  font-size: 0.9375rem;
+}
+
+/* Two classes, so it also beats .pr-btn's display, which comes later. */
+.pr-card .pr-a {
+  display: none;
+}
+
+.pr-plans:has(#billing-annual:checked) .pr-a {
+  display: flex;
+}
+
+.pr-plans:has(#billing-annual:checked) .pr-m {
+  display: none;
+}
+
+.pr-btn {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0 0 1.5rem;
+  padding: 0.5rem 1.25rem;
+  border: 1px solid var(--ag-navy);
+  border-radius: 999px;
+  background: var(--ag-navy);
+  color: #ffffff;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.pr-btn:hover {
+  background: #0f1e35;
+}
+
+.pr-pro .pr-btn,
+.pr-scale .pr-btn {
+  border-color: #ffffff;
+  background: #ffffff;
+  color: var(--ag-navy);
+}
+
+.pr-pro .pr-btn:hover,
+.pr-scale .pr-btn:hover {
+  background: #dff4f4;
+}
+
+.pr-btn:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.pr-pro .pr-btn:focus-visible,
+.pr-scale .pr-btn:focus-visible {
+  outline-color: var(--ag-cyan);
+}
+
+.pr-inc {
+  margin: 0 0 0.6rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.pr-feats {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+}
+
+.pr-feats li {
+  position: relative;
+  padding-left: 1.6rem;
+}
+
+/* The check icon: two borders of a rotated box, in the text's colour family. */
+.pr-feats li::before {
+  content: "";
+  position: absolute;
+  top: 0.3em;
+  left: 0.2rem;
+  width: 0.4rem;
+  height: 0.75rem;
+  border: solid var(--ag-teal-ink);
+  border-width: 0 0.15rem 0.15rem 0;
+  transform: rotate(45deg);
+}
+
+.pr-pro .pr-feats li::before,
+.pr-scale .pr-feats li::before {
+  border-color: var(--ag-cyan);
+}
+
+.pr-pro a,
+.pr-scale a:not(.pr-btn) {
+  color: #ffffff;
+}
+
+.pr-pro .pr-feats a {
+  color: #ffffff;
+  text-decoration-color: var(--ag-cyan);
+}
+
+.pr-fine {
+  max-width: 40rem;
+  margin: 1.5rem auto 0;
+  color: var(--ag-muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+@media (min-width: 56rem) {
+  .pr-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .pr-pro {
+    transform: translateY(-0.75rem);
+  }
+}
+
+@media (forced-colors: active) {
+  .pr-card,
+  .pr-switch,
+  .pr-tag,
+  .pr-save {
+    border: 1px solid CanvasText;
+  }
+
+  .pr-pro {
+    border: 3px solid Highlight;
+  }
+
+  .pr-switch input:checked + label {
+    border: 2px solid Highlight;
+  }
+
+  .pr-btn {
+    border-color: ButtonText;
+  }
+
+  .pr-feats li::before {
+    border-color: CanvasText;
+  }
+}
+
+/* The dashboard's note after choosing a plan on /pricing (dashboard.js planChoiceNote). */
+.plan-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin: 0.75rem 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--info-border);
+  border-radius: var(--radius);
+  background: var(--info-bg);
+  color: var(--text);
+}
+
+.plan-choice .button {
+  margin: 0;
+}
+
+@media (forced-colors: active) {
+  .plan-choice {
+    border-color: CanvasText;
+  }
 }

@@ -160,6 +160,7 @@ function boot(options = {}) {
     navigator,
     localStorage: watched(env.localStorage),
     URL,
+    URLSearchParams,
     TextDecoder,
     TextEncoder,
     btoa,
@@ -168,7 +169,7 @@ function boot(options = {}) {
   };
   const opened = [];
   context.window = { open: (url, target, features) => opened.push({ url, target, features }) };
-  const address = { pathname: options.pathname || "/dashboard", search: "", hash: options.hash || "" };
+  const address = { pathname: options.pathname || "/dashboard", search: options.search || "", hash: options.hash || "" };
   // options.signinPaths: the page's data-login-path / data-dashboard-path on #signin.
   if (options.signinPaths) {
     env.$("signin").setAttribute("data-login-path", options.signinPaths[0]);
@@ -1054,7 +1055,7 @@ async function peoplesWords() {
   page.reply({ status: 200, body: { sites: [] } });
   await page.$("refresh").fire("click");
   await settle();
-  check("people: a full key is a full account", plan.textContent === "Full account · 1 of 10 sites.", plan.textContent);
+  check("people: a standard key is a Pro account", plan.textContent === "Pro account · 1 of 10 sites.", plan.textContent);
   page.account.replies.push({ status: 200, body: { kind: "trial", expires_in: 2, sites: { used: 0, limit: 3 } } });
   page.reply({ status: 200, body: { sites: [] } });
   await page.$("refresh").fire("click");
@@ -1176,7 +1177,7 @@ async function peoplesPlan() {
   await full.signIn(KEY);
   check(
     "people's plan: a full account's next step becomes Need more? Contact us",
-    full.$("plan").textContent === "Full account · 1 of 10 sites. Need more? Contact us at x@example.com." && !words(full.$("plan").textContent),
+    full.$("plan").textContent === "Pro account · 1 of 10 sites. Need more? Contact us at x@example.com." && !words(full.$("plan").textContent),
     full.$("plan").textContent,
   );
 
@@ -1585,6 +1586,98 @@ async function guestsCantRename() {
   check("rename: a guest key never sees Rename", rename && rename.hidden === true);
 }
 
+// A plan chosen on /pricing (/login?plan=pro|scale[&billing=annual]): remembered for the tab,
+// one note after signing in to an account, then forgotten. Only pro|scale and
+// monthly|annual are understood, and only on the people's page.
+async function planChoice() {
+  const kept = { kind: "kept", account_id: "acct_ABC", sites: { used: 0, limit: 3 }, updates: { used: 0, limit: 10 } };
+  const standard = { kind: "standard", account_id: "acct_STD", sites: { used: 1, limit: 10 }, updates: { used: 0, limit: null } };
+  const note = (page) => {
+    const next = page.$("plan").nextElementSibling;
+    return next && next.id === "plan-choice" ? next : null;
+  };
+  const stored = (page) => page.sessionStorage.getItem("agentack.plan");
+
+  const pro = boot({ people: true, contact: "x@example.com", search: "?plan=pro&billing=annual" });
+  check("plan: ?plan=pro&billing=annual is remembered for the tab", stored(pro) === "pro:annual", stored(pro));
+  pro.account.replies.push({ status: 200, body: kept });
+  pro.reply({ status: 200, body: { sites: [] } });
+  await pro.signIn(KEY);
+  const shown = note(pro);
+  check(
+    "plan: after sign-in one note names the plan and the billing period",
+    shown !== null && shown.textContent.startsWith("You chose Pro (annual). We'll switch your account and email you when it's done."),
+    shown ? shown.textContent : "no note",
+  );
+  const link = shown && shown.querySelector("a");
+  const href = link ? link.getAttribute("href") : "";
+  const [to, query] = href.split("?");
+  const params = new URLSearchParams(query || "");
+  check(
+    "plan: Send my request is a mailto to the contact with the plan, billing and account in subject and body",
+    link !== null && link.textContent === "Send my request" && to === "mailto:x@example.com" &&
+      params.get("subject") === "Upgrade request: Pro (annual)" &&
+      /Pro plan, billed yearly/.test(params.get("body")) && /Billing: annual/.test(params.get("body")) &&
+      /Account ID: acct_ABC/.test(params.get("body")),
+    href,
+  );
+  check("plan: the choice is forgotten once the note is shown", stored(pro) === null, stored(pro));
+  pro.account.replies.push({ status: 200, body: kept });
+  pro.reply({ status: 200, body: { sites: [] } });
+  await pro.$("refresh").fire("click");
+  await settle();
+  check("plan: a later reload of the plan line keeps the one note", note(pro) !== null && note(pro) === shown);
+  await pro.$("sign-out").fire("click");
+  await settle();
+  check("plan: signing out takes the note away", note(pro) === null);
+
+  const bad = boot({ people: true, contact: "x@example.com", search: "?plan=gold&billing=annual" });
+  check("plan: anything but pro or scale is ignored", stored(bad) === null, stored(bad));
+  const odd = boot({ people: true, search: "?plan=scale&billing=weekly" });
+  check("plan: an unknown billing period means monthly", stored(odd) === "scale:monthly", stored(odd));
+  const agents = boot({ search: "?plan=pro" });
+  check("plan: the agent dashboard ignores ?plan=", stored(agents) === null, stored(agents));
+
+  const already = boot({ people: true, contact: "x@example.com", search: "?plan=pro" });
+  already.account.replies.push({ status: 200, body: standard });
+  already.reply({ status: 200, body: { sites: [] } });
+  await already.signIn(KEY);
+  check(
+    "plan: a standard account choosing Pro is told it is already on Pro, with nothing to send",
+    note(already) !== null && note(already).textContent === "Your account is already on Pro." && note(already).querySelector("a") === null,
+    note(already) ? note(already).textContent : "no note",
+  );
+  check("plan: and the choice is forgotten", stored(already) === null);
+
+  const up = boot({ people: true, contact: "x@example.com", search: "?plan=scale" });
+  up.account.replies.push({ status: 200, body: standard });
+  up.reply({ status: 200, body: { sites: [] } });
+  await up.signIn(KEY);
+  check(
+    "plan: a Pro account choosing Scale gets the request",
+    note(up) !== null && note(up).textContent.startsWith("You chose Scale (monthly).") && note(up).querySelector("a") !== null,
+    note(up) ? note(up).textContent : "no note",
+  );
+
+  const guest = boot({ people: true, contact: "x@example.com", search: "?plan=pro" });
+  guest.account.replies.push({ status: 200, body: { kind: "trial", sites: { used: 0, limit: 3 }, expires_in: 600 } });
+  guest.reply({ status: 200, body: { sites: [] } });
+  await guest.signIn("ap_trial_" + "A".repeat(43));
+  check("plan: a guest sees no note yet and the choice waits for the kept account", note(guest) === null && stored(guest) === "pro:monthly");
+
+  const noMail = boot({ people: true, search: "?plan=scale&billing=annual" });
+  noMail.account.replies.push({ status: 200, body: kept });
+  noMail.reply({ status: 200, body: { sites: [] } });
+  await noMail.signIn(KEY);
+  check(
+    "plan: without a contact address the note says to contact the operator, with no link",
+    note(noMail) !== null && note(noMail).textContent ===
+      "You chose Scale (annual). We'll switch your account and email you when it's done. To finish, contact the operator of this AgenTack server." &&
+      note(noMail).querySelector("a") === null,
+    note(noMail) ? note(noMail).textContent : "no note",
+  );
+}
+
 const SCENARIOS = [
   ["sign in, list, copy, delete", signInListCopyDelete],
   ["publish and update from folders", publishAndUpdateFromFolders],
@@ -1602,6 +1695,7 @@ const SCENARIOS = [
   ["people's words", peoplesWords],
   ["keep help after a guest site's Keep link", keepHelp],
   ["the people's plan line", peoplesPlan],
+  ["plan chosen on /pricing", planChoice],
   ["reload with a key", reloadWithAKey],
   ["agents: addresses", agentAddresses],
   ["email: session", emailSession],

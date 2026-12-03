@@ -52,6 +52,12 @@ export class FakeElement {
     parent.childNodes = parent.childNodes.filter((n) => n !== this);
     this.parentNode = null;
   }
+  after(other) {
+    const parent = this.parentNode;
+    if (other.parentNode) other.remove();
+    parent.childNodes.splice(parent.childNodes.indexOf(this) + 1, 0, other);
+    other.parentNode = parent;
+  }
   replaceWith(other) {
     const parent = this.parentNode;
     const index = parent.childNodes.indexOf(this);

@@ -3,10 +3,10 @@
    gradients here and from inline SVG in the markup. */
 
 /* Design tokens: AgenTack's light look (navy, teal, a cool near-white page), the same as
-   the .ag-home pages. Light only: the logo is drawn for light backgrounds. Text pairs meet
-   WCAG AA (4.5:1); borders and focus rings 3:1. The hero and terminal tokens are dark. */
+   the .ag-home pages. Text pairs meet WCAG AA (4.5:1); borders and focus rings 3:1. The
+   hero and terminal tokens are dark in both modes. */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --bg: #f4f8f8;
   --surface: #ffffff;
   --text: #1b2f4e;
@@ -59,6 +59,51 @@
   --serif: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* Design tokens: AgenTack's dark look, for a device in dark mode: deep navy, light text,
+   cyan for links and buttons. Every page except the .ag-home ones (home, /build, the
+   dashboard), which stay light; the header shows the white-lettered logo here. */
+@media (prefers-color-scheme: dark) {
+  body:not(.ag-home) {
+    color-scheme: dark;
+    --bg: #0b1a2e;
+    --surface: #12243b;
+    --text: #eef4f6;
+    --muted: #a9b8c8;
+    --border: #223a56;
+    --border-strong: #7189a3;
+    --link: #7fe6ea;
+    --accent: #7fe6ea;
+    --accent-hover: #b5f2f4;
+    --on-accent: #0b1a2e;
+    --danger: #ff8a7a;
+    --on-danger: #1d0b0b;
+    --success: #62d39b;
+    --code-bg: #0f2036;
+    --focus: #7fe6ea;
+    --badge-bg: #123a40;
+    --badge-text: #9bf0f2;
+    --get-bg: #0f3533;
+    --get-text: #8ce6dc;
+    --post-bg: #13304f;
+    --post-text: #9cc4f0;
+    --put-bg: #28214d;
+    --put-text: #c9bcff;
+    --delete-bg: #3d1517;
+    --delete-text: #ff9e94;
+    --info-bg: #102c33;
+    --info-border: #24504f;
+    --danger-bg: #33151a;
+    --danger-border: #6b2a2f;
+    --art-glow: #133049;
+    --wash-a: rgba(31, 162, 166, 0.12);
+    --wash-b: rgba(127, 230, 234, 0.06);
+    --shadow-sm: 0 8px 20px -10px rgba(0, 0, 0, 0.6);
+    --shadow-md: 0 24px 48px -20px rgba(0, 0, 0, 0.8);
+    --shadow-lg: 0 40px 90px -40px rgba(0, 0, 0, 0.9);
+    --glow: 0 0 0 6px rgba(127, 230, 234, 0.06), 0 24px 60px -24px rgba(31, 162, 166, 0.5), 0 30px 80px -30px rgba(127, 230, 234, 0.25);
+  }
 }
 
 *,
@@ -163,6 +208,10 @@ main {
   font: 600 1.25rem/1 var(--serif);
   letter-spacing: -0.01em;
   text-decoration: none;
+}
+
+.brand picture {
+  display: block;
 }
 
 .brand-logo {
@@ -528,15 +577,51 @@ details ul {
 }
 
 .button.ghost {
-  border-color: rgba(251, 246, 236, 0.5);
-  background: rgba(8, 6, 20, 0.3);
+  border-color: rgba(244, 248, 248, 0.5);
+  background: rgba(6, 16, 29, 0.3);
   color: var(--hero-ink);
   box-shadow: none;
 }
 
 .button.ghost:hover {
   border-color: var(--hero-ink);
-  background: rgba(8, 6, 20, 0.55);
+  background: rgba(6, 16, 29, 0.55);
+}
+
+/* On the dark hero the main button is cyan, the AgenTack accent that reads on navy. */
+.hero .button:not(.ghost) {
+  border-color: #7fe6ea;
+  background: #7fe6ea;
+  color: #0b1a2e;
+  box-shadow: 0 8px 18px -10px rgba(127, 230, 234, 0.6);
+}
+
+.hero .button:not(.ghost):hover {
+  border-color: #b5f2f4;
+  background: #b5f2f4;
+}
+
+.hero .hint {
+  color: var(--hero-muted);
+}
+
+.oops-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+/* On a light page (the error pages) the second button is an outline, not the hero's glass. */
+.oops .button.ghost {
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text);
+}
+
+.oops .button.ghost:hover {
+  border-color: var(--text);
+  background: var(--surface);
 }
 
 .hero-compact {
@@ -786,10 +871,14 @@ td {
 }
 
 .method-put,
-.method-patch,
-.tile-icon {
+.method-patch {
   background: var(--put-bg);
   color: var(--put-text);
+}
+
+.tile-icon {
+  background: var(--badge-bg);
+  color: var(--badge-text);
 }
 
 .method-delete {

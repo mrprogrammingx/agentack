@@ -119,6 +119,34 @@ def header_logo(height: int = 144) -> None:
     out.putdata(pixels)
     out.save(ROOT / "app" / "ui" / "brand" / "agentack-logo.png", optimize=True)
     print(f"agentack-logo.png: {out.width}x{out.height}")
+    dark_logo(out)
+
+
+def dark_logo(light: Image.Image) -> None:
+    """brand/agentack-logo-dark.png: the same logo for dark backgrounds. The navy parts
+    ("Agen", the A, the T's left half) turn near-white and the teal parts a brighter teal,
+    so both read on navy. How far green sits above red tells them apart (navy: about 20,
+    teal: about 130), and pixels in between blend. Pale, colourless pixels are the light
+    original's haze, invisible on white but specks on navy, so they are dropped."""
+    white = (244, 248, 248)
+    teal = (44, 195, 199)
+    pixels = []
+    raw = light.tobytes()
+    for i in range(light.width * light.height):
+        r, g, b, a = raw[i * 4 : i * 4 + 4]
+        if a == 0 or (min(r, g, b) > 150 and max(r, g, b) - min(r, g, b) < 40):
+            pixels.append((0, 0, 0, 0))
+            continue
+        t = max(0.0, min(1.0, (g - r - 40) / 70))  # 0 navy .. 1 teal
+        # Bright cyan details (the circuit dots and glows) keep their own colour.
+        own = 1.0 if g > 200 and b > 200 else 0.0
+        base = tuple(round(w * (1 - t) + c * t) for w, c in zip(white, teal))
+        rgb = tuple(round(x * (1 - own) + y * own) for x, y in zip(base, (r, g, b)))
+        pixels.append((*rgb, a))
+    out = Image.new("RGBA", light.size)
+    out.putdata(pixels)
+    out.save(ROOT / "app" / "ui" / "brand" / "agentack-logo-dark.png", optimize=True)
+    print(f"agentack-logo-dark.png: {out.width}x{out.height}")
 
 
 if __name__ == "__main__":

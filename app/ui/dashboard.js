@@ -99,6 +99,45 @@
     // No storage: the sign-in just ends on the dashboard, as before.
   }
 
+  // Sent here from /pricing's plan buttons (/login?plan=pro|scale, with &billing=annual when
+  // the switch was on Annual): remembered for this tab like ?next=build, so the sign-in that
+  // follows, by email, API key or keeping guest sites, ends with one note asking to send the
+  // request (planChoiceNote). Only the fixed values are understood; nothing from the address
+  // becomes a URL or HTML. The operator switches the account by hand: there is no checkout.
+  const PLAN_NAME = "agentack.plan";
+  const PLAN_WORDS = { pro: "Pro", scale: "Scale" };
+  try {
+    const query = new URLSearchParams(location.search);
+    const plan = query.get("plan");
+    if (PEOPLE && (plan === "pro" || plan === "scale")) {
+      sessionStorage.setItem(PLAN_NAME, plan + ":" + (query.get("billing") === "annual" ? "annual" : "monthly"));
+    }
+  } catch (err) {
+    // No storage: the plan buttons just lead to the sign-in.
+  }
+
+  function chosenPlan() {
+    let value = null;
+    try {
+      value = sessionStorage.getItem(PLAN_NAME);
+    } catch (err) {
+      value = null;
+    }
+    const match = /^(pro|scale):(monthly|annual)$/.exec(value || "");
+    return match ? { plan: match[1], billing: match[2] } : null;
+  }
+
+  // The note planChoiceNote shows, so sign-out can take it away.
+  let planNote = null;
+
+  function forgetPlan() {
+    try {
+      sessionStorage.removeItem(PLAN_NAME);
+    } catch (err) {
+      // Nothing was stored.
+    }
+  }
+
   function goBackToBuild() {
     let next = null;
     try {
@@ -312,6 +351,10 @@
       els.plan.hidden = true;
       els.plan.textContent = "";
     }
+    if (planNote) {
+      planNote.remove();
+      planNote = null;
+    }
     stopExpiry();
     els.sites.hidden = true;
     els.signin.hidden = false;
@@ -455,7 +498,7 @@
   // any failure just leaves the line hidden; the site list is what matters.
 
   const KIND_NAMES = PEOPLE
-    ? { standard: "Full account", trial: "Signed in as a guest", kept: "Free account" }
+    ? { standard: "Pro account", trial: "Signed in as a guest", kept: "Free account" }
     : { standard: "Full key", trial: "Signed in as a guest", kept: "Kept free key" };
 
   function usage(part, noun) {
@@ -508,11 +551,67 @@
       els.plan.textContent = text;
     }
     els.plan.hidden = false;
+    if (PEOPLE) {
+      planChoiceNote(body);
+    }
     // A guest (trial) key can't choose a name: its sites always get a random one.
     showNameField(body.kind !== "trial");
     if (typeof body.expires_in === "number" && body.expires_in >= 0) {
       startExpiry(body.expires_in);
     }
+  }
+
+  // The plan chosen on /pricing, once signed in to an account (a guest key waits until its
+  // sites are kept): one note, then the choice is forgotten. "Send my request" is a mailto to
+  // the contact address with the plan, the billing period and the account id; it is sent from
+  // the visitor's own mail app, so it comes from their address (the page never knows the
+  // account's email: GET /v1/account doesn't give it). Built from nodes and text only.
+  function planChoiceNote(account) {
+    // Shown once: a later reload of the plan line (after a publish) leaves it as it is.
+    const choice = chosenPlan();
+    if (!choice || account.kind === "trial") {
+      return;
+    }
+    if (planNote) {
+      planNote.remove();
+    }
+    forgetPlan();
+    const note = document.createElement("p");
+    planNote = note;
+    note.id = "plan-choice";
+    note.className = "plan-choice";
+    note.setAttribute("role", "status");
+    const name = PLAN_WORDS[choice.plan];
+    if (choice.plan === "pro" && account.kind === "standard") {
+      note.textContent = "Your account is already on Pro.";
+      els.plan.after(note);
+      return;
+    }
+    note.append("You chose " + name + " (" + choice.billing + "). We'll switch your account and email you when it's done.");
+    if (CONTACT) {
+      const id = typeof account.account_id === "string" ? account.account_id : "";
+      const subject = "Upgrade request: " + name + " (" + choice.billing + ")";
+      const lines = [
+        "Please switch my AgenTack account to the " + name + " plan, billed " +
+          (choice.billing === "annual" ? "yearly" : "monthly") + ".",
+        "",
+        "Plan: " + name,
+        "Billing: " + choice.billing,
+        "Account ID: " + (id || "(not shown)"),
+        "Account email: the address this email is sent from (the one I sign in with).",
+      ];
+      const link = document.createElement("a");
+      link.className = "button plan-choice-send";
+      link.setAttribute(
+        "href",
+        "mailto:" + CONTACT + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(lines.join("\n"))
+      );
+      link.textContent = "Send my request";
+      note.append(" ", link);
+    } else {
+      note.append(" To finish, contact the operator of this AgenTack server.");
+    }
+    els.plan.after(note);
   }
 
   // " Need more sites? Contact us at <a href="mailto:…">…</a>." (or "Contact us." with no

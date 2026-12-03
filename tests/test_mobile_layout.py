@@ -361,3 +361,101 @@ def test_the_dashboard_page_reads_right_signed_out_and_signed_in(phone, width):
     assert signed_in["title"] == "Dashboard · AgenTack", signed_in
     assert not any(b.startswith("You have ") for b in signed_in["boxes"]), signed_in
     assert signed_in["ring"] == "none", signed_in
+
+
+# /pricing: the Monthly / Annual switch (two radios and CSS :has(), no script of its own).
+
+_PRICES = (
+    "(() => [...document.querySelectorAll('.pr-card')].map((card) => ({"
+    " plan: card.querySelector('.pr-name').textContent,"
+    " price: [...card.querySelectorAll('.pr-price')].filter((e) => e.getClientRects().length)"
+    ".map((e) => e.textContent.replace(/\\s+/g, ' ').trim()),"
+    " links: [...card.querySelectorAll('.pr-btn')].filter((e) => e.getClientRects().length)"
+    ".map((e) => e.getAttribute('href')) })))()"
+)
+_MONTHLY = [
+    {"plan": "Free", "price": ["$0 forever"], "links": ["/login"]},
+    {"plan": "Pro", "price": ["$9 / mo"], "links": ["/login?plan=pro"]},
+    {"plan": "Scale", "price": ["$19 / mo"], "links": ["/login?plan=scale"]},
+]
+_ANNUAL = [
+    {"plan": "Free", "price": ["$0 forever"], "links": ["/login"]},
+    {"plan": "Pro", "price": ["$7 / mo, billed yearly"], "links": ["/login?plan=pro&billing=annual"]},
+    {"plan": "Scale", "price": ["$15 / mo, billed yearly"], "links": ["/login?plan=scale&billing=annual"]},
+]
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_pricing_switch_shows_monthly_then_annual_prices(phone, width):
+    phone.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": width < 768})
+    assert _measure(phone, API + "/pricing", _PRICES) == _MONTHLY
+    phone.send("Runtime.evaluate", {"expression": "document.querySelector('label[for=billing-annual]').click()"})
+    shown = phone.send("Runtime.evaluate", {"expression": _PRICES, "returnByValue": True})["result"]["value"]
+    assert shown == _ANNUAL
+    phone.send("Runtime.evaluate", {"expression": "document.querySelector('label[for=billing-monthly]').click()"})
+    assert phone.send("Runtime.evaluate", {"expression": _PRICES, "returnByValue": True})["result"]["value"] == _MONTHLY
+
+
+def test_pricing_fits_stacks_on_phones_and_pro_stands_out(phone):
+    layout = (
+        "(() => { const cards = [...document.querySelectorAll('.pr-card')].map((c) => c.getBoundingClientRect());"
+        " const pro = getComputedStyle(document.querySelector('.pr-pro'));"
+        " const free = getComputedStyle(document.querySelector('.pr-free'));"
+        " return { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth,"
+        " tops: cards.map((r) => Math.round(r.top)), lefts: cards.map((r) => Math.round(r.left)),"
+        " proImage: pro.backgroundImage, proColor: pro.color, freeImage: free.backgroundImage,"
+        " tag: document.querySelector('.pr-pro .pr-tag').textContent }; })()"
+    )
+    for width in (320, 390, 1440):
+        phone.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": width < 768})
+        for state in ("monthly", "annual"):
+            out = _measure(phone, API + "/pricing", layout) if state == "monthly" else phone.send("Runtime.evaluate", {
+                "expression": f"document.querySelector('label[for=billing-annual]').click(), {layout}", "returnByValue": True,
+            })["result"]["value"]
+            assert out["scroll"] <= out["client"] == width, (width, state, out)
+            if width < 768:  # stacked: one column, each card below the last
+                assert len(set(out["lefts"])) == 1 and out["tops"] == sorted(out["tops"]), (width, out)
+            else:  # side by side: one row of three
+                assert out["lefts"] == sorted(out["lefts"]) and len(set(out["lefts"])) == 3, (width, out)
+            assert "linear-gradient" in out["proImage"] and out["freeImage"] == "none", out
+            assert out["proColor"] == "rgb(255, 255, 255)" and out["tag"] == "Most popular", out
+
+
+def _plan_note(phone):
+    for _ in range(50):
+        note = phone.send("Runtime.evaluate", {
+            "expression": "(() => { const n = document.getElementById('plan-choice'); return n && n.textContent; })()",
+            "returnByValue": True,
+        })["result"]["value"]
+        if note:
+            return note
+        time.sleep(0.1)
+    return None
+
+
+def _choose_and_sign_in(phone, link_expression: str) -> str | None:
+    """Click a plan button on /pricing, then sign in on /login with the test's API key."""
+    phone.send("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 900, "deviceScaleFactor": 1, "mobile": True})
+    _measure(phone, API + "/pricing", "true")
+    phone.send("Runtime.evaluate", {"expression": link_expression})
+    phone.wait_for("Page.loadEventFired")
+    assert "/login?plan=" in phone.send("Runtime.evaluate", {"expression": "location.href", "returnByValue": True})["result"]["value"]
+    phone.send("Runtime.evaluate", {"expression": (
+        f"document.getElementById('api-key').value = {json.dumps(phone.key)};"
+        " document.getElementById('signin-form').requestSubmit();"
+    )})
+    return _plan_note(phone)
+
+
+def test_choosing_a_plan_carries_it_through_the_sign_in(phone):
+    """The test's key is a standard key, which the page calls Pro."""
+    note = _choose_and_sign_in(phone, "document.querySelector('.pr-pro .pr-btn.pr-m').click()")
+    assert note == "Your account is already on Pro.", note
+    phone.send("Page.navigate", {"url": "about:blank"})
+    phone.wait_for("Page.loadEventFired")
+    note = _choose_and_sign_in(
+        phone,
+        "document.querySelector('label[for=billing-annual]').click(); document.querySelector('.pr-scale .pr-btn.pr-a').click()",
+    )
+    assert note is not None and note.startswith(
+        "You chose Scale (annual). We'll switch your account and email you when it's done."), note

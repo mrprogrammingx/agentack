@@ -179,9 +179,9 @@ def test_error_pages_are_self_contained(page):
     assert ('html', {'lang': 'en'}) in parts.tags
     assert ("meta", {"charset": "utf-8"}) in parts.tags
     assert ("meta", {"name": "viewport", "content": "width=device-width, initial-scale=1"}) in parts.tags
-    assert ("link", {"rel": "icon", "href": "/favicon.svg", "type": "image/svg+xml"}) in parts.tags
-    assert ("link", {"rel": "icon", "href": "/favicon.png", "sizes": "96x96", "type": "image/png"}) in parts.tags
-    assert ("link", {"rel": "apple-touch-icon", "href": "/apple-touch-icon.png"}) in parts.tags
+    assert ("link", {"rel": "icon", "href": "/agentack-favicon.svg", "type": "image/svg+xml"}) in parts.tags
+    assert ("link", {"rel": "icon", "href": "/agentack-icon-192.png", "sizes": "192x192", "type": "image/png"}) in parts.tags
+    assert ("link", {"rel": "apple-touch-icon", "href": "/agentack-apple-touch-icon.png"}) in parts.tags
     assert parts.styles == [f"\n{UI_CSS}"]
 
 
@@ -431,7 +431,9 @@ def test_favicon_links_point_at_the_served_files():
         assert link in page
     assert "data:image" not in page
     hrefs = {attrs["href"] for tag, attrs in parse_page(page).tags if tag == "link"}
-    assert {"/favicon.svg", "/favicon.png", "/apple-touch-icon.png"} <= hrefs <= {*FAVICONS, "/ui.css"}
+    # The agentack-* names: no browser holds an old orange copy of them.
+    assert {"/agentack-favicon.svg", "/agentack-icon-192.png", "/agentack-apple-touch-icon.png"} <= hrefs
+    assert hrefs <= {*FAVICONS, "/ui.css"}
 
 
 def test_favicon_files_are_what_they_claim():

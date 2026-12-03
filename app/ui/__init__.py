@@ -131,10 +131,13 @@ CLIENT_LOGOS: dict[str, str] = {
 for _name, _path in CLIENT_LOGOS.items():
     FAVICONS[_path] = ((_CLIENTS / f"{_name}.svg").read_bytes(), "image/svg+xml")
 FAVICON_CACHE = "public, max-age=604800"
+# Every page links the AgenTack icons by their agentack-* names. /favicon.svg, .png and
+# .ico are the same mark, but browsers kept the old orange icon at those addresses for up
+# to a week (FAVICON_CACHE), so pages name files no browser has an old copy of.
 FAVICON_LINKS = (
-    '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
-    '<link rel="icon" href="/favicon.png" sizes="96x96" type="image/png">',
-    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+    '<link rel="icon" href="/agentack-favicon.svg" type="image/svg+xml">',
+    '<link rel="icon" href="/agentack-icon-192.png" sizes="192x192" type="image/png">',
+    '<link rel="apple-touch-icon" href="/agentack-apple-touch-icon.png">',
 )
 
 # The social preview card (1200 x 630): the logo and the home page's line, drawn from the

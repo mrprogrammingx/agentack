@@ -43,7 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGE_DATES = {
     "/": "2026-12-04",
     CONNECT_PATH: "2026-12-04",
-    MCP_PAGE_PATH: "2026-12-01",
+    MCP_PAGE_PATH: "2026-12-04",
     AI_BUILDER_PATH: "2026-12-04",
     PERSONAL_PATH: "2026-12-04",
     CV_PATH: "2026-12-04",

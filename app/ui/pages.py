@@ -473,11 +473,12 @@ def _mcp_docs_section(mcp_url: str) -> str:
         '<section id="mcp" class="section" aria-labelledby="mcp-title">\n'
         '<h2 id="mcp-title">MCP server</h2>\n'
         f"<p>MCP clients can add AgenTack by URL: <code>{mcp}</code> (Streamable HTTP). It gives the "
-        "model one tool, <code>create_website</code>, which publishes with the same limits and errors as "
+        f"model {MCP_TOOL_COUNT} tools to publish, update, rename, list and delete sites and to check names and "
+        "limits; <code>create_website</code> publishes with the same limits and errors as "
         "<code>POST /v1/sites</code>. Send your own API key in the <code>Authorization</code> header; "
         "the server keeps no key of its own.</p>\n"
         f'<p>Using the Claude app? Follow the <a href="{CONNECT_PATH}#claude">steps to connect Claude</a>. '
-        f'The <a href="{MCP_PAGE_PATH}">MCP server guide</a> describes the server and its tool.</p>\n'
+        f'The <a href="{MCP_PAGE_PATH}">MCP server guide</a> describes the server and each tool.</p>\n'
         "<p>Claude Code:</p>\n"
         f"<pre><code>{escape(mcp_add_command(mcp_url))}</code></pre>\n"
         "<p>Cursor (<code>~/.cursor/mcp.json</code>):</p>\n"
@@ -1285,7 +1286,7 @@ def build_page(
 
 # The date the docs last changed in substance; shown on /docs, in llms-full.txt and as the
 # docs' sitemap lastmod. Bump it when the API reference or the FAQ changes.
-DOCS_UPDATED = "2026-12-01"
+DOCS_UPDATED = "2026-12-04"
 DOCS_PATH = "/agents/docs"
 # The agent dashboard (dark, API key sign-in). The human dashboard stays at /dashboard.
 AGENTS_LOGIN_PATH = "/agents/login"
@@ -2062,11 +2063,11 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
         '<h2 id="mcp-title">MCP website publishing</h2>\n'
         + (
             f"<p>Add the AgenTack MCP server to your MCP client by URL, <code>{escape(facts.mcp_url)}</code>, "
-            "with your API key as a Bearer header. The model gets one tool, <code>create_website</code>, and "
-            "nothing to install. In Claude Code:</p>\n"
+            f"with your API key as a Bearer header. The model gets {MCP_TOOL_COUNT} tools, from "
+            "<code>create_website</code> to <code>delete_website</code>, and nothing to install. In Claude Code:</p>\n"
             f"<pre><code>{escape(mcp_add_command(facts.mcp_url))}</code></pre>\n"
             f'<p>Other MCP apps: see <a href="{OTHER_CLIENTS}">how to connect them</a>. The '
-            f'<a href="{MCP_PAGE_PATH}">MCP server guide</a> has the tool and every client\'s setup. MCP clients '
+            f'<a href="{MCP_PAGE_PATH}">MCP server guide</a> has every tool and every client\'s setup. MCP clients '
             "can also publish through the HTTP or fetch tool they already have.</p>\n"
             if facts.mcp_url
             else "<p>MCP clients publish through the HTTP or fetch tool they already have: it is the same "
@@ -2104,7 +2105,7 @@ def _then_ask() -> str:
     return "Then ask: “Make me a website about my running club and publish it with AgenTack.”"
 
 
-def _connect_more_apps(facts: ProductFacts) -> str:
+def _connect_more_apps(facts: ProductFacts, logos: dict[str, str]) -> str:
     """/connect's cards after Claude's: ChatGPT, Gemini CLI, Cursor and VS Code, each one you
     add yourself by the MCP address, signing in with your email (OAuth, no key in any config).
     Each step follows that app's own docs; where they couldn't be checked, the step says it
@@ -2114,9 +2115,11 @@ def _connect_more_apps(facts: ProductFacts) -> str:
     sign_in = "When AgenTack’s sign-in opens, enter your email, open the link we send, and click <strong>Sign in</strong>."
 
     def card(anchor: str, name: str, intro: str, steps: tuple[str, ...], after: str = "") -> str:
+        # The app's mark beside its name, like Claude's (decorative: the name says it).
+        img = f'<img src="{escape(logos[anchor])}" alt="" width="28" height="28">' if anchor in logos else ""
         return (
             f'<section id="{anchor}" class="card connect-card" aria-labelledby="{anchor}-title">\n'
-            f'<h2 id="{anchor}-title" class="connect-app">{escape(name)}</h2>\n'
+            f'<h2 id="{anchor}-title" class="connect-app">{img}{escape(name)}</h2>\n'
             f'<p class="hint">{intro}</p>\n'
             + steps_ol(steps, f"{anchor}-step", "connect-steps")
             + after
@@ -2218,7 +2221,7 @@ def connect_page(
         + made
         + f'<p class="hint">Free accounts hold up to {_plural(account_max_sites, "site")}.{contact}</p>\n'
         "</section>\n"
-        + _connect_more_apps(facts)
+        + _connect_more_apps(facts, logos)
         + '<section id="other-clients" class="card connect-card" aria-labelledby="other-clients-title">\n'
         '<h2 id="other-clients-title">Other MCP apps</h2>\n'
         "<p>You can add AgenTack to any app that can add a remote MCP server by URL. This is the address:</p>\n"
@@ -2914,7 +2917,7 @@ PAGE_UPDATED = {
     "/": "2026-12-04",
     DOCS_PATH: DOCS_UPDATED,
     CONNECT_PATH: "2026-12-04",
-    MCP_PAGE_PATH: "2026-12-01",
+    MCP_PAGE_PATH: "2026-12-04",
     PERSONAL_PATH: "2026-12-04",
     CV_PATH: "2026-12-04",
     WAYS_PATH: "2026-12-04",
@@ -2962,11 +2965,35 @@ WAYS_DESCRIPTION = (
     "You have HTML from ChatGPT, Claude or another AI. Here are the common ways to put it "
     "online, what each one needs from you, and when AgenTack fits."
 )
-MCP_PAGE_TITLE = "MCP Server for Publishing Websites: create_website Tool"
+MCP_PAGE_TITLE = "MCP Server for Publishing Websites: Eight Site Tools"
 MCP_PAGE_DESCRIPTION = (
-    "Add the AgenTack MCP server to Claude Code, Cursor or any MCP client. One tool, "
-    "create_website, publishes HTML and CSS and returns a live site URL."
+    "Add the AgenTack MCP server to Claude Code, Cursor or any MCP client. Its eight tools "
+    "publish, update, rename, list and delete static sites with live URLs."
 )
+
+
+def mcp_tools() -> tuple[tuple[str, str], ...]:
+    """The hosted MCP server's tools (agentack-mcp), each in one line: /agents/mcp, the docs
+    and llms.txt name the same ones. Keep in step with that repository's server.py."""
+    from app.names import RELEASE_DAYS
+
+    return (
+        ("create_website", "Publish a new static site from its files and return its live URL."),
+        ("update_website", "Replace every file of a site with a new version: the address stays and the version goes "
+         "up by one. Send every file, since any file left out is removed."),
+        ("rename_website", f"Give a site a new name; the old address redirects to the new one for {RELEASE_DAYS} days."),
+        ("delete_website", f"Delete a site. It can’t be undone; the same key can use the name again, other keys "
+         f"can’t take it for {RELEASE_DAYS} days."),
+        ("list_websites", "List the key’s sites: name, URL, version and when each was last updated."),
+        ("get_website", "Show one site: its id, name, URL, version, dates, and its files’ paths and sizes (never "
+         "their contents)."),
+        ("check_site_name", "Check whether a name is free before publishing or renaming, with a suggestion if it "
+         "isn’t."),
+        ("account_status", "Show the key’s plan, its limits and what it has used."),
+    )
+
+
+MCP_TOOL_COUNT = "eight"
 
 # The guides as the home page and /connect list them: (path, link text, one line).
 _GUIDES = (
@@ -3290,8 +3317,9 @@ def mcp_page(facts: ProductFacts) -> bytes:
         '<section class="hero hero-compact">\n<div class="hero-copy">\n'
         '<p class="eyebrow">For developers and agents</p>\n'
         "<h1>MCP server for publishing websites</h1>\n"
-        '<p class="hero-lead">The AgenTack MCP server gives any MCP client one tool, <code>create_website</code>, '
-        "that publishes HTML and CSS as a static site and returns its live URL.</p>\n"
+        f'<p class="hero-lead">The AgenTack MCP server gives any MCP client {MCP_TOOL_COUNT} tools to publish, '
+        "update, rename, list and delete static sites and to check names and limits. "
+        "<code>create_website</code> publishes HTML and CSS and returns the site’s live URL.</p>\n"
         "</div>\n</section>\n"
         '<section class="section" aria-labelledby="url-title">\n'
         '<h2 id="url-title">Server address</h2>\n'
@@ -3299,8 +3327,16 @@ def mcp_page(facts: ProductFacts) -> bytes:
         "<p>Chat apps such as Claude sign in with an email link when you add the server. Developer tools send "
         "an API key in the <code>Authorization</code> header instead; the server keeps no key of its own.</p>\n"
         "</section>\n"
+        '<section class="section" aria-labelledby="tools-title">\n'
+        '<h2 id="tools-title">The tools</h2>\n'
+        "<ul>\n"
+        + "".join(f"<li><code>{name}</code>: {escape(line)}</li>\n" for name, line in mcp_tools())
+        + "</ul>\n"
+        "<p>Every tool that takes a site finds it by its id, its current name or its current URL. Errors come back "
+        "as the API’s code and message.</p>\n"
+        "</section>\n"
         '<section class="section" aria-labelledby="tool-title">\n'
-        '<h2 id="tool-title">The tool: create_website</h2>\n'
+        '<h2 id="tool-title">Publishing: create_website</h2>\n'
         "<p>It takes the site’s files and publishes them with the same limits and errors as "
         f'<code>POST /v1/sites</code> (see the <a href="{DOCS_PATH}#reference">API reference</a>). The reply '
         "carries the site’s live URL. The site is named after the page’s <code>&lt;title&gt;</code>, or "

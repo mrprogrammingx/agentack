@@ -2905,6 +2905,8 @@ PERSONAL_PATH = "/personal-website"
 CV_PATH = "/cv-portfolio"
 WAYS_PATH = "/publish-ai-website"
 MCP_PAGE_PATH = "/agents/mcp"
+GLAMA_CONNECTOR_URL = "https://glama.ai/mcp/connectors/io.github.mrprogrammingx/agentack-mcp"
+CLAUDE_DIRECTORY_URL = "https://claude.ai/directory/agentack"
 SECURITY_PATH = "/security"
 SECURITY_TXT_PATH = "/.well-known/security.txt"
 # Every indexable people's guide, in the order the home page and /connect list them.
@@ -3324,6 +3326,8 @@ def mcp_page(facts: ProductFacts) -> bytes:
         '<section class="section" aria-labelledby="url-title">\n'
         '<h2 id="url-title">Server address</h2>\n'
         f"<p><code>{mcp}</code> (Streamable HTTP).</p>\n"
+        f'<p>Find AgenTack on: <a href="{CLAUDE_DIRECTORY_URL}">Claude directory</a> · '
+        f'<a href="{GLAMA_CONNECTOR_URL}">AgenTack on Glama</a></p>\n'
         "<p>Chat apps such as Claude sign in with an email link when you add the server. Developer tools send "
         "an API key in the <code>Authorization</code> header instead; the server keeps no key of its own.</p>\n"
         "</section>\n"

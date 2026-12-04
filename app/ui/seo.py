@@ -16,6 +16,8 @@ from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
 from app import trial_rules
 from app.trial_rules import TrialLimits
 from app.ui.pages import (
+    MCP_TOOL_COUNT,
+    mcp_tools,
     CONNECT_APPS,
     PLANS,
     SCALE_FILES,
@@ -227,7 +229,7 @@ def llms_txt(facts: ProductFacts) -> str:
         f"- Sites are served at {facts.site_address}\n"
         + (
             f"- MCP server (Streamable HTTP): {facts.mcp_url} with the same `Authorization: Bearer` key; "
-            "one tool, `create_website`\n"
+            f"{MCP_TOOL_COUNT} tools: " + ", ".join(f"`{name}`" for name, _ in mcp_tools()) + "\n"
             if facts.mcp_url
             else ""
         )
@@ -245,7 +247,7 @@ def llms_txt(facts: ProductFacts) -> str:
         f"- [Pricing]({facts.api}{PRICING_PATH}): the Free, Pro and Scale plans, and how to upgrade\n"
         f"- [Security]({facts.api}{SECURITY_PATH}): how sites are kept apart, and how to report one\n"
         f"- [API reference]({facts.api}{DOCS_PATH}): endpoints, upload format, limits\n"
-        + (f"- [MCP server guide]({facts.api}{MCP_PAGE_PATH}): the create_website tool\n" if facts.mcp_url else "")
+        + (f"- [MCP server guide]({facts.api}{MCP_PAGE_PATH}): its tools, from create_website to delete_website\n" if facts.mcp_url else "")
         + f"- [About]({facts.api}{ABOUT_PATH}), [Privacy Policy]({facts.api}{PRIVACY_PATH}), "
         f"[Terms of Service]({facts.api}{TERMS_PATH})\n"
         f"- [Full text for LLMs]({facts.api}/llms-full.txt)\n"

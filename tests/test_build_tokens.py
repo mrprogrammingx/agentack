@@ -88,7 +88,11 @@ def test_account_id_is_opaque_stable_and_per_key(client, make_key, data_dir):
 def test_account_id_never_holds_the_email(web, mailer, data_dir):
     sign_in(web, mailer)
     body = web.get("/v1/account").json()
-    assert ACCOUNT_ID.fullmatch(body["account_id"]) and "me" not in body["account_id"].lower()
+    # The id is 22 random characters, so a two-letter piece like "me" can turn up by chance:
+    # check for the whole address and its local part instead.
+    local = ME.split("@", 1)[0].lower()
+    assert ACCOUNT_ID.fullmatch(body["account_id"]) and ME.lower() not in body["account_id"].lower()
+    assert len(local) < 3 or local not in body["account_id"].lower()
     assert ME not in web.get("/v1/account").text
 
 

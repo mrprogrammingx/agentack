@@ -776,8 +776,11 @@ travels in a header, and the clipboard API and password managers behave better t
 ## MCP server
 
 [agentack-mcp](https://github.com/mrprogrammingx/agentack-mcp) is a separate MCP server
-that gives an AI assistant one tool, `create_website`, which calls `POST /v1/sites`. It runs
-two ways:
+that gives an AI assistant eight tools over this public `/v1` API: `create_website`
+(`POST /v1/sites`), `update_website`, `rename_website`, `delete_website`, `list_websites`,
+`get_website` (file paths and sizes, never contents), `check_site_name` and
+`account_status`. `/agents/mcp`, `/agents/docs` and `llms.txt` list the same tools
+(`pages.mcp_tools()`). It runs two ways:
 
 - **Hosted** (Streamable HTTP): users add it by URL with their own key as a Bearer header.
   It runs next to this deployment on `agentack_net` and calls `api:8000`; see its

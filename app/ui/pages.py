@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import date
+import json
 import re
 from html import escape, unescape
 
@@ -1351,12 +1352,21 @@ DOCS_DESCRIPTION = (
     "AgenTack API and MCP reference for developers and agents: publish a static site with one "
     "JSON request or the create_website tool. Auth, limits, curl."
 )
-# /connect owns "add AgenTack to Claude" (the connector steps); the sites domain's
-# /from-claude owns "put what Claude already made online". Each links to the other.
-CONNECT_TITLE = "Connect Claude to AgenTack: Add the Custom Connector"
+# /connect owns "add AgenTack to your AI app" (the connector steps, one card per app); the
+# sites domain's /from-claude owns "put what Claude already made online". Each links to the other.
+CONNECT_TITLE = "Connect Your AI App to AgenTack: Claude, ChatGPT and More"
 CONNECT_DESCRIPTION = (
-    "Add AgenTack to Claude as a custom connector in five steps and sign in with your email. "
-    "Then ask Claude for a website and it replies with a live link."
+    "Add AgenTack to Claude, ChatGPT, Gemini CLI, Cursor or VS Code by its MCP address and sign "
+    "in with your email. Then ask for a website and get a live link."
+)
+CONNECT_H1 = "Connect your AI app to AgenTack"
+# The app cards on /connect, in page order: (anchor, name). llms.txt and the FAQ list the same.
+CONNECT_APPS = (
+    ("claude", "Claude"),
+    ("chatgpt", "ChatGPT"),
+    ("gemini", "Gemini CLI"),
+    ("cursor", "Cursor"),
+    ("vscode", "VS Code (GitHub Copilot)"),
 )
 SITES_HOME_TITLE = "Try AgenTack Free: Publish a Site From Your AI Agent"
 SITES_HOME_DESCRIPTION = (
@@ -1531,7 +1541,9 @@ def faq_items(facts: ProductFacts) -> list[tuple[str, str]]:
         (
             "Which AI agents can publish websites with AgenTack?",
             (
-                f"Claude and other apps that can add an MCP server or connector, through the AgenTack MCP server at {facts.mcp_url}; "
+                "Claude, ChatGPT on the web, Gemini CLI, Cursor, VS Code with GitHub Copilot and other apps that can "
+                f"add a remote MCP server, through the AgenTack MCP server at {facts.mcp_url} (the Connect page has "
+                "the steps for each); "
                 if facts.mcp_url
                 else "Apps that can add an MCP server or connector; "
             )
@@ -2084,6 +2096,80 @@ def api_home(facts: ProductFacts, analytics: Analytics = NO_ANALYTICS) -> bytes:
     ).encode("utf-8")
 
 
+def _snippet(config: dict) -> str:
+    return f"<pre><code>{escape(json.dumps(config, indent=2))}</code></pre>\n"
+
+
+def _then_ask() -> str:
+    return "Then ask: “Make me a website about my running club and publish it with AgenTack.”"
+
+
+def _connect_more_apps(facts: ProductFacts) -> str:
+    """/connect's cards after Claude's: ChatGPT, Gemini CLI, Cursor and VS Code, each one you
+    add yourself by the MCP address, signing in with your email (OAuth, no key in any config).
+    Each step follows that app's own docs; where they couldn't be checked, the step says it
+    generally. Nothing here says an app is supported, official or listed."""
+    mcp = facts.mcp_url
+    code = f"<code>{escape(mcp)}</code>"
+    sign_in = "When AgenTack’s sign-in opens, enter your email, open the link we send, and click <strong>Sign in</strong>."
+
+    def card(anchor: str, name: str, intro: str, steps: tuple[str, ...], after: str = "") -> str:
+        return (
+            f'<section id="{anchor}" class="card connect-card" aria-labelledby="{anchor}-title">\n'
+            f'<h2 id="{anchor}-title" class="connect-app">{escape(name)}</h2>\n'
+            f'<p class="hint">{intro}</p>\n'
+            + steps_ol(steps, f"{anchor}-step", "connect-steps")
+            + after
+            + "</section>\n"
+        )
+
+    chatgpt = card(
+        "chatgpt", "ChatGPT",
+        "You add AgenTack to ChatGPT yourself: it isn’t in ChatGPT’s app directory. Custom MCP servers work in "
+        "ChatGPT on the web, on some paid plans (OpenAI’s help lists which).",
+        (
+            "On chatgpt.com, open <strong>Plugins</strong>, choose the plus button, then <strong>Add custom MCP "
+            "server</strong>.",
+            f"<strong>Name</strong>: AgenTack. <strong>Server URL</strong>: {code}. Authentication: OAuth.",
+            f"Accept the warning and create it. {sign_in}",
+            "In a new chat, type <strong>@</strong> and choose AgenTack. " + _then_ask(),
+        ),
+        f'<p class="hint">{escape(chatgpt_words(bool(facts.build_url)))}</p>\n',
+    )
+    gemini = card(
+        "gemini", "Gemini CLI",
+        "We haven’t found a way to add a custom MCP server in the Gemini app, so these steps are for Gemini CLI.",
+        (
+            "Add this to <code>~/.gemini/settings.json</code> (or <code>.gemini/settings.json</code> in a project):"
+            + _snippet({"mcpServers": {"agentack": {"httpUrl": mcp}}}),
+            f"In Gemini CLI, run <code>/mcp auth agentack</code>. {sign_in}",
+            _then_ask(),
+        ),
+    )
+    cursor = card(
+        "cursor", "Cursor",
+        "Cursor can add MCP servers in its settings.",
+        (
+            f"In Cursor’s MCP settings, add a server named AgenTack with this URL: {code}",
+            f"Choose to connect or sign in when Cursor offers it. {sign_in}",
+            "Then ask in the agent chat: “Make me a website about my running club and publish it with AgenTack.”",
+        ),
+    )
+    vscode = card(
+        "vscode", "VS Code (GitHub Copilot)",
+        "VS Code can add MCP servers for Copilot from a file in your workspace.",
+        (
+            "Add this to <code>.mcp.json</code> at the root of your workspace:"
+            + _snippet({"mcpServers": {"agentack": {"type": "http", "url": mcp}}}),
+            f"Start the server, and choose <strong>Authenticate</strong> when VS Code offers it. {sign_in}",
+            "Then ask in Copilot chat: “Make me a website about my running club and publish it with AgenTack.”",
+        ),
+        '<p class="hint">Older setups use <code>.vscode/mcp.json</code>, where the list is called '
+        "<code>servers</code> instead of <code>mcpServers</code>.</p>\n",
+    )
+    return chatgpt + gemini + cursor + vscode
+
+
 def connect_page(
     facts: ProductFacts,
     account_max_sites: int,
@@ -2118,11 +2204,11 @@ def connect_page(
     )
     body = (
         '<section class="ag-app-hero">\n'
-        "<h1>Connect Claude to AgenTack</h1>\n"
-        # The answer to "How do I publish a website from Claude?"
-        '<p class="ag-sub">To publish websites from Claude, add AgenTack as a custom connector once and sign in '
-        "with your email. Then ask Claude for a site: it writes the page, AgenTack publishes it, and Claude "
-        "replies with a live link.</p>\n"
+        f"<h1>{CONNECT_H1}</h1>\n"
+        # The answer to "How do I publish a website from my AI app?"
+        '<p class="ag-sub">To publish websites from your AI app, add AgenTack by its address once and sign in '
+        "with your email. Then ask for a site: your app writes the page, AgenTack publishes it, and you get a "
+        "live link. Below: Claude, ChatGPT, Gemini CLI, Cursor and VS Code.</p>\n"
         "</section>\n"
         '<section id="claude" class="card connect-card" aria-labelledby="claude-title">\n'
         f'<h2 id="claude-title" class="connect-app">{claude_img}Claude</h2>\n'
@@ -2132,9 +2218,10 @@ def connect_page(
         + made
         + f'<p class="hint">Free accounts hold up to {_plural(account_max_sites, "site")}.{contact}</p>\n'
         "</section>\n"
-        '<section id="other-clients" class="card connect-card" aria-labelledby="other-clients-title">\n'
+        + _connect_more_apps(facts)
+        + '<section id="other-clients" class="card connect-card" aria-labelledby="other-clients-title">\n'
         '<h2 id="other-clients-title">Other MCP apps</h2>\n'
-        "<p>Any app that can add a custom MCP server or connector can use AgenTack. This is the address:</p>\n"
+        "<p>You can add AgenTack to any app that can add a remote MCP server by URL. This is the address:</p>\n"
         f'<p class="connect-url"><code>{mcp}</code></p>\n'
         '<ol class="connect-steps">\n'
         "<li>In your app’s settings, add a custom MCP server or connector with this URL.</li>\n"
@@ -2142,8 +2229,8 @@ def connect_page(
         "<strong>Sign in</strong>.</li>\n"
         "<li>Ask for a site, and say to publish it with AgenTack.</li>\n"
         "</ol>\n"
-        f'<p class="hint">{escape(chatgpt_words(bool(facts.build_url)))} Other apps get their own steps here once we have tested '
-        "them.</p>\n"
+        '<p class="hint">Menu names change from version to version: if one differs, look for the app’s connector '
+        "or MCP settings.</p>\n"
         f'<p class="hint" {DEVELOPERS}>For developers: <a href="{DOCS_PATH}#mcp">API docs</a></p>\n'
         "</section>\n"
         '<section class="connect-ideas" aria-labelledby="ideas-title">\n'
@@ -2156,8 +2243,9 @@ def connect_page(
     url = f"{facts.api}{CONNECT_PATH}"
     image, alt = page_image(facts.api, CONNECT_PATH)
     json_ld = (
-        webpage_ld(facts, CONNECT_PATH, "Connect Claude to AgenTack", CONNECT_DESCRIPTION),
-        breadcrumbs_ld(f"{facts.api}/", url, "Connect Claude"),
+        webpage_ld(facts, CONNECT_PATH, CONNECT_H1, CONNECT_DESCRIPTION),
+        breadcrumbs_ld(f"{facts.api}/", url, "Connect your AI app"),
+        # The HowTo stays the Claude card's steps (the page's first numbered list), named so.
         howto_ld(url, "Connect Claude to AgenTack", steps, "claude-step"),
     )
     seo = Seo(CONNECT_TITLE, CONNECT_DESCRIPTION, url, image, json_ld=json_ld, image_alt=alt)

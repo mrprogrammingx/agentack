@@ -20,7 +20,7 @@ OG_CARDS: tuple[tuple[str, str, str, str], ...] = (
     ("/", "home", "Get a website made with AI", "Describe it, or ask your own AI agent"),
     ("/pricing", "pricing", "Plans and pricing", "Free to start, then Pro or Scale"),
     ("/ai-website-builder", "ai-website-builder", "AI website builder", "Describe your site, get a live link"),
-    ("/connect", "connect", "Connect Claude to AgenTack", "Then ask Claude for a site and get a link"),
+    ("/connect", "connect", "Connect your AI app to AgenTack", "Claude, ChatGPT, Gemini CLI, Cursor, VS Code"),
     ("/personal-website", "personal-website", "A personal website with AI", "Written by your AI, live with a link"),
     ("/cv-portfolio", "cv-portfolio", "Turn your CV into a website", "A one-page portfolio with a live link"),
     ("/publish-ai-website", "publish-ai-website", "Put an AI-made site online", "Every way, compared by approach"),

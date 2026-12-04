@@ -3185,6 +3185,12 @@ td {
   padding-left: 1.4rem;
 }
 
+/* Grid items keep their content's width by default: let a step shrink so a config snippet
+   scrolls inside its own box instead of widening the page. */
+.connect-steps li {
+  min-width: 0;
+}
+
 .connect-steps li::marker {
   color: var(--ag-teal-ink);
   font-weight: 700;

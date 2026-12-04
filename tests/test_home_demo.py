@@ -86,7 +86,7 @@ def test_on_a_phone_the_buttons_come_before_the_demo():
 def test_the_hero_buttons_with_everything_on():
     main = _main(_section(_home()))
     cta = re.search(r'<div class="hero-cta">\n(.*?)</div>', main, re.S).group(1)
-    assert cta.startswith('<a class="ag-pill ag-pill-navy hero-btn" href="/connect#claude">')
+    assert cta.startswith('<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack">')
     assert "Add to Claude</a>" in cta
     assert ('<button type="button" class="ag-pill ag-pill-outline hero-btn" popovertarget="start-choice">'
             "Try it in your browser</button>") in cta
@@ -102,9 +102,9 @@ def test_the_claude_logo_shows_only_when_its_file_is_there():
     from app.ui.pages import _ag_hero
 
     without = _ag_hero(_facts(), logos={})
-    assert '<a class="ag-pill ag-pill-navy hero-btn" href="/connect#claude">Add to Claude</a>' in without
+    assert '<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack">Add to Claude</a>' in without
     with_logo = _ag_hero(_facts(), logos={"claude": "/clients/claude.svg"})
-    assert ('<a class="ag-pill ag-pill-navy hero-btn" href="/connect#claude"><img src="/clients/claude.svg" '
+    assert ('<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack"><img src="/clients/claude.svg" '
             'alt="" width="20" height="20">Add to Claude</a>') in with_logo
 
 
@@ -122,7 +122,8 @@ def test_no_script_no_style_and_nothing_offsite(kwargs):
         for tag, attrs in parse_page(part).tags:
             for name in ("href", "src"):
                 if name in attrs:
-                    assert attrs[name].startswith("/"), (tag, attrs)
+                    # Same origin, except Add to Claude: AgenTack's listing in Claude's directory.
+                    assert attrs[name].startswith("/") or attrs[name] == "https://claude.ai/directory/agentack", (tag, attrs)
     assert page.count("<h1") == 1
 
 
@@ -144,7 +145,7 @@ def test_the_popup_opens_and_closes_without_script():
     assert "free for" not in section
     assert '<a class="button" href="/login">Upload my files</a>' in section
     # The popup's agent card repeats the connect buttons: two "Add to Claude" in the hero.
-    assert section.count('href="/connect#claude"') == 2
+    assert section.count('href="https://claude.ai/directory/agentack"') == 2
 
 
 def test_without_keep_the_fact_line_stops_at_the_limits():
@@ -169,7 +170,7 @@ def test_without_free_keys_it_is_start_free_and_no_popup():
     assert ('<a class="ag-pill ag-pill-outline hero-btn ag-out" href="/login">Start free</a>') in section
     assert "popover" not in section and "guest sites" not in section and "I have my website files" not in section
     assert "Try it in your browser" not in section and "demo-fallback" not in section
-    assert 'href="/connect#claude"' in section  # Add to Claude stays
+    assert 'href="https://claude.ai/directory/agentack"' in section  # Add to Claude stays
 
 
 def test_with_neither_it_is_only_start_free():
@@ -200,7 +201,7 @@ def test_with_a_build_url_the_agent_part_is_the_section_under_the_prompt_box():
     assert "<h1" not in below and "ag-glow" not in below
     # Everything else is kept: the definition, Add to Claude, the popup and the chat demo.
     assert f'<p class="ag-sub">{DEFINITION}</p>' in below
-    assert 'href="/connect#claude"' in below and 'popovertarget="start-choice"' in below
+    assert 'href="https://claude.ai/directory/agentack"' in below and 'popovertarget="start-choice"' in below
     assert '<figure class="demo">' in below
     page = api_home(replace(_facts(), build_url="https://build.example.com")).decode()
     assert page.count("<h1") == 1 and page.count('id="start-choice"') == 1
@@ -344,3 +345,13 @@ def test_connect_heading_has_no_logo_without_the_file():
     page = connect_page(_facts(), 3, logos={}).decode()
     assert '<h2 id="claude-title" class="connect-app">Claude</h2>' in page
     assert '<h2 id="chatgpt-title" class="connect-app">ChatGPT</h2>' in page
+
+
+def test_connect_claude_starts_with_the_directory(settings):
+    from dataclasses import replace
+    from fastapi.testclient import TestClient
+    from app.api.main import create_app
+    with TestClient(create_app(replace(settings, mcp_url="https://mcp.example.com/mcp")),
+                    base_url="http://localhost:8000") as api:
+        card = api.get("/connect").text.split('<section id="claude"', 1)[1].split("</section>", 1)[0]
+        assert card.index('href="https://claude.ai/directory/agentack"') < card.index('claude-step-1')

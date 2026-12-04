@@ -40,3 +40,10 @@ def test_the_mcp_page_lists_every_tool(settings):
         assert all(f"`{name}`" in llms for name in TOOLS)
     readme = README.read_text(encoding="utf-8")
     assert "one tool" not in readme and all(f"`{name}`" in readme for name in TOOLS)
+
+
+def test_the_mcp_page_links_the_glama_and_claude_listings(settings):
+    with TestClient(create_api(replace(settings, mcp_url=MCP)), base_url=API) as api:
+        page = api.get("/agents/mcp").text
+        assert '<a href="https://glama.ai/mcp/connectors/io.github.mrprogrammingx/agentack-mcp">' in page
+        assert '<a href="https://claude.ai/directory/agentack">' in page

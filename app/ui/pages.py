@@ -2104,7 +2104,7 @@ def _then_ask() -> str:
     return "Then ask: “Make me a website about my running club and publish it with AgenTack.”"
 
 
-def _connect_more_apps(facts: ProductFacts) -> str:
+def _connect_more_apps(facts: ProductFacts, logos: dict[str, str]) -> str:
     """/connect's cards after Claude's: ChatGPT, Gemini CLI, Cursor and VS Code, each one you
     add yourself by the MCP address, signing in with your email (OAuth, no key in any config).
     Each step follows that app's own docs; where they couldn't be checked, the step says it
@@ -2114,9 +2114,11 @@ def _connect_more_apps(facts: ProductFacts) -> str:
     sign_in = "When AgenTack’s sign-in opens, enter your email, open the link we send, and click <strong>Sign in</strong>."
 
     def card(anchor: str, name: str, intro: str, steps: tuple[str, ...], after: str = "") -> str:
+        # The app's mark beside its name, like Claude's (decorative: the name says it).
+        img = f'<img src="{escape(logos[anchor])}" alt="" width="28" height="28">' if anchor in logos else ""
         return (
             f'<section id="{anchor}" class="card connect-card" aria-labelledby="{anchor}-title">\n'
-            f'<h2 id="{anchor}-title" class="connect-app">{escape(name)}</h2>\n'
+            f'<h2 id="{anchor}-title" class="connect-app">{img}{escape(name)}</h2>\n'
             f'<p class="hint">{intro}</p>\n'
             + steps_ol(steps, f"{anchor}-step", "connect-steps")
             + after
@@ -2218,7 +2220,7 @@ def connect_page(
         + made
         + f'<p class="hint">Free accounts hold up to {_plural(account_max_sites, "site")}.{contact}</p>\n'
         "</section>\n"
-        + _connect_more_apps(facts)
+        + _connect_more_apps(facts, logos)
         + '<section id="other-clients" class="card connect-card" aria-labelledby="other-clients-title">\n'
         '<h2 id="other-clients-title">Other MCP apps</h2>\n'
         "<p>You can add AgenTack to any app that can add a remote MCP server by URL. This is the address:</p>\n"

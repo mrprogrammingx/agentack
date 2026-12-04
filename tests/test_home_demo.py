@@ -330,7 +330,7 @@ def test_the_claude_logo_is_served_as_a_safe_local_svg(api):
 def test_the_real_logo_shows_on_the_home_page_and_connect(mcp_api):
     from app.ui import CLIENT_LOGOS
 
-    assert CLIENT_LOGOS == {"claude": "/clients/claude.svg"}
+    assert CLIENT_LOGOS == {name: f"/clients/{name}.svg" for name in ("claude", "chatgpt", "gemini", "cursor", "vscode")}
     home = mcp_api.get("/").text
     assert home.count(CLAUDE_IMG) == 1  # no free keys in this app: no popup
     assert _home().count(CLAUDE_IMG) == 2  # free keys on: the hero and the popup's second card
@@ -343,3 +343,4 @@ def test_the_real_logo_shows_on_the_home_page_and_connect(mcp_api):
 def test_connect_heading_has_no_logo_without_the_file():
     page = connect_page(_facts(), 3, logos={}).decode()
     assert '<h2 id="claude-title" class="connect-app">Claude</h2>' in page
+    assert '<h2 id="chatgpt-title" class="connect-app">ChatGPT</h2>' in page

@@ -134,9 +134,11 @@ FAVICONS: dict[str, tuple[bytes, str]] = {
 }
 # Logos of the apps people connect AgenTack to, served at /clients/<name>.svg. Optional:
 # without the file in app/ui/brand/clients/, the "Add to …" button shows no logo.
+# ChatGPT (OpenAI), Gemini, Cursor and VS Code's card (GitHub Copilot) are Simple Icons
+# (simpleicons.org, CC0) in each brand's colour; the marks stay their owners' trademarks.
 _CLIENTS = _HERE / "brand" / "clients"
 CLIENT_LOGOS: dict[str, str] = {
-    name: f"/clients/{name}.svg" for name in ("claude",) if (_CLIENTS / f"{name}.svg").is_file()
+    name: f"/clients/{name}.svg" for name in ("claude", "chatgpt", "gemini", "cursor", "vscode") if (_CLIENTS / f"{name}.svg").is_file()
 }
 for _name, _path in CLIENT_LOGOS.items():
     FAVICONS[_path] = ((_CLIENTS / f"{_name}.svg").read_bytes(), "image/svg+xml")

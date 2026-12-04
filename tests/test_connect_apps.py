@@ -87,3 +87,13 @@ def test_llms_and_the_faq_name_the_apps(c):
     answer = home.split("<h3>Which AI agents can publish websites with AgenTack?</h3>\n<p>", 1)[1].split("</p>", 1)[0]
     for name in ("Claude", "ChatGPT", "Gemini CLI", "Cursor", "VS Code"):
         assert name in unescape(answer), name
+
+
+def test_each_app_card_shows_its_logo_like_claude(c):
+    page = c.get("/connect").text
+    for anchor in ("claude", *NEW):
+        heading = re.search(rf'<h2 id="{anchor}-title" class="connect-app">(.*?)</h2>', page).group(1)
+        assert heading.startswith(f'<img src="/clients/{anchor}.svg" alt="" width="28" height="28">'), anchor
+        r = c.get(f"/clients/{anchor}.svg")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml"), anchor
+        assert "<script" not in r.text and "href" not in r.text, anchor

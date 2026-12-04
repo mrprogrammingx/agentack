@@ -16,6 +16,7 @@ from app.legal import ABOUT_PATH, PRIVACY_PATH, TERMS_PATH
 from app import trial_rules
 from app.trial_rules import TrialLimits
 from app.ui.pages import (
+    CONNECT_APPS,
     PLANS,
     SCALE_FILES,
     SCALE_SITE_MIB,
@@ -191,8 +192,10 @@ def _for_people(facts: ProductFacts) -> str:
         )
     if facts.mcp_url:
         lines.append(
-            f"- Connect your AI app once, then ask it for a site: {api}{CONNECT_PATH} (Claude, and other apps that "
-            "can add an MCP server or connector). The agent replies with the live link."
+            f"- Connect your AI app once, then ask it for a site: {api}{CONNECT_PATH}. The agent replies with the "
+            "live link. Steps for each app: "
+            + ", ".join(f"{name} ({api}{CONNECT_PATH}#{anchor})" for anchor, name in CONNECT_APPS)
+            + f", and any app that can add a remote MCP server by URL ({api}{CONNECT_PATH}#other-clients)."
         )
     if trial is not None:
         lines.append(

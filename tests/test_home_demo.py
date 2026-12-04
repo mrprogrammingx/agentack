@@ -277,7 +277,7 @@ def test_connect_page_steps(mcp_api):
     assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=300"
     text = r.text
     assert "script-src 'self'" in r.headers["content-security-policy"]
-    assert text.count("<h1") == 1 and "<h1>Connect Claude to AgenTack</h1>" in text
+    assert text.count("<h1") == 1 and "<h1>Connect your AI app to AgenTack</h1>" in text
     assert '<section id="claude" class="card connect-card" aria-labelledby="claude-title">' in text
     for words in ("<strong>Plugins</strong>", "<strong>Add</strong>", "<strong>Add custom connector</strong>",
                   "<strong>Name</strong>", "<strong>MCP server URL</strong>", "<strong>Continue</strong>"):
@@ -290,7 +290,7 @@ def test_connect_page_steps(mcp_api):
     assert "<script>" not in text and " style=" not in text and offsite_references(text) == []
     # ChatGPT is named once, in the shared words (not tested yet, the ways that work), never with steps.
     assert text.count("ChatGPT’s own apps") == 1 and "AgenTack isn’t tested with ChatGPT’s own apps yet." in text
-    assert "Other apps get their own steps here once we have tested them." in text
+    assert "it isn’t in ChatGPT’s app directory" in text
     assert '<link rel="canonical" href="http://localhost:8000/connect">' in text
 
 

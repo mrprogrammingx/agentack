@@ -550,7 +550,7 @@ def _claude(c: SiteDomainContext) -> _Page:
     )
     if c.mcp_url:
         direct = (
-            f"<p>Want Claude to publish the next one itself? {_a(c.api + CONNECT_PATH, 'Connect Claude to AgenTack')} "
+            f"<p>Want Claude to publish the next one itself? {_a(c.api + CONNECT_PATH + '#claude', 'Connect Claude to AgenTack')} "
             "once, and Claude replies with the live link. In Claude Code, add the MCP server once:</p>\n"
             f"<pre><code>{escape(mcp_add_command(c.mcp_url))}</code></pre>\n"
             + _key_note(c)

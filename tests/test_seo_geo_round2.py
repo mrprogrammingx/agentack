@@ -76,7 +76,7 @@ def test_each_guide_opens_with_an_answer(app_client):
         "/cv-portfolio": "Give your AI agent your CV and ask for a one-page portfolio site",
         "/publish-ai-website": "To put a web page an AI wrote online, it needs a host",
         "/ai-website-builder": "Yes. Describe the website you want",
-        "/connect": "To publish websites from Claude, add AgenTack as a custom connector once",
+        "/connect": "To publish websites from your AI app, add AgenTack by its address once",
     }
     for path, start in openings.items():
         sub = text(re.search(r'<p class="ag-sub">(.*?)</p>', app_client.get(path).text, re.S).group(1))
@@ -246,10 +246,10 @@ def test_pricing_is_linked_from_the_money_paths(app_client):
 def test_connect_and_from_claude_take_different_angles_and_link_each_other(app_client):
     connect = app_client.get("/connect").text
     claude = _apex()["/from-claude"]
-    assert "<h1>Connect Claude to AgenTack</h1>" in connect
+    assert "<h1>Connect your AI app to AgenTack</h1>" in connect
     assert '<h1 id="sd-hero-title">Put what Claude made online</h1>' in claude
     assert meta(connect)["og:title"] != meta(claude)["og:title"]
-    assert "Connector" in meta(connect)["og:title"] and "Artifact" in meta(claude)["og:title"]
-    assert f'href="{API}/connect">Connect Claude to AgenTack</a>' in claude
+    assert "Connect Your AI App" in meta(connect)["og:title"] and "Artifact" in meta(claude)["og:title"]
+    assert f'href="{API}/connect#claude">Connect Claude to AgenTack</a>' in claude
     # /connect links back only when the bare sites domain exists (its apex).
     assert ("/from-claude" in connect) == bool(app_client.s.sites_domain)

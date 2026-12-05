@@ -86,8 +86,8 @@ def test_on_a_phone_the_buttons_come_before_the_demo():
 def test_the_hero_buttons_with_everything_on():
     main = _main(_section(_home()))
     cta = re.search(r'<div class="hero-cta">\n(.*?)</div>', main, re.S).group(1)
-    assert cta.startswith('<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack">')
-    assert "Add to Claude</a>" in cta
+    assert cta.startswith('<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack" target="_blank" rel="noopener">')
+    assert 'Add to Claude<span class="new-tab" aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>' in cta
     assert ('<button type="button" class="ag-pill ag-pill-outline hero-btn" popovertarget="start-choice">'
             "Try it in your browser</button>") in cta
     assert ('<p class="demo-fact">No sign-up needed: guest sites stay online for 1 hour, up to 3 sites. '
@@ -102,10 +102,10 @@ def test_the_claude_logo_shows_only_when_its_file_is_there():
     from app.ui.pages import _ag_hero
 
     without = _ag_hero(_facts(), logos={})
-    assert '<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack">Add to Claude</a>' in without
+    assert '<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack" target="_blank" rel="noopener">Add to Claude<span class="new-tab" aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>' in without
     with_logo = _ag_hero(_facts(), logos={"claude": "/clients/claude.svg"})
-    assert ('<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack"><img src="/clients/claude.svg" '
-            'alt="" width="20" height="20">Add to Claude</a>') in with_logo
+    assert ('<a class="ag-pill ag-pill-navy hero-btn" href="https://claude.ai/directory/agentack" target="_blank" rel="noopener"><img src="/clients/claude.svg" '
+            'alt="" width="20" height="20">Add to Claude<span class="new-tab" aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>') in with_logo
 
 
 @pytest.mark.parametrize("kwargs", [{}, {"trial": False}, {"mcp": False}, {"trial": False, "mcp": False}])
@@ -145,7 +145,7 @@ def test_the_popup_opens_and_closes_without_script():
     assert "free for" not in section
     assert '<a class="button" href="/login">Upload my files</a>' in section
     # The popup's agent card repeats the connect buttons: two "Add to Claude" in the hero.
-    assert section.count('href="https://claude.ai/directory/agentack"') == 2
+    assert section.count('href="https://claude.ai/directory/agentack" target="_blank" rel="noopener"') == 2
 
 
 def test_without_keep_the_fact_line_stops_at_the_limits():
@@ -314,7 +314,7 @@ def test_docs_and_sitemap_link_to_connect(mcp_api):
 
 # The Claude logo (app/ui/brand/clients/claude.svg, from Anthropic's press kit) ----------
 
-CLAUDE_IMG = '<img src="/clients/claude.svg" alt="" width="20" height="20">Add to Claude</a>'
+CLAUDE_IMG = '<img src="/clients/claude.svg" alt="" width="20" height="20">Add to Claude<span class="new-tab" aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>'
 
 
 def test_the_claude_logo_is_served_as_a_safe_local_svg(api):

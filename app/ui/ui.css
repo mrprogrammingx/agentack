@@ -5773,3 +5773,11 @@ h3[tabindex="-1"]:focus {
   color: var(--muted);
   font-size: 0.8125rem;
 }
+
+/* The ↗ after a link that opens in a new tab (Claude's directory, Glama). */
+.new-tab {
+  display: inline-block;
+  margin-left: 0.25em;
+  font-size: 0.85em;
+  line-height: 1;
+}

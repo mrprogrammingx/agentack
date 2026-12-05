@@ -867,6 +867,15 @@ def _email_signin(legal: Legal = NO_LEGAL) -> str:
         '<p class="hint" id="email-note">No password: we email you a link that works once, for 15 minutes, '
         "in this browser.</p>\n"
         "</form>\n"
+        # Shown in place of the form once the link is sent, where the person is looking.
+        '<div id="email-sent" class="email-sent" role="status" tabindex="-1" hidden>\n'
+        f'<span class="email-sent-mark" aria-hidden="true">{ICON_CHECK}</span>\n'
+        '<h3 class="email-sent-title">Check your email</h3>\n'
+        '<p>We sent a sign-in link to <strong id="email-sent-to" data-clarity-mask="True"></strong>.</p>\n'
+        "<p>Open it in this browser: it works once, for 15 minutes.</p>\n"
+        '<p class="hint">No email after a minute? Check your spam folder, or send it again.</p>\n'
+        '<button type="button" class="link-button" id="email-again">Use a different email</button>\n'
+        "</div>\n"
     )
 _EMAIL_SOON = (
     '<button type="button" class="secondary email-button" disabled aria-disabled="true">'
@@ -875,6 +884,7 @@ _EMAIL_SOON = (
 
 
 # The sign-in card's icons and its brand tile (the app icon, served by both hosts).
+ICON_CHECK = _icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>')
 ICON_MAIL = _icon('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7.5 8 5.5 8-5.5"/>')
 _SIGNIN_MARK = (
     '<span class="signin-mark" aria-hidden="true">'

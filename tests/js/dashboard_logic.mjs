@@ -912,7 +912,17 @@ async function emailLink() {
     sent.url === "/auth/email" && sent.options.method === "POST" && sent.options.credentials === "same-origin" &&
       JSON.parse(sent.options.body).email === "Me@Example.org" && !("Authorization" in sent.options.headers),
   );
-  check("email: then it says to check the inbox, in this browser", page.$("status").textContent === "Check your email. Open the link in this browser: it works once, for 15 minutes.");
+  check(
+    "email: then the card says to check the inbox, in place of the form, with the address",
+    page.$("email-sent").hidden === false && page.$("email-form").hidden === true &&
+      page.$("email-sent-to").textContent === "Me@Example.org" && page.$("status").textContent === "" &&
+      page.document.activeElement === page.$("email-sent"),
+  );
+  await page.$("email-again").fire("click");
+  check(
+    "email: Use a different email brings the form back",
+    page.$("email-sent").hidden === true && page.$("email-form").hidden === false && page.document.activeElement === page.$("email"),
+  );
   page.reply({ status: 429, body: { error: { code: "rate_limited", message: "Too many sign-in emails. Please wait an hour and try again." } } });
   await page.$("email-form").fire("submit");
   await settle();

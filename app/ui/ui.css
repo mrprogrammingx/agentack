@@ -1807,7 +1807,9 @@ td {
 }
 
 .chart-bar-alt {
-  fill: var(--link);
+  /* Kept trials: green, apart from the trial bars in both themes (--link is the same cyan as
+     --accent in dark mode). */
+  fill: var(--success);
 }
 
 .chart-label,
@@ -1835,7 +1837,7 @@ td {
 }
 
 .legend-alt {
-  background: var(--link);
+  background: var(--success);
 }
 
 /* /admin lists: section nav, GET filter forms, tables, detail facts and state badges. */

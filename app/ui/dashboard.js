@@ -211,6 +211,9 @@
     emailForm: document.getElementById("email-form"),
     emailInput: document.getElementById("email"),
     emailSubmit: document.getElementById("email-submit"),
+    emailSent: document.getElementById("email-sent"),
+    emailSentTo: document.getElementById("email-sent-to"),
+    emailAgain: document.getElementById("email-again"),
     emailTerms: document.getElementById("email-terms"),
     emailTermsError: document.getElementById("email-terms-error"),
     plan: document.getElementById("plan"),
@@ -1615,6 +1618,25 @@
     els.emailInput.focus();
   }
 
+  // The "Check your email" panel takes the form's place in the card, so it shows where the
+  // person clicked instead of below the fold. The page-level line is the fallback.
+  function showEmailSent(email) {
+    if (!els.emailSent || !els.emailSentTo) {
+      say("Check your email. Open the link in this browser: it works once, for 15 minutes.");
+      return;
+    }
+    els.emailSentTo.textContent = email;
+    els.emailForm.hidden = true;
+    els.emailSent.hidden = false;
+    els.emailSent.focus();
+  }
+
+  function useAnotherEmail() {
+    els.emailSent.hidden = true;
+    els.emailForm.hidden = false;
+    els.emailInput.focus();
+  }
+
   async function sendEmailLink(event) {
     event.preventDefault();
     const email = els.emailInput.value.trim();
@@ -1642,7 +1664,8 @@
     );
     els.emailSubmit.disabled = false;
     if (result.status === 202) {
-      say("Check your email. Open the link in this browser: it works once, for 15 minutes.");
+      say("");
+      showEmailSent(email);
       return;
     }
     say("");
@@ -1753,6 +1776,9 @@
   if (els.emailStart && els.emailForm && els.emailInput && els.emailSubmit) {
     els.emailStart.addEventListener("click", showEmailForm);
     els.emailForm.addEventListener("submit", sendEmailLink);
+    if (els.emailAgain && els.emailSent) {
+      els.emailAgain.addEventListener("click", useAnotherEmail);
+    }
   }
   // /build's card links here as /login?next=build#email or #key-signin: open that choice.
   let opened = "";

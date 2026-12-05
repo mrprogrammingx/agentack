@@ -5781,3 +5781,49 @@ h3[tabindex="-1"]:focus {
   font-size: 0.85em;
   line-height: 1;
 }
+
+/* The sign-in link was sent: the panel that takes the email form's place in the card. */
+.email-sent {
+  margin: 0.25rem 0 0.75rem;
+  padding: 1.25rem 1rem 1rem;
+  border: 2px solid #2a9d8f;
+  border-radius: 14px;
+  background: #e8f6f3;
+  text-align: center;
+}
+
+.email-sent:focus {
+  outline: none;
+}
+
+.email-sent-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: #2a9d8f;
+  color: #fff;
+}
+
+.email-sent-title {
+  margin: 0.6rem 0 0.4rem;
+  font-size: 1.125rem;
+}
+
+.email-sent p {
+  margin: 0 0 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.email-sent .link-button {
+  margin-top: 0.4rem;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--ag-link, #1f7a70);
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}

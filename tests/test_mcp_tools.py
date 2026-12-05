@@ -47,3 +47,15 @@ def test_the_mcp_page_links_the_glama_and_claude_listings(settings):
         page = api.get("/agents/mcp").text
         assert '<a href="https://glama.ai/mcp/connectors/io.github.mrprogrammingx/agentack-mcp" target="_blank" rel="noopener">AgenTack on Glama<span class="new-tab" aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>' in page
         assert '<a href="https://claude.ai/directory/agentack" target="_blank" rel="noopener">Claude directory<span class="new-tab" aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>' in page
+
+
+def test_the_site_guide_is_on_the_mcp_page_and_in_llms_txt(settings):
+    from app.ui.pages import site_guide
+
+    with TestClient(create_api(replace(settings, mcp_url=MCP)), base_url=API) as api:
+        page = unescape(api.get("/agents/mcp").text)
+        llms = api.get("/llms.txt").text
+    assert "Making a site that looks finished" in page and "## Making a site that looks finished" in llms
+    for line in site_guide():
+        assert line in page and f"- {line}" in llms
+    assert any("AgenTack’s logo" in line for line in site_guide())

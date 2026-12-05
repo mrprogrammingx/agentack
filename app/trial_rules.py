@@ -9,7 +9,9 @@ from dataclasses import dataclass
 
 # Types that can't carry script or phishing tricks. (Every key is also bound by the global
 # list in app.storage.mime.)
-TRIAL_EXTENSIONS = frozenset({"html", "css", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"})
+# Trial sites add fonts and GIF/AVIF images, but not video (the per-file limit is small).
+TRIAL_EXTENSIONS = frozenset({"html", "css", "png", "jpg", "jpeg", "webp", "gif", "avif", "ico", "txt", "json",
+                              "woff2", "woff", "ttf", "otf"})
 
 # What the upload rules and the trial CSP refuse, in the words the pages use.
 NOT_ALLOWED = ("JavaScript", "forms", "password fields", "redirects", "iframes", "SVG files")

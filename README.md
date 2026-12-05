@@ -379,7 +379,7 @@ of Turnstile and the per-IP limit, trial sites (never standard ones) get:
   at most `TRIAL_MAX_SITES` (3) sites per key, `TRIAL_MAX_FILES` (20) files and
   `TRIAL_MAX_SITE_BYTES` (2 MB) per site,
   `TRIAL_MAX_FILE_BYTES` (512 KB) per file, `TRIAL_MAX_UPDATES` (10) updates per key; only
-  `.html .css .png .jpg .jpeg .webp .ico .txt .json`; and no `<script>`, `<form>`,
+  `.html .css .png .jpg .jpeg .webp .gif .avif .ico .txt .json .woff2 .woff .ttf .otf`; and no `<script>`, `<form>`,
   password, card-number or one-time-code inputs, `<iframe>`/`<object>`/`<embed>`, or
   `<meta http-equiv="refresh">` of any kind. HTML must be valid UTF-8 (no UTF-16/32 byte
   order mark, no other declared charset), so the rules check what the browser will show.

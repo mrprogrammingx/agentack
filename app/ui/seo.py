@@ -18,6 +18,7 @@ from app.trial_rules import TrialLimits
 from app.ui.pages import (
     MCP_TOOL_COUNT,
     mcp_tools,
+    site_guide,
     CONNECT_APPS,
     PLANS,
     SCALE_FILES,
@@ -234,6 +235,7 @@ def llms_txt(facts: ProductFacts) -> str:
             else ""
         )
         + "\n"
+        "## Making a site that looks finished\n\n" + "".join(f"- {line}\n" for line in site_guide()) + "\n"
         "## Key endpoints\n\n" + _endpoints(facts) + "\n"
         "## Example\n\n" + _curl(facts) + "\n"
         "## Docs\n\n"

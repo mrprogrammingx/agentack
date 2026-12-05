@@ -3014,6 +3014,25 @@ def mcp_tools() -> tuple[tuple[str, str], ...]:
 
 MCP_TOOL_COUNT = "eight"
 
+
+def site_guide() -> tuple[str, ...]:
+    """How to make a site that looks finished, for agents: /agents/mcp and llms.txt say the
+    same lines. Plain text (no HTML), one rule each."""
+    return (
+        "Give it a real typeface: a font from Google Fonts or Bunny Fonts in a <link>, or the font files "
+        "themselves (.woff2) in the site, with one font for headings and one for text.",
+        "Use real pictures: the person’s own photos and logo, pictures you made, or photos the person may use, "
+        "uploaded with the site or linked over https. Never leave an empty box where a picture should be.",
+        "Show only the person’s own logo. If they have none, set the name in type; never use AgenTack’s logo "
+        "or another brand’s.",
+        "Write only facts the person gave you: no made-up prices, reviews, awards, addresses or opening hours.",
+        "Put the current year in the copyright line, or leave the year out.",
+        "Give every section a job and a look: a clear first screen, generous spacing, a colour palette with one "
+        "accent, and icons (inline SVG) or pictures beside lists of items.",
+        "Make it work on a phone first: a meta viewport tag, text at least 16px, and images that scale.",
+        "Keep it light: compress pictures (WebP or AVIF), and keep videos short and muted.",
+    )
+
 # The guides as the home page and /connect list them: (path, link text, one line).
 _GUIDES = (
     (PERSONAL_PATH, "Make a personal website with AI", "A page about you, written by your agent, with a link to share."),
@@ -3362,6 +3381,11 @@ def mcp_page(facts: ProductFacts) -> bytes:
         f'<code>POST /v1/sites</code> (see the <a href="{DOCS_PATH}#reference">API reference</a>). The reply '
         "carries the site’s live URL. The site is named after the page’s <code>&lt;title&gt;</code>, or "
         f'gets a random name (see <a href="{DOCS_PATH}#names">site names</a>).</p>\n'
+        "</section>\n"
+        '<section class="section" aria-labelledby="looks-title">\n'
+        '<h2 id="looks-title">Making a site that looks finished</h2>\n'
+        "<p>For agents building a site to publish here:</p>\n"
+        "<ul>\n" + "".join(f"<li>{escape(line)}</li>\n" for line in site_guide()) + "</ul>\n"
         "</section>\n"
         '<section class="section" aria-labelledby="clients-title">\n'
         '<h2 id="clients-title">Add it to your client</h2>\n'

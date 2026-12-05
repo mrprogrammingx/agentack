@@ -94,7 +94,8 @@ def test_content_type_table(ext, content_type):
 def test_content_type_unknown():
     assert mime.content_type("a.exe") is None
     assert mime.content_type("README") is None
-    assert set(mime.CONTENT_TYPES) == {"html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"}
+    assert set(mime.CONTENT_TYPES) == {"html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "gif", "avif", "ico", "txt",
+                                       "json", "woff2", "woff", "ttf", "otf", "mp4", "webm"}
 
 
 @pytest.mark.parametrize(

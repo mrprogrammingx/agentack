@@ -16,7 +16,8 @@
   const STORED_KEY_NAME = "agentack.dashboard.key";
 
   // Upload limits, mirrored from the server for fast feedback only; the server decides.
-  const ALLOWED_EXTENSIONS = ["html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "ico", "txt", "json"];
+  const ALLOWED_EXTENSIONS = ["html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "gif", "avif", "ico", "txt", "json",
+    "woff2", "woff", "ttf", "otf", "mp4", "webm"];
   const TEXT_EXTENSIONS = ["html", "css", "js", "svg", "txt", "json"];
   const MAX_FILES = 100;
   const MAX_FILE_BYTES = 1024 * 1024;

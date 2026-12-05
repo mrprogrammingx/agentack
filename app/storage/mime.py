@@ -11,6 +11,16 @@ CONTENT_TYPES: dict[str, str] = {
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
     "webp": "image/webp",
+    "gif": "image/gif",
+    "avif": "image/avif",
+    # Fonts and short videos, served as data (never run): the sites CSP already allows
+    # font-src and media-src 'self'.
+    "woff2": "font/woff2",
+    "woff": "font/woff",
+    "ttf": "font/ttf",
+    "otf": "font/otf",
+    "mp4": "video/mp4",
+    "webm": "video/webm",
     "ico": "image/x-icon",
     "txt": "text/plain; charset=utf-8",
     "json": "application/json",

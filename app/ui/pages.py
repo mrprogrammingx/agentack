@@ -1782,7 +1782,7 @@ def _client_buttons(logos: dict[str, str]) -> str:
     img = f'<img src="{escape(logo)}" alt="" width="20" height="20">' if logo else ""
     return (
         '<div class="clients">\n'
-        f'<a class="client-btn" href="{CLAUDE_DIRECTORY_URL}">{img}Add to Claude</a>\n'
+        f'<a class="client-btn" href="{CLAUDE_DIRECTORY_URL}"{NEW_TAB}>{img}Add to Claude{NEW_TAB_MARK}</a>\n'
         f'<a class="client-more" href="{OTHER_CLIENTS}">Other MCP clients <span aria-hidden="true">→</span></a>\n'
         "</div>\n"
     )
@@ -1887,7 +1887,7 @@ def _ag_hero(facts: ProductFacts, logos: dict[str, str] | None = None, below: bo
     if mcp:
         logo = logos.get("claude")
         img = f'<img src="{escape(logo)}" alt="" width="20" height="20">' if logo else ""
-        buttons += f'<a class="ag-pill ag-pill-navy hero-btn" href="{CLAUDE_DIRECTORY_URL}">{img}Add to Claude</a>\n'
+        buttons += f'<a class="ag-pill ag-pill-navy hero-btn" href="{CLAUDE_DIRECTORY_URL}"{NEW_TAB}>{img}Add to Claude{NEW_TAB_MARK}</a>\n'
     if trial is not None:
         buttons += (
             f'<button type="button" class="ag-pill {second} hero-btn" popovertarget="start-choice">'
@@ -2215,8 +2215,8 @@ def connect_page(
         "</section>\n"
         '<section id="claude" class="card connect-card" aria-labelledby="claude-title">\n'
         f'<h2 id="claude-title" class="connect-app">{claude_img}Claude</h2>\n'
-        f'<p class="connect-directory">The quickest way: open <a href="{CLAUDE_DIRECTORY_URL}">AgenTack in '
-        "Claude’s directory</a>, click <strong>Connect</strong> and sign in with your email.</p>\n"
+        f'<p class="connect-directory">The quickest way: open <a href="{CLAUDE_DIRECTORY_URL}"{NEW_TAB}>AgenTack in '
+        f"Claude’s directory{NEW_TAB_MARK}</a>, click <strong>Connect</strong> and sign in with your email.</p>\n"
         "<p>Or add it yourself as a custom connector:</p>\n"
         '<p class="hint">These are the steps in the Claude app; menu names can differ slightly on the web '
         "or in other versions.</p>\n"
@@ -2910,6 +2910,10 @@ WAYS_PATH = "/publish-ai-website"
 MCP_PAGE_PATH = "/agents/mcp"
 GLAMA_CONNECTOR_URL = "https://glama.ai/mcp/connectors/io.github.mrprogrammingx/agentack-mcp"
 CLAUDE_DIRECTORY_URL = "https://claude.ai/directory/agentack"
+# Links that leave AgenTack (Claude's directory, Glama) open in a new tab and say so: a
+# visible ↗ and, for screen readers, "(opens in a new tab)".
+NEW_TAB = ' target="_blank" rel="noopener"'
+NEW_TAB_MARK = '<span class="new-tab" aria-hidden="true">↗</span><span class="visually-hidden"> (opens in a new tab)</span>'
 SECURITY_PATH = "/security"
 SECURITY_TXT_PATH = "/.well-known/security.txt"
 # Every indexable people's guide, in the order the home page and /connect list them.
@@ -3329,8 +3333,8 @@ def mcp_page(facts: ProductFacts) -> bytes:
         '<section class="section" aria-labelledby="url-title">\n'
         '<h2 id="url-title">Server address</h2>\n'
         f"<p><code>{mcp}</code> (Streamable HTTP).</p>\n"
-        f'<p>Find AgenTack on: <a href="{CLAUDE_DIRECTORY_URL}">Claude directory</a> · '
-        f'<a href="{GLAMA_CONNECTOR_URL}">AgenTack on Glama</a></p>\n'
+        f'<p>Find AgenTack on: <a href="{CLAUDE_DIRECTORY_URL}"{NEW_TAB}>Claude directory{NEW_TAB_MARK}</a> · '
+        f'<a href="{GLAMA_CONNECTOR_URL}"{NEW_TAB}>AgenTack on Glama{NEW_TAB_MARK}</a></p>\n'
         "<p>Chat apps such as Claude sign in with an email link when you add the server. Developer tools send "
         "an API key in the <code>Authorization</code> header instead; the server keeps no key of its own.</p>\n"
         "</section>\n"
